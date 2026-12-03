@@ -1,0 +1,54 @@
+# QUESTIONS.md — Spec Contradictions & Open Questions
+
+Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs/pollsentry-ayo-backend-full-md.md` during Step 1 (`openapi.yaml` + `src/mocks/api.ts`). Per `AGENTS.md` §0, nothing was guessed beyond the safest non-feature-adding contract.
+
+## 1. UI Language Switcher Scope (`AGENTS.md` vs Docs)
+- **`AGENTS.md` §2:** "UI languages: English + Pidgin switcher. Alert text is stored in Pidgin (default), Hausa, Yoruba, Igbo; `GET /alerts?lang=` returns the chosen one."
+- **Both docs (`LOCKED CHANGE — 3 Dec 2026` → `Languages`):** "Language switcher (in the app, top of the screen): English / Pidgin / Hausa / Yoruba / Igbo. The user picks one, the whole app switches to it — buttons, Report form, Confirm screen, Alert screen."
+- **Question:** Should the full app UI (buttons, Report form, Confirm screen) translate into only English + Pidgin (`en`, `pcm`) while `GET /alerts?lang=` supports `pcm`, `ha`, `yo`, `ig`, `en`, OR should the entire UI also be translated into Hausa, Yoruba, and Igbo? Also confirm exact `lang` query values (`pcm`, `ha`, `yo`, `ig`, `en`).
+
+## 2. Missing `severity` Field in Backend Doc Section 7
+- **`docs/pollsentry-master-prompt.md` §3 (Screen 1 & Screen 2) and `docs/pollsentry-ayo-backend-full-md.md` §6 (`reports` table):** Require `severity` (`low`, `medium`, `high`, `critical`) and colour map pins by status + severity.
+- **`docs/pollsentry-ayo-backend-full-md.md` §7 (`POST /reports`):** Lists `polling_unit_name, polling_unit_code, latitude, longitude, what_happened, category, photo / video / voice file` and omits `severity`.
+- **Question:** Confirm `POST /reports` accepts `severity` (`low | medium | high | critical`) and `category` enum slugs (`vote_buying`, `violence_intimidation`, `missing_materials`, `late_start`, `fake_inec_notice`, `other`).
+
+## 3. Role Assignment on `POST /auth/signup`
+- **`AGENTS.md` §2:** Roles are `voter`, `observer`, `admin`. Only an `observer` can confirm (and never their own report); `admin` is PollSentry team only.
+- **Question:** On `POST /auth/signup`, should anyone be allowed to choose `role: "observer"` for the hackathon demo, or should `POST /auth/signup` default/lock to `voter` while `observer` and `admin` accounts are pre-seeded / promoted by an admin? (If anyone can sign up as `observer`, a user could register two accounts or bypass the observer filter.)
+
+## 4. Permissions for `POST /reports/{id}/notice-check` and `POST /reports/{id}/alert`
+- **`AGENTS.md` §2:** Explicitly specifies that voters and observers can create reports, and only an observer can confirm.
+- **Question:**
+  1. Who is permitted to call `POST /reports/{id}/notice-check` and `POST /reports/{id}/alert`? (`observer` only, or `observer` + `admin`? Can a `voter` trigger `notice-check`?)
+  2. Can `POST /reports/{id}/alert` succeed when `notice_check.result` is `"unverified"` (for example, a real vote-buying or late-start report that has no matching INEC notice), as long as `status === "confirmed"` and the notice check has been run (`AGENTS.md` §4 Rule 2)?
+
+## 5. Notice Checker "No Match" Behaviour (`200 unverified` vs HTTP Error)
+- **`AGENTS.md` §4 Rule 5 & Backend Doc §7:** "`POST /reports/{id}/notice-check` ... Return matched (with notice title + source link) or unverified."
+- **Backend Doc §11 & Master Prompt §10:** "Every endpoint must return a clear error when its rule is broken (same user confirming, alert before confirm, no match in Notice Checker)."
+- **Question:** Confirm that "no match in Notice Checker" returns HTTP `200` with `result: "unverified"` (and `null` notice fields), and HTTP `422` (`NO_NOTICE_CONTENT`) is only returned when the report has neither text nor a notice screenshot to check.
+
+## 6. Access Control & Reporter Identity on `GET /reports` and `GET /reports/{id}`
+- **Backend Doc §2 & Master Prompt §6:** "Voters do NOT log in. They only see alerts", whereas `LOCKED CHANGE — 3 Dec 2026` says voters sign up / log in to report.
+- **Question:**
+  1. Should `GET /reports` and `GET /reports/{id}` be public (so unauthenticated users can view Screen 2 Map) or require a JWT?
+  2. Should `reporter_id` (an opaque UUID, with no name/phone/email) be included in `GET /reports` / `GET /reports/{id}` so the Confirm UI can disable the "I confirm" button on the user's own report, or should `reporter_id` be omitted for `voter`/public callers (`is_own_report` computed only when authenticated)?
+
+## 7. Endpoints Needed by Frontend Features but Absent from Section 7
+`AGENTS.md` §2 states no extra endpoints beyond `GET /polling-units?q=` and `GET /alerts?lang=` may be added without writing in `QUESTIONS.md`. The following features in the docs do not have dedicated endpoints in Section 7:
+1. **Admin Evidence Pack Export** (Master Prompt §3 & §7, Backend Doc §8 & Step 10): "Export one report as a file: report text + photo hash + confirmations + notice check result + audit log rows." Should we add `GET /reports/{id}/evidence-pack` (admin only), or should the frontend export directly from `GET /reports/{id}`?
+2. **Observer Dashboard Grouping + Danger Level** (Master Prompt `LOCKED CHANGE` & `AGENTS.md` §2): Grouping by problem type and area with `Low = 1`, `Medium = 2`, `High = 3+` confirmed reports. Should the frontend compute this client-side from `GET /reports`, or should backend provide a `GET /reports/summary` endpoint?
+3. **Current User / Session Restore (`GET /auth/me`)**: After page reload with a stored JWT, how should the frontend restore user `id` and `role` — decode JWT claims / `localStorage`, or add `GET /auth/me`?
+4. **Private Storage Buckets & Media Playback** (Backend Doc §6): "3 private Supabase storage buckets — photos, videos, voice. Voters never get a direct link to the original file, only playback / view through the app." Confirm whether `GET /reports/{id}` returns short-lived signed Supabase Storage URLs for `photo_url`, `video_url`, `voice_url`, and whether `GET /reports` should omit raw media URLs for unauthenticated voters.
+
+## 8. Multiple Confirmations & Status Transitions
+- **`AGENTS.md` §2:** Danger level is `Low = 1 confirmed, Medium = 2, High = 3+ confirmed for same problem in same area.`
+- **Backend Doc §7:** On first valid confirm, `status` becomes `confirmed`.
+- **Question:** Can a second or third different observer also call `POST /reports/{id}/confirm` on an already `confirmed` report (to add another confirmation), or is `POST /reports/{id}/confirm` only allowed when `status === "reported"`?
+
+## 9. Audio Alert Storage & `GET /alerts?lang=` Behaviour
+- **`AGENTS.md` §2:** "Voice alerts = pre-recorded human audio files only... If recordings are missing, hide the speaker button."
+- **Question:** Will pre-recorded audio URLs be returned by the backend in `GET /alerts?lang=` (`audio_url`, nullable), or mapped to static files in the frontend by `(category, lang)`? Also, should `POST /reports/{id}/alert` generate/store all 5 text versions (`pcm`, `ha`, `yo`, `ig`, `en`) at creation time?
+
+## 10. Photo Re-upload Mention in Backend Doc §7
+- **Backend Doc §7:** "If a photo is re-uploaded, it gets a new hash and a new audit row."
+- **Question:** There is no `PUT` / `PATCH /reports/{id}` or `POST /reports/{id}/media` endpoint in Section 7. Is photo re-upload out of scope for the MVP (since reports are immutable after creation), or is an endpoint planned?

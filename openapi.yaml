@@ -1,0 +1,1107 @@
+openapi: 3.0.3
+info:
+  title: PollSentry API
+  version: 0.1.0
+  description: |
+    PollSentry API contract (Track 4, AI4Elections Hackathon 2026).
+    Three-step flow: Report (voter/observer) -> Confirm (different observer + Notice Checker) -> Alert (calm Pidgin/Hausa/Yoruba/Igbo alert).
+    Base spec from /docs/pollsentry-ayo-backend-full-md.md Section 7, updated with AGENTS.md Section 2 resolved decisions:
+    - Roles: voter, observer, admin
+    - Added GET /polling-units?q= (search-as-you-type, GPS nearest-first)
+    - Updated GET /alerts?lang= (Pidgin default + Hausa, Yoruba, Igbo, English)
+
+servers:
+  - url: http://localhost:8000
+    description: Local FastAPI dev server
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Polling Units
+  - name: Reports
+  - name: Confirm & Notice Check
+  - name: Alerts
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth JWT returned by /auth/signup or /auth/login.
+
+  schemas:
+    Role:
+      type: string
+      enum: [voter, observer, admin]
+      description: User role. Voters and observers can report; only observers can confirm (and never their own report).
+
+    ProblemCategory:
+      type: string
+      enum:
+        - vote_buying
+        - violence_intimidation
+        - missing_materials
+        - late_start
+        - fake_inec_notice
+        - other
+
+    Severity:
+      type: string
+      enum: [low, medium, high, critical]
+
+    ReportStatus:
+      type: string
+      enum: [reported, confirmed, alerted]
+
+    AlertLang:
+      type: string
+      enum: [pcm, ha, yo, ig, en]
+      default: pcm
+      description: |
+        pcm = Nigerian Pidgin (default)
+        ha = Hausa
+        yo = Yoruba
+        ig = Igbo
+        en = English
+
+    NoticeCheckResult:
+      type: string
+      enum: [matched, unverified]
+
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_CREDENTIALS
+        - EMAIL_ALREADY_EXISTS
+        - UNAUTHORIZED
+        - ROLE_NOT_ALLOWED
+        - SELF_CONFIRMATION_FORBIDDEN
+        - REPORT_NOT_FOUND
+        - DUPLICATE_CONFIRMATION
+        - INVALID_STATUS_TRANSITION
+        - NO_NOTICE_CONTENT
+        - ALERT_BEFORE_CONFIRM
+        - NOTICE_CHECK_REQUIRED
+        - ALERT_ALREADY_EXISTS
+        - UNSUPPORTED_LANGUAGE
+        - VALIDATION_ERROR
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          nullable: true
+
+    HealthResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          example: true
+
+    User:
+      type: object
+      required: [id, email, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/Role"
+        polling_unit_code:
+          type: string
+          nullable: true
+          example: FCT/AMAC/01/001
+        created_at:
+          type: string
+          format: date-time
+
+    SignupRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+        role:
+          $ref: "#/components/schemas/Role"
+          default: voter
+        polling_unit_code:
+          type: string
+          nullable: true
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    AuthResponse:
+      type: object
+      required: [access_token, token_type, user]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          example: bearer
+        user:
+          $ref: "#/components/schemas/User"
+
+    PollingUnit:
+      type: object
+      required: [id, name, code, lga, state, latitude, longitude]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Wuse II Primary School
+        code:
+          type: string
+          example: FCT/AMAC/01/001
+        lga:
+          type: string
+          example: AMAC
+        state:
+          type: string
+          example: FCT
+        latitude:
+          type: number
+          format: double
+          example: 9.0765
+        longitude:
+          type: number
+          format: double
+          example: 7.4754
+        distance_km:
+          type: number
+          format: double
+          nullable: true
+          description: Present when lat and lng query parameters are supplied.
+
+    PollingUnitListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PollingUnit"
+        total:
+          type: integer
+
+    MapPin:
+      type: object
+      required: [latitude, longitude, status, severity]
+      properties:
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        severity:
+          $ref: "#/components/schemas/Severity"
+
+    ReportMedia:
+      type: object
+      required: [id, file_type, playback_url, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        file_type:
+          type: string
+          enum: [photo, video, voice]
+        playback_url:
+          type: string
+          format: uri
+          description: Short-lived signed URL for viewing/playback through the app; never exposes raw bucket secrets.
+        sha256:
+          type: string
+          nullable: true
+          description: Computed on upload (64-char hex SHA-256), never altered.
+        created_at:
+          type: string
+          format: date-time
+
+    ReportSummary:
+      type: object
+      description: Public/map report summary. Never includes reporter name, phone, or email.
+      required:
+        - id
+        - polling_unit_name
+        - polling_unit_code
+        - lga
+        - state
+        - latitude
+        - longitude
+        - what_happened
+        - category
+        - severity
+        - status
+        - confirmation_count
+        - notice_check_status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        reporter_id:
+          type: string
+          format: uuid
+          description: Opaque user UUID used by UI to disable self-confirm button; never exposes name/phone/email.
+        polling_unit_name:
+          type: string
+        polling_unit_code:
+          type: string
+        lga:
+          type: string
+        state:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        what_happened:
+          type: string
+        category:
+          $ref: "#/components/schemas/ProblemCategory"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        photo_sha256:
+          type: string
+          nullable: true
+        photo_url:
+          type: string
+          format: uri
+          nullable: true
+        video_url:
+          type: string
+          format: uri
+          nullable: true
+        voice_url:
+          type: string
+          format: uri
+          nullable: true
+        confirmation_count:
+          type: integer
+        notice_check_status:
+          type: string
+          enum: [not_run, matched, unverified]
+        created_at:
+          type: string
+          format: date-time
+
+    CreateReportResponse:
+      type: object
+      required: [report, pin]
+      properties:
+        report:
+          $ref: "#/components/schemas/ReportSummary"
+        pin:
+          $ref: "#/components/schemas/MapPin"
+
+    ReportListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportSummary"
+        total:
+          type: integer
+
+    Confirmation:
+      type: object
+      required: [id, report_id, confirmer_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        confirmer_id:
+          type: string
+          format: uuid
+          description: Must always differ from report.reporter_id.
+        note:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ConfirmReportRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 500
+          nullable: true
+
+    ConfirmReportResponse:
+      type: object
+      required: [report_id, status, confirmation, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+          example: confirmed
+        confirmation:
+          $ref: "#/components/schemas/Confirmation"
+        audit_hash:
+          type: string
+
+    NoticeCheckRequest:
+      type: object
+      properties:
+        text_override:
+          type: string
+          nullable: true
+          description: Optional notice text extracted/pasted for comparison; defaults to report.what_happened.
+
+    NoticeCheckResponse:
+      type: object
+      required: [id, report_id, result, checked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        result:
+          $ref: "#/components/schemas/NoticeCheckResult"
+        notice_id:
+          type: string
+          format: uuid
+          nullable: true
+        notice_title:
+          type: string
+          nullable: true
+        source_url:
+          type: string
+          format: uri
+          nullable: true
+        checked_at:
+          type: string
+          format: date-time
+
+    CreateAlertRequest:
+      type: object
+      description: Optional body; server generates the fixed-shape calm message in Pidgin and supported Nigerian languages.
+      properties:
+        action_guidance:
+          type: string
+          nullable: true
+          description: Optional override for the "what to do" clause within the fixed calm shape.
+
+    AlertTranslations:
+      type: object
+      required: [pcm, ha, yo, ig, en]
+      properties:
+        pcm:
+          type: string
+        ha:
+          type: string
+        yo:
+          type: string
+        ig:
+          type: string
+        en:
+          type: string
+
+    AlertAudioUrls:
+      type: object
+      description: Pre-recorded human audio URLs per language, or null when recording is missing.
+      properties:
+        pcm:
+          type: string
+          format: uri
+          nullable: true
+        ha:
+          type: string
+          format: uri
+          nullable: true
+        yo:
+          type: string
+          format: uri
+          nullable: true
+        ig:
+          type: string
+          format: uri
+          nullable: true
+        en:
+          type: string
+          format: uri
+          nullable: true
+
+    AlertRecord:
+      type: object
+      required: [id, report_id, status, translations, audio_urls, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+          example: alerted
+        translations:
+          $ref: "#/components/schemas/AlertTranslations"
+        audio_urls:
+          $ref: "#/components/schemas/AlertAudioUrls"
+        created_at:
+          type: string
+          format: date-time
+
+    PublicAlert:
+      type: object
+      description: Public voter-facing alert. Never includes reporter name, phone, or email.
+      required:
+        - id
+        - report_id
+        - polling_unit_name
+        - polling_unit_code
+        - lga
+        - state
+        - category
+        - severity
+        - lang
+        - text
+        - audio_url
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        polling_unit_name:
+          type: string
+        polling_unit_code:
+          type: string
+        lga:
+          type: string
+        state:
+          type: string
+        category:
+          $ref: "#/components/schemas/ProblemCategory"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        lang:
+          $ref: "#/components/schemas/AlertLang"
+        text:
+          type: string
+        audio_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Pre-recorded human voice URL; null if missing (UI hides speaker button).
+        created_at:
+          type: string
+          format: date-time
+
+    AlertListResponse:
+      type: object
+      required: [items, total, lang]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicAlert"
+        total:
+          type: integer
+        lang:
+          $ref: "#/components/schemas/AlertLang"
+
+    AuditLogEntry:
+      type: object
+      required: [id, report_id, actor_id, action, previous_hash, hash, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, NOTICE_CHECKED, ALERT_SENT, EVIDENCE_EXPORTED]
+        previous_hash:
+          type: string
+        hash:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    ReportDetail:
+      type: object
+      required: [report, confirmations, notice_check, alert, media, audit_log]
+      properties:
+        report:
+          $ref: "#/components/schemas/ReportSummary"
+        confirmations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Confirmation"
+        notice_check:
+          $ref: "#/components/schemas/NoticeCheckResponse"
+          nullable: true
+        alert:
+          $ref: "#/components/schemas/AlertRecord"
+          nullable: true
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportMedia"
+        audit_log:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogEntry"
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                ok: true
+
+  /auth/signup:
+    post:
+      tags: [Auth]
+      summary: Register a user via Supabase Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignupRequest"
+      responses:
+        "201":
+          description: Account created and JWT issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Invalid payload or disallowed role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: EMAIL_ALREADY_EXISTS
+                message: An account with this email already exists.
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email and password via Supabase Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login succeeded and JWT issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid email or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: INVALID_CREDENTIALS
+                message: Invalid email or password.
+
+  /polling-units:
+    get:
+      tags: [Polling Units]
+      summary: Search seeded polling units (search-as-you-type, GPS nearest-first)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Substring search across polling unit name, code, or LGA.
+        - name: lat
+          in: query
+          required: false
+          schema:
+            type: number
+            format: double
+          description: Optional GPS latitude for nearest-first sorting.
+        - name: lng
+          in: query
+          required: false
+          schema:
+            type: number
+            format: double
+          description: Optional GPS longitude for nearest-first sorting.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Matching polling units
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PollingUnitListResponse"
+        "422":
+          description: Invalid coordinates (e.g. lat provided without lng)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reports:
+    post:
+      tags: [Reports]
+      summary: Create an incident report (voter or observer)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - polling_unit_name
+                - polling_unit_code
+                - latitude
+                - longitude
+                - what_happened
+                - category
+                - severity
+              properties:
+                polling_unit_name:
+                  type: string
+                polling_unit_code:
+                  type: string
+                latitude:
+                  type: number
+                  format: double
+                longitude:
+                  type: number
+                  format: double
+                what_happened:
+                  type: string
+                  minLength: 5
+                category:
+                  $ref: "#/components/schemas/ProblemCategory"
+                severity:
+                  $ref: "#/components/schemas/Severity"
+                photo:
+                  type: string
+                  format: binary
+                  description: Optional image (e.g. scene or EC8A). Server computes SHA-256 silently.
+                video:
+                  type: string
+                  format: binary
+                voice:
+                  type: string
+                  format: binary
+                  description: Optional recorded voice note (playback required; transcription best-effort only).
+      responses:
+        "201":
+          description: Report created with status=reported and SHA-256 computed for photo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateReportResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    get:
+      tags: [Reports]
+      summary: List reports for map, confirm queue, and admin filters
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReportStatus"
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProblemCategory"
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of reports (without reporter PII)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportListResponse"
+
+  /reports/{id}:
+    get:
+      tags: [Reports]
+      summary: Get one report with confirmations, notice check, media, and audit log
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Full report details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDetail"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: REPORT_NOT_FOUND
+                message: Report not found.
+
+  /reports/{id}/confirm:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Confirm a report (observer only, and never the original reporter)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmReportRequest"
+      responses:
+        "200":
+          description: Report confirmed; status updated to confirmed and audit row appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmReportResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller is not an observer OR caller is the original reporter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                same_user_confirming:
+                  summary: Same user trying to confirm their own report
+                  value:
+                    code: SELF_CONFIRMATION_FORBIDDEN
+                    message: A different observer must confirm this report. You cannot confirm your own report.
+                voter_confirming:
+                  summary: Voter account attempting to confirm
+                  value:
+                    code: ROLE_NOT_ALLOWED
+                    message: Only an observer account can confirm a report.
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Observer already confirmed this report or report already alerted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: DUPLICATE_CONFIRMATION
+                message: You have already confirmed this report.
+
+  /reports/{id}/notice-check:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Compare report notice/text against official seeded INEC notices
+      description: |
+        Compares the report text or uploaded notice screenshot against the notices table.
+        Returns result="matched" (with notice_title and source_url) or result="unverified".
+        Never invents a match.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoticeCheckRequest"
+      responses:
+        "200":
+          description: Notice check completed and stored (matched or unverified)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoticeCheckResponse"
+              examples:
+                matched_notice:
+                  summary: Matched an official INEC notice
+                  value:
+                    id: "c1b2d3e4-1111-4222-8333-444455556666"
+                    report_id: "a1a1a1a1-0000-4000-8000-000000000003"
+                    result: matched
+                    notice_id: "99999999-0000-4000-8000-000000000001"
+                    notice_title: "INEC Official Notice on Voting Hours (8:30 AM - 2:30 PM)"
+                    source_url: "https://inecnigeria.org/notices/voting-hours-2026"
+                    checked_at: "2026-12-03T10:15:00Z"
+                no_notice_match:
+                  summary: No matching notice found (unverified, never invented)
+                  value:
+                    id: "d2c3b4a5-1111-4222-8333-444455556666"
+                    report_id: "a1a1a1a1-0000-4000-8000-000000000001"
+                    result: unverified
+                    notice_id: null
+                    notice_title: null
+                    source_url: null
+                    checked_at: "2026-12-03T10:16:00Z"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller role not permitted to run notice check
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Report has no text or notice image to compare
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: NO_NOTICE_CONTENT
+                message: No report text or notice image is available to check against official notices.
+
+  /reports/{id}/alert:
+    post:
+      tags: [Alerts]
+      summary: Publish a calm alert for a confirmed and notice-checked report
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAlertRequest"
+      responses:
+        "201":
+          description: Alert created, status updated to alerted, audit row appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRecord"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller role not permitted to trigger alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Rule violation — alert attempted before confirmation or notice check, or alert already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                alert_before_confirm:
+                  summary: Report has not been confirmed by a second observer
+                  value:
+                    code: ALERT_BEFORE_CONFIRM
+                    message: Alert cannot be sent before an observer confirms this report.
+                notice_check_required:
+                  summary: Notice check has not been run yet
+                  value:
+                    code: NOTICE_CHECK_REQUIRED
+                    message: Notice check must be run before sending an alert.
+                alert_already_exists:
+                  summary: Alert already exists for this report
+                  value:
+                    code: ALERT_ALREADY_EXISTS
+                    message: An alert has already been sent for this report.
+
+  /alerts:
+    get:
+      tags: [Alerts]
+      summary: Public list of calm voter alerts in the requested language
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertLang"
+          description: Language code (pcm default, ha, yo, ig, en).
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Public alert list (no reporter name, phone, or email)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertListResponse"
+        "422":
+          description: Unsupported language code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: UNSUPPORTED_LANGUAGE
+                message: "Supported languages are: pcm, ha, yo, ig, en."
