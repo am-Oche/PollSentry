@@ -141,6 +141,15 @@ class AlertAudioUrls(BaseModel):
     en: str | None = None
 
 
+AlertLang = Literal["pcm", "ha", "yo", "ig", "en"]
+
+
+class CreateAlertRequest(BaseModel):
+    """Matches #/components/schemas/CreateAlertRequest in openapi.yaml."""
+
+    action_guidance: str | None = None
+
+
 class AlertRecordOut(BaseModel):
     """Matches #/components/schemas/AlertRecord in openapi.yaml."""
 
@@ -150,6 +159,31 @@ class AlertRecordOut(BaseModel):
     translations: AlertTranslations
     audio_urls: AlertAudioUrls
     created_at: datetime
+
+
+class PublicAlert(BaseModel):
+    """Matches #/components/schemas/PublicAlert in openapi.yaml (no reporter PII)."""
+
+    id: UUID
+    report_id: UUID
+    polling_unit_name: str
+    polling_unit_code: str
+    lga: str
+    state: str
+    category: ProblemCategory
+    severity: Severity
+    lang: AlertLang
+    text: str
+    audio_url: str | None = None
+    created_at: datetime
+
+
+class AlertListResponse(BaseModel):
+    """Matches #/components/schemas/AlertListResponse in openapi.yaml."""
+
+    items: list[PublicAlert]
+    total: int
+    lang: AlertLang
 
 
 class AuditLogOut(BaseModel):

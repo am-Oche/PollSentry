@@ -29,6 +29,7 @@ from app.schemas.reports import (
     ConfirmationOut,
     ConfirmReportRequest,
     ConfirmReportResponse,
+    CreateAlertRequest,
     CreateReportResponse,
     MapPin,
     MediaFileType,
@@ -43,6 +44,7 @@ from app.schemas.reports import (
     ReportSummary,
     Severity,
 )
+from app.services.alerts import build_alert_translations
 from app.services.audit import append_audit_entry
 from app.services.notice_checker import match_official_notice
 from app.services.storage import StorageDep
@@ -483,4 +485,98 @@ async def run_notice_check(
         notice_title=matched.title if matched else None,
         source_url=matched.source_url if matched else None,
         checked_at=check_row.checked_at,
+    )
+
+
+@router.post(
+    "/{id}/alert",
+    tags=["Alerts"],
+    status_code=201,
+    response_model=AlertRecordOut,
+)
+async def create_alert(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,
+    payload: CreateAlertRequest | None = None,
+) -> AlertRecordOut:
+    """Create a calm voter alert ONLY if confirmed AND notice check has run."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    existing_alert = session.exec(
+        select(Alert).where(Alert.report_id == id)
+    ).first()
+    if report.status == "alerted" or existing_alert is not None:
+        raise ApiError(
+            409,
+            "ALERT_ALREADY_EXISTS",
+            "An alert has already been sent for this report.",
+        )
+
+    if report.status != "confirmed":
+        raise ApiError(
+            409,
+            "ALERT_BEFORE_CONFIRM",
+            "Alert cannot be sent before an observer confirms this report.",
+        )
+
+    notice_check = session.exec(
+        select(NoticeCheck).where(NoticeCheck.report_id == id)
+    ).first()
+    if not notice_check:
+        raise ApiError(
+            409,
+            "NOTICE_CHECK_REQUIRED",
+            "Notice check must be run before sending an alert.",
+        )
+
+    actor_uuid = ensure_user_row(session, current_user)
+    translations = build_alert_translations(
+        report.polling_unit_name,
+        report.category,
+        payload.action_guidance if payload else None,
+    )
+    audio_urls: dict[str, str | None] = {
+        "pcm": None,
+        "ha": None,
+        "yo": None,
+        "ig": None,
+        "en": None,
+    }
+    created_at = datetime.now(timezone.utc)
+
+    alert_row = Alert(
+        report_id=id,
+        pidgin_text=translations.pcm,
+        hausa_text=translations.ha,
+        yoruba_text=translations.yo,
+        igbo_text=translations.ig,
+        english_text=translations.en,
+        audio_urls=audio_urls,
+        created_at=created_at,
+    )
+    session.add(alert_row)
+    report.status = "alerted"
+    session.add(report)
+    session.flush()
+
+    append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=actor_uuid,
+        action="ALERT_SENT",
+        data=str(alert_row.id),
+    )
+    session.commit()
+    session.refresh(alert_row)
+
+    return AlertRecordOut(
+        id=alert_row.id,
+        report_id=alert_row.report_id,
+        status="alerted",
+        translations=translations,
+        audio_urls=AlertAudioUrls(**audio_urls),
+        created_at=alert_row.created_at,
     )
