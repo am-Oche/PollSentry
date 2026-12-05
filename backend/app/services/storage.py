@@ -1,16 +1,26 @@
 import hashlib
+import mimetypes
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, UploadFile
 
 from app.core.config import settings
+from app.core.errors import ApiError
 
-BUCKET_BY_TYPE = {
+PRIVATE_BUCKETS: tuple[str, ...] = ("photos", "videos", "voice")
+
+BUCKET_BY_TYPE: dict[str, str] = {
     "photo": "photos",
     "video": "videos",
     "voice": "voice",
+}
+
+ALLOWED_MIME_PREFIXES: dict[str, tuple[str, ...]] = {
+    "photo": ("image/",),
+    "video": ("video/",),
+    "voice": ("audio/", "video/webm"),
 }
 
 
@@ -22,12 +32,14 @@ def compute_sha256_bytes(content: bytes) -> str:
 @dataclass
 class StoredMedia:
     file_type: str
+    bucket: str
+    object_path: str
     storage_url: str
     sha256: str
 
 
 class StorageService:
-    """Uploads report media to private Supabase Storage or local dev fallback."""
+    """Uploads report media to the 3 private Supabase Storage buckets or local dev store."""
 
     def __init__(self, local_root: Path | None = None) -> None:
         self.local_root = local_root or (
@@ -41,6 +53,40 @@ class StorageService:
             and settings.SUPABASE_KEY != "local-dev-placeholder"
         )
 
+    def _validate_upload(self, file_type: str, upload: UploadFile, content: bytes) -> str:
+        if not content:
+            raise ApiError(422, "VALIDATION_ERROR", f"Uploaded {file_type} file is empty.")
+
+        content_type = (upload.content_type or "").lower().split(";")[0].strip()
+        if not content_type and upload.filename:
+            guessed, _ = mimetypes.guess_type(upload.filename)
+            content_type = (guessed or "").lower()
+
+        prefixes = ALLOWED_MIME_PREFIXES[file_type]
+        if content_type and not any(content_type.startswith(p) for p in prefixes):
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                f"Unsupported content-type '{content_type}' for {file_type}.",
+            )
+        return content_type or "application/octet-stream"
+
+    async def ensure_private_buckets(self, supabase_client: Any) -> list[str]:
+        """Ensure the 3 private Supabase buckets (photos, videos, voice) exist."""
+        existing = await supabase_client.storage.list_buckets()
+        existing_names = {
+            getattr(b, "name", None) or (b.get("name") if isinstance(b, dict) else None)
+            for b in (existing or [])
+        }
+        created: list[str] = []
+        for bucket in PRIVATE_BUCKETS:
+            if bucket not in existing_names:
+                await supabase_client.storage.create_bucket(
+                    bucket, options={"public": False}
+                )
+                created.append(bucket)
+        return created
+
     async def save_media(
         self,
         *,
@@ -49,6 +95,7 @@ class StorageService:
         upload: UploadFile,
     ) -> StoredMedia:
         content = await upload.read()
+        content_type = self._validate_upload(file_type, upload, content)
         digest = compute_sha256_bytes(content)
         bucket = BUCKET_BY_TYPE[file_type]
         ext = Path(upload.filename or f"{file_type}.bin").suffix or ".bin"
@@ -61,7 +108,7 @@ class StorageService:
             await client.storage.from_(bucket).upload(
                 object_path,
                 content,
-                file_options={"content-type": upload.content_type or "application/octet-stream"},
+                file_options={"content-type": content_type},
             )
             signed = await client.storage.from_(bucket).create_signed_url(
                 object_path, 3600
@@ -69,18 +116,35 @@ class StorageService:
             url = (
                 signed.get("signedURL")
                 or signed.get("signedUrl")
-                or f"supabase://{bucket}/{object_path}"
+                or f"/media/{bucket}/{object_path}"
             )
-            return StoredMedia(file_type=file_type, storage_url=url, sha256=digest)
+            return StoredMedia(
+                file_type=file_type,
+                bucket=bucket,
+                object_path=object_path,
+                storage_url=url,
+                sha256=digest,
+            )
 
         dest = self.local_root / bucket / object_path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
         return StoredMedia(
             file_type=file_type,
-            storage_url=f"https://storage.pollsentry.local/{bucket}/{object_path}",
+            bucket=bucket,
+            object_path=object_path,
+            storage_url=f"/media/{bucket}/{object_path}",
             sha256=digest,
         )
+
+    def resolve_local_file(self, bucket: str, report_id: str, filename: str) -> Path:
+        if bucket not in PRIVATE_BUCKETS:
+            raise ApiError(404, "MEDIA_NOT_FOUND", "Unknown media bucket.")
+        bucket_root = (self.local_root / bucket).resolve()
+        candidate = (bucket_root / report_id / filename).resolve()
+        if not candidate.is_relative_to(bucket_root) or not candidate.is_file():
+            raise ApiError(404, "MEDIA_NOT_FOUND", "Media file not found.")
+        return candidate
 
 
 def get_storage_service() -> StorageService:
