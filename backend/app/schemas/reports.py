@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ProblemCategory = Literal[
     "vote_buying",
@@ -90,6 +90,27 @@ class ConfirmationOut(BaseModel):
     confirmer_id: UUID
     note: str | None = None
     created_at: datetime
+
+
+class ConfirmReportRequest(BaseModel):
+    """Matches #/components/schemas/ConfirmReportRequest in openapi.yaml."""
+
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ConfirmReportResponse(BaseModel):
+    """Matches #/components/schemas/ConfirmReportResponse in openapi.yaml."""
+
+    report_id: UUID
+    status: ReportStatus
+    confirmation: ConfirmationOut
+    audit_hash: str
+
+
+class NoticeCheckRequest(BaseModel):
+    """Matches #/components/schemas/NoticeCheckRequest in openapi.yaml."""
+
+    text_override: str | None = None
 
 
 class NoticeCheckOut(BaseModel):

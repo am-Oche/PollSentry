@@ -2,11 +2,12 @@ from datetime import datetime, timezone
 from typing import Annotated, cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy import func
 from sqlmodel import col, select
 
-from app.api.deps import ReporterUser, SessionDep
+from app.api.deps import ObserverUser, ReporterUser, SessionDep
+from app.core.auth import require_roles
 from app.core.errors import ApiError
 from app.models.tables import (
     Alert,
@@ -17,8 +18,8 @@ from app.models.tables import (
     PollingUnit,
     Report,
     ReportMedia,
-    UserAccount,
 )
+from app.schemas.auth import UserOut
 from app.schemas.reports import (
     AlertAudioUrls,
     AlertRecordOut,
@@ -26,10 +27,13 @@ from app.schemas.reports import (
     AuditAction,
     AuditLogOut,
     ConfirmationOut,
+    ConfirmReportRequest,
+    ConfirmReportResponse,
     CreateReportResponse,
     MapPin,
     MediaFileType,
     NoticeCheckOut,
+    NoticeCheckRequest,
     NoticeCheckStatus,
     ProblemCategory,
     ReportDetail,
@@ -40,26 +44,13 @@ from app.schemas.reports import (
     Severity,
 )
 from app.services.audit import append_audit_entry
+from app.services.notice_checker import match_official_notice
 from app.services.storage import StorageDep
+from app.services.users import ensure_user_row
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
-
-def _ensure_user_row(session: SessionDep, user: ReporterUser) -> UUID:
-    uid = UUID(user.id)
-    existing = session.get(UserAccount, uid)
-    if not existing:
-        session.add(
-            UserAccount(
-                id=uid,
-                email=str(user.email),
-                role=user.role,
-                polling_unit_code=user.polling_unit_code,
-                created_at=user.created_at,
-            )
-        )
-        session.flush()
-    return uid
+ObserverOrAdminUser = Annotated[UserOut, Depends(require_roles("observer", "admin"))]
 
 
 def _to_summary(
@@ -108,7 +99,7 @@ async def create_report(
     voice: Annotated[UploadFile | None, File()] = None,
 ) -> CreateReportResponse:
     """Create a report as a logged-in voter or observer, hashing uploaded photos via SHA-256."""
-    reporter_uuid = _ensure_user_row(session, current_user)
+    reporter_uuid = ensure_user_row(session, current_user)
     pu = session.exec(
         select(PollingUnit).where(PollingUnit.code == polling_unit_code)
     ).first()
@@ -350,4 +341,146 @@ async def get_report(id: UUID, session: SessionDep) -> ReportDetail:
             )
             for a in audit_rows
         ],
+    )
+
+
+@router.post(
+    "/{id}/confirm",
+    tags=["Confirm & Notice Check"],
+    response_model=ConfirmReportResponse,
+)
+async def confirm_report(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverUser,
+    payload: ConfirmReportRequest | None = None,
+) -> ConfirmReportResponse:
+    """Confirm a report as a second, different observer (never the original reporter)."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    confirmer_uuid = ensure_user_row(session, current_user)
+    if confirmer_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "SELF_CONFIRMATION_FORBIDDEN",
+            "A different observer must confirm this report. You cannot confirm your own report.",
+        )
+
+    if report.status == "alerted":
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            "This report has already been alerted.",
+        )
+
+    duplicate = session.exec(
+        select(Confirmation).where(
+            Confirmation.report_id == id,
+            Confirmation.confirmer_id == confirmer_uuid,
+        )
+    ).first()
+    if duplicate:
+        raise ApiError(
+            409,
+            "DUPLICATE_CONFIRMATION",
+            "You have already confirmed this report.",
+        )
+
+    confirmation = Confirmation(
+        report_id=id,
+        confirmer_id=confirmer_uuid,
+        note=payload.note.strip() if payload and payload.note else None,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(confirmation)
+    report.status = "confirmed"
+    session.add(report)
+    session.flush()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=confirmer_uuid,
+        action="REPORT_CONFIRMED",
+        data=str(confirmation.id),
+    )
+    session.commit()
+    session.refresh(confirmation)
+
+    return ConfirmReportResponse(
+        report_id=id,
+        status="confirmed",
+        confirmation=ConfirmationOut(
+            id=confirmation.id,
+            report_id=confirmation.report_id,
+            confirmer_id=confirmation.confirmer_id,
+            note=confirmation.note,
+            created_at=confirmation.created_at,
+        ),
+        audit_hash=audit_entry.hash,
+    )
+
+
+@router.post(
+    "/{id}/notice-check",
+    tags=["Confirm & Notice Check"],
+    response_model=NoticeCheckOut,
+)
+async def run_notice_check(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,
+    payload: NoticeCheckRequest | None = None,
+) -> NoticeCheckOut:
+    """Compare report text against seeded INEC notices; never invent a match."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    actor_uuid = ensure_user_row(session, current_user)
+    text_to_check = (
+        payload.text_override
+        if payload and payload.text_override is not None
+        else report.what_happened
+    ).strip()
+
+    if not text_to_check and not report.photo_url:
+        raise ApiError(
+            422,
+            "NO_NOTICE_CONTENT",
+            "No report text or notice image is available to check against official notices.",
+        )
+
+    matched = match_official_notice(session, text_to_check)
+    result = "matched" if matched else "unverified"
+    checked_at = datetime.now(timezone.utc)
+
+    check_row = NoticeCheck(
+        report_id=id,
+        notice_id=matched.id if matched else None,
+        result=result,
+        checked_at=checked_at,
+    )
+    session.add(check_row)
+
+    append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=actor_uuid,
+        action="NOTICE_CHECKED",
+        data=result,
+    )
+    session.commit()
+    session.refresh(check_row)
+
+    return NoticeCheckOut(
+        id=check_row.id,
+        report_id=check_row.report_id,
+        result="matched" if matched else "unverified",
+        notice_id=matched.id if matched else None,
+        notice_title=matched.title if matched else None,
+        source_url=matched.source_url if matched else None,
+        checked_at=check_row.checked_at,
     )
