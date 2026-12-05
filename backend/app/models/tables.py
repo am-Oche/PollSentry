@@ -151,6 +151,7 @@ class AuditLog(SQLModel, table=True):
         foreign_key="users.id", nullable=False, index=True
     )
     action: str = Field(max_length=64)
+    event_data: str = Field(default="", max_length=255)
     previous_hash: str = Field(max_length=128)
     hash: str = Field(max_length=128)
     created_at: datetime = Field(

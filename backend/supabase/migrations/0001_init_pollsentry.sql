@@ -146,6 +146,7 @@ create table if not exists public.audit_log (
       'EVIDENCE_EXPORTED'
     )
   ),
+  event_data text not null default '',
   previous_hash text not null,
   hash text not null,
   created_at timestamptz not null default now()

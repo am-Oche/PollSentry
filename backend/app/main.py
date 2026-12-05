@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
+from bh_fastapi_audit import AuditConfig, AuditMiddleware, ChainState, JsonlFileSink
 from fastapi import FastAPI, Request
 from fastapi.concurrency import asynccontextmanager
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +20,37 @@ from app.utils import custom_generate_unique_id
 logger = logging.getLogger("uvicorn")
 
 OPENAPI_CONTRACT_PATH = Path(__file__).resolve().parents[2] / "openapi.yaml"
+
+
+def _pollsentry_audit_action(request: Request) -> dict[str, Any] | None:
+    """Map PollSentry API routes onto audit action names without logging media bytes."""
+    path = request.url.path
+    method = request.method.upper()
+    if method == "POST" and path == "/reports":
+        return {"type": "CREATE", "name": "REPORT_CREATED"}
+    if method == "POST" and path.endswith("/confirm"):
+        return {"type": "UPDATE", "name": "REPORT_CONFIRMED"}
+    if method == "POST" and path.endswith("/notice-check"):
+        return {"type": "UPDATE", "name": "NOTICE_CHECKED"}
+    if method == "POST" and path.endswith("/alert"):
+        return {"type": "CREATE", "name": "ALERT_SENT"}
+    if method == "GET" and path.endswith("/evidence-pack"):
+        return {"type": "READ", "name": "EVIDENCE_EXPORTED"}
+    return None
+
+
+def create_audit_middleware_config() -> AuditConfig:
+    return AuditConfig(
+        service_name="pollsentry",
+        service_environment=settings.ENVIRONMENT,
+        service_version=settings.VERSION,
+        enable_integrity=True,
+        chain_state=ChainState(),
+        emit_mode="sync",
+        telemetry_enabled=False,
+        excluded_paths=frozenset({"/health", "/openapi.json", "/docs", "/redoc"}),
+        get_action=_pollsentry_audit_action,
+    )
 
 
 @asynccontextmanager
@@ -37,6 +69,14 @@ app = FastAPI(
     version=settings.VERSION,
     openapi_url="/openapi.json",
     generate_unique_id_function=custom_generate_unique_id,
+)
+
+audit_log_file = Path(settings.AUDIT_LOG_PATH)
+audit_log_file.parent.mkdir(parents=True, exist_ok=True)
+app.add_middleware(
+    AuditMiddleware,
+    sink=JsonlFileSink(audit_log_file),
+    config=create_audit_middleware_config(),
 )
 
 if settings.all_cors_origins:

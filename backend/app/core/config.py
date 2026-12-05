@@ -1,5 +1,6 @@
 import secrets
 import warnings
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -46,6 +47,9 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "PollSentry API"
     VERSION: str = "0.1.0"
+    AUDIT_LOG_PATH: str = str(
+        Path(__file__).resolve().parents[2] / ".local_storage" / "audit_events.jsonl"
+    )
 
     # Supabase
     SUPABASE_URL: str = "http://127.0.0.1:54321"

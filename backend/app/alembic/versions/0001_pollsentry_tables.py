@@ -144,6 +144,7 @@ def upgrade() -> None:
         sa.Column("report_id", sa.Uuid(), nullable=False),
         sa.Column("actor_id", sa.Uuid(), nullable=False),
         sa.Column("action", sa.String(length=64), nullable=False),
+        sa.Column("event_data", sa.String(length=255), nullable=False, server_default=""),
         sa.Column("previous_hash", sa.String(length=128), nullable=False),
         sa.Column("hash", sa.String(length=128), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
