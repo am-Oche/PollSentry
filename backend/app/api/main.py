@@ -1,7 +1,9 @@
 from fastapi import APIRouter
 
-from app.api.routes import auth, utils
+from app.api.routes import auth, polling_units, reports, utils
 
 api_router = APIRouter()
 api_router.include_router(utils.router)
 api_router.include_router(auth.router)
+api_router.include_router(polling_units.router)
+api_router.include_router(reports.router)

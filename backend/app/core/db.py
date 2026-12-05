@@ -1,5 +1,7 @@
 from collections.abc import Generator
+from functools import lru_cache
 
+from sqlalchemy import Engine
 from sqlmodel import Session, create_engine
 
 from app.core.config import settings
@@ -16,11 +18,14 @@ from app.models import (  # noqa: F401
     UserAccount,
 )
 
-engine = create_engine(str(settings.SQLALCHEMY_DATABASE_URI))
+
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    return create_engine(str(settings.SQLALCHEMY_DATABASE_URI))
 
 
 def get_db() -> Generator[Session, None, None]:
-    with Session(engine) as session:
+    with Session(get_engine()) as session:
         yield session
 
 

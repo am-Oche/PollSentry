@@ -1,0 +1,353 @@
+from datetime import datetime, timezone
+from typing import Annotated, cast
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, File, Form, UploadFile
+from sqlalchemy import func
+from sqlmodel import col, select
+
+from app.api.deps import ReporterUser, SessionDep
+from app.core.errors import ApiError
+from app.models.tables import (
+    Alert,
+    AuditLog,
+    Confirmation,
+    Notice,
+    NoticeCheck,
+    PollingUnit,
+    Report,
+    ReportMedia,
+    UserAccount,
+)
+from app.schemas.reports import (
+    AlertAudioUrls,
+    AlertRecordOut,
+    AlertTranslations,
+    AuditAction,
+    AuditLogOut,
+    ConfirmationOut,
+    CreateReportResponse,
+    MapPin,
+    MediaFileType,
+    NoticeCheckOut,
+    NoticeCheckStatus,
+    ProblemCategory,
+    ReportDetail,
+    ReportListResponse,
+    ReportMediaOut,
+    ReportStatus,
+    ReportSummary,
+    Severity,
+)
+from app.services.audit import append_audit_entry
+from app.services.storage import StorageDep
+
+router = APIRouter(prefix="/reports", tags=["Reports"])
+
+
+def _ensure_user_row(session: SessionDep, user: ReporterUser) -> UUID:
+    uid = UUID(user.id)
+    existing = session.get(UserAccount, uid)
+    if not existing:
+        session.add(
+            UserAccount(
+                id=uid,
+                email=str(user.email),
+                role=user.role,
+                polling_unit_code=user.polling_unit_code,
+                created_at=user.created_at,
+            )
+        )
+        session.flush()
+    return uid
+
+
+def _to_summary(
+    report: Report,
+    *,
+    confirmation_count: int,
+    notice_check_status: NoticeCheckStatus,
+) -> ReportSummary:
+    return ReportSummary(
+        id=report.id,
+        reporter_id=report.reporter_id,
+        polling_unit_name=report.polling_unit_name,
+        polling_unit_code=report.polling_unit_code,
+        lga=report.lga,
+        state=report.state,
+        latitude=report.latitude,
+        longitude=report.longitude,
+        what_happened=report.what_happened,
+        category=cast(ProblemCategory, report.category),
+        severity=cast(Severity, report.severity),
+        status=cast(ReportStatus, report.status),
+        photo_sha256=report.photo_sha256,
+        photo_url=report.photo_url,
+        video_url=report.video_url,
+        voice_url=report.voice_url,
+        confirmation_count=confirmation_count,
+        notice_check_status=notice_check_status,
+        created_at=report.created_at,
+    )
+
+
+@router.post("", status_code=201, response_model=CreateReportResponse)
+async def create_report(
+    session: SessionDep,
+    current_user: ReporterUser,
+    storage: StorageDep,
+    polling_unit_name: Annotated[str, Form()],
+    polling_unit_code: Annotated[str, Form()],
+    latitude: Annotated[float, Form()],
+    longitude: Annotated[float, Form()],
+    what_happened: Annotated[str, Form(min_length=5)],
+    category: Annotated[ProblemCategory, Form()],
+    severity: Annotated[Severity, Form()],
+    photo: Annotated[UploadFile | None, File()] = None,
+    video: Annotated[UploadFile | None, File()] = None,
+    voice: Annotated[UploadFile | None, File()] = None,
+) -> CreateReportResponse:
+    """Create a report as a logged-in voter or observer, hashing uploaded photos via SHA-256."""
+    reporter_uuid = _ensure_user_row(session, current_user)
+    pu = session.exec(
+        select(PollingUnit).where(PollingUnit.code == polling_unit_code)
+    ).first()
+
+    report_id = uuid4()
+    created_at = datetime.now(timezone.utc)
+
+    photo_url: str | None = None
+    photo_sha256: str | None = None
+    video_url: str | None = None
+    voice_url: str | None = None
+    media_rows: list[ReportMedia] = []
+
+    for ftype, upload in (("photo", photo), ("video", video), ("voice", voice)):
+        if upload is None or not upload.filename:
+            continue
+        stored = await storage.save_media(
+            report_id=str(report_id),
+            file_type=ftype,
+            upload=upload,
+        )
+        if ftype == "photo":
+            photo_url = stored.storage_url
+            photo_sha256 = stored.sha256
+        elif ftype == "video":
+            video_url = stored.storage_url
+        elif ftype == "voice":
+            voice_url = stored.storage_url
+
+        media_rows.append(
+            ReportMedia(
+                report_id=report_id,
+                file_type=ftype,
+                file_url=stored.storage_url,
+                sha256=stored.sha256,
+                created_at=created_at,
+            )
+        )
+
+    report = Report(
+        id=report_id,
+        reporter_id=reporter_uuid,
+        polling_unit_name=polling_unit_name.strip(),
+        polling_unit_code=polling_unit_code.strip(),
+        lga=pu.lga if pu else "AMAC",
+        state=pu.state if pu else "FCT",
+        latitude=latitude,
+        longitude=longitude,
+        what_happened=what_happened.strip(),
+        category=category,
+        severity=severity,
+        photo_url=photo_url,
+        video_url=video_url,
+        voice_url=voice_url,
+        photo_sha256=photo_sha256,
+        status="reported",
+        created_at=created_at,
+    )
+    session.add(report)
+    for m in media_rows:
+        session.add(m)
+
+    append_audit_entry(
+        session,
+        report_id=report_id,
+        actor_id=reporter_uuid,
+        action="REPORT_CREATED",
+        data=photo_sha256 or "no-photo",
+    )
+    session.commit()
+    session.refresh(report)
+
+    summary = _to_summary(
+        report, confirmation_count=0, notice_check_status="not_run"
+    )
+    pin = MapPin(
+        latitude=report.latitude,
+        longitude=report.longitude,
+        status=cast(ReportStatus, report.status),
+        severity=cast(Severity, report.severity),
+    )
+    return CreateReportResponse(report=summary, pin=pin)
+
+
+@router.get("", response_model=ReportListResponse)
+async def list_reports(
+    session: SessionDep,
+    status: ReportStatus | None = None,
+    severity: Severity | None = None,
+    category: ProblemCategory | None = None,
+    lga: str | None = None,
+    polling_unit_code: str | None = None,
+) -> ReportListResponse:
+    """List reports for map, confirm queue, and admin filters (without reporter PII)."""
+    stmt = select(Report).order_by(col(Report.created_at).desc())
+    if status:
+        stmt = stmt.where(Report.status == status)
+    if severity:
+        stmt = stmt.where(Report.severity == severity)
+    if category:
+        stmt = stmt.where(Report.category == category)
+    if lga:
+        stmt = stmt.where(col(Report.lga).ilike(lga.strip()))
+    if polling_unit_code:
+        stmt = stmt.where(Report.polling_unit_code == polling_unit_code.strip())
+
+    reports = session.exec(stmt).all()
+    if not reports:
+        return ReportListResponse(items=[], total=0)
+
+    report_ids = [r.id for r in reports]
+    conf_rows = session.exec(
+        select(Confirmation.report_id, func.count(col(Confirmation.id)))
+        .where(col(Confirmation.report_id).in_(report_ids))
+        .group_by(Confirmation.report_id)
+    ).all()
+    conf_counts = {row[0]: int(row[1]) for row in conf_rows}
+
+    nc_rows = session.exec(
+        select(NoticeCheck)
+        .where(col(NoticeCheck.report_id).in_(report_ids))
+        .order_by(col(NoticeCheck.checked_at).asc())
+    ).all()
+    nc_status: dict[UUID, NoticeCheckStatus] = {}
+    for nc in nc_rows:
+        nc_status[nc.report_id] = cast(NoticeCheckStatus, nc.result)
+
+    items = [
+        _to_summary(
+            r,
+            confirmation_count=conf_counts.get(r.id, 0),
+            notice_check_status=nc_status.get(r.id, "not_run"),
+        )
+        for r in reports
+    ]
+    return ReportListResponse(items=items, total=len(items))
+
+
+@router.get("/{id}", response_model=ReportDetail)
+async def get_report(id: UUID, session: SessionDep) -> ReportDetail:
+    """Get a single report with confirmations, notice check, alert, media, and audit log."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    confirmations = session.exec(
+        select(Confirmation)
+        .where(Confirmation.report_id == id)
+        .order_by(col(Confirmation.created_at).asc())
+    ).all()
+
+    latest_nc = session.exec(
+        select(NoticeCheck)
+        .where(NoticeCheck.report_id == id)
+        .order_by(col(NoticeCheck.checked_at).desc())
+    ).first()
+
+    notice_check_out: NoticeCheckOut | None = None
+    if latest_nc:
+        notice = session.get(Notice, latest_nc.notice_id) if latest_nc.notice_id else None
+        notice_check_out = NoticeCheckOut(
+            id=latest_nc.id,
+            report_id=latest_nc.report_id,
+            result="matched" if latest_nc.result == "matched" else "unverified",
+            notice_id=latest_nc.notice_id,
+            notice_title=notice.title if notice else None,
+            source_url=notice.source_url if notice else None,
+            checked_at=latest_nc.checked_at,
+        )
+
+    alert_row = session.exec(select(Alert).where(Alert.report_id == id)).first()
+    alert_out: AlertRecordOut | None = None
+    if alert_row:
+        alert_out = AlertRecordOut(
+            id=alert_row.id,
+            report_id=alert_row.report_id,
+            status=cast(ReportStatus, report.status),
+            translations=AlertTranslations(
+                pcm=alert_row.pidgin_text,
+                ha=alert_row.hausa_text,
+                yo=alert_row.yoruba_text,
+                ig=alert_row.igbo_text,
+                en=alert_row.english_text,
+            ),
+            audio_urls=AlertAudioUrls(**(alert_row.audio_urls or {})),
+            created_at=alert_row.created_at,
+        )
+
+    media_rows = session.exec(
+        select(ReportMedia)
+        .where(ReportMedia.report_id == id)
+        .order_by(col(ReportMedia.created_at).asc())
+    ).all()
+    audit_rows = session.exec(
+        select(AuditLog)
+        .where(AuditLog.report_id == id)
+        .order_by(col(AuditLog.created_at).asc())
+    ).all()
+
+    summary = _to_summary(
+        report,
+        confirmation_count=len(confirmations),
+        notice_check_status=notice_check_out.result if notice_check_out else "not_run",
+    )
+
+    return ReportDetail(
+        report=summary,
+        confirmations=[
+            ConfirmationOut(
+                id=c.id,
+                report_id=c.report_id,
+                confirmer_id=c.confirmer_id,
+                note=c.note,
+                created_at=c.created_at,
+            )
+            for c in confirmations
+        ],
+        notice_check=notice_check_out,
+        alert=alert_out,
+        media=[
+            ReportMediaOut(
+                id=m.id,
+                file_type=cast(MediaFileType, m.file_type),
+                playback_url=m.file_url,
+                sha256=m.sha256,
+                created_at=m.created_at,
+            )
+            for m in media_rows
+        ],
+        audit_log=[
+            AuditLogOut(
+                id=a.id,
+                report_id=a.report_id,
+                actor_id=a.actor_id,
+                action=cast(AuditAction, a.action),
+                previous_hash=a.previous_hash,
+                hash=a.hash,
+                created_at=a.created_at,
+            )
+            for a in audit_rows
+        ],
+    )
