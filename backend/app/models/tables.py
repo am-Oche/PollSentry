@@ -1,0 +1,191 @@
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import JSON, Column, DateTime, Text, UniqueConstraint
+from sqlmodel import Field, SQLModel
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class UserAccount(SQLModel, table=True):
+    """1. users — mirrors Supabase Auth users with PollSentry role."""
+
+    __tablename__ = "users"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    email: str = Field(unique=True, index=True, max_length=255)
+    role: str = Field(default="voter", max_length=32)  # voter | observer | admin
+    polling_unit_code: str | None = Field(default=None, max_length=64)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Report(SQLModel, table=True):
+    """2. reports — incident reports submitted by voters or observers."""
+
+    __tablename__ = "reports"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    reporter_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    polling_unit_name: str = Field(max_length=255)
+    polling_unit_code: str = Field(index=True, max_length=64)
+    lga: str = Field(index=True, max_length=120)
+    state: str = Field(default="FCT", max_length=64)
+    latitude: float
+    longitude: float
+    what_happened: str = Field(sa_column=Column(Text, nullable=False))
+    category: str = Field(index=True, max_length=64)
+    severity: str = Field(max_length=32)
+    photo_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    video_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    voice_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    photo_sha256: str | None = Field(default=None, max_length=64)
+    status: str = Field(default="reported", index=True, max_length=32)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Confirmation(SQLModel, table=True):
+    """3. confirmations — second-observer confirmations (confirmer != reporter)."""
+
+    __tablename__ = "confirmations"
+    __table_args__ = (
+        UniqueConstraint("report_id", "confirmer_id", name="uq_confirm_report_user"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    confirmer_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    note: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Notice(SQLModel, table=True):
+    """4. notices — verified official INEC notices for Notice Checker."""
+
+    __tablename__ = "notices"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    title: str = Field(max_length=255)
+    body_text: str = Field(sa_column=Column(Text, nullable=False))
+    source_url: str = Field(sa_column=Column(Text, nullable=False))
+    issued_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class NoticeCheck(SQLModel, table=True):
+    """5. notice_checks — Notice Checker comparison results (matched or unverified)."""
+
+    __tablename__ = "notice_checks"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    notice_id: uuid.UUID | None = Field(
+        default=None, foreign_key="notices.id", nullable=True, index=True
+    )
+    result: str = Field(max_length=32)  # matched | unverified
+    checked_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Alert(SQLModel, table=True):
+    """6. alerts — calm voter alerts created only after confirmation + notice check."""
+
+    __tablename__ = "alerts"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id",
+        nullable=False,
+        unique=True,
+        index=True,
+        ondelete="CASCADE",
+    )
+    pidgin_text: str = Field(sa_column=Column(Text, nullable=False))
+    hausa_text: str = Field(sa_column=Column(Text, nullable=False))
+    yoruba_text: str = Field(sa_column=Column(Text, nullable=False))
+    igbo_text: str = Field(sa_column=Column(Text, nullable=False))
+    english_text: str = Field(sa_column=Column(Text, nullable=False))
+    audio_urls: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False),
+    )
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class AuditLog(SQLModel, table=True):
+    """7. audit_log — append-only hash-chained audit trail."""
+
+    __tablename__ = "audit_log"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    actor_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    action: str = Field(max_length=64)
+    previous_hash: str = Field(max_length=128)
+    hash: str = Field(max_length=128)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class PollingUnit(SQLModel, table=True):
+    """8. polling_units — seeded demo list for search-as-you-type."""
+
+    __tablename__ = "polling_units"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    name: str = Field(max_length=255)
+    code: str = Field(unique=True, index=True, max_length=64)
+    lga: str = Field(index=True, max_length=120)
+    state: str = Field(default="FCT", max_length=64)
+    latitude: float
+    longitude: float
+
+
+class ReportMedia(SQLModel, table=True):
+    """9. report_media — evidence media metadata and SHA-256 fingerprints."""
+
+    __tablename__ = "report_media"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    file_type: str = Field(max_length=32)  # photo | video | voice
+    file_url: str = Field(sa_column=Column(Text, nullable=False))
+    sha256: str | None = Field(default=None, max_length=64)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )

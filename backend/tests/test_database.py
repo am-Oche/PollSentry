@@ -1,0 +1,93 @@
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect
+from sqlmodel import Session, SQLModel, select
+
+from app.db.seed import seed_database
+from app.models import (  # noqa: F401
+    Alert,
+    AuditLog,
+    Confirmation,
+    Notice,
+    NoticeCheck,
+    PollingUnit,
+    Report,
+    ReportMedia,
+    UserAccount,
+)
+
+EXPECTED_TABLES = {
+    "users",
+    "reports",
+    "confirmations",
+    "notices",
+    "notice_checks",
+    "alerts",
+    "audit_log",
+    "polling_units",
+    "report_media",
+}
+
+
+def test_nine_tables_and_fk_indexes_defined() -> None:
+    assert set(SQLModel.metadata.tables.keys()) == EXPECTED_TABLES
+
+    for table_name, table in SQLModel.metadata.tables.items():
+        indexed_cols = {col.name for idx in table.indexes for col in idx.columns}
+        for fk in table.foreign_keys:
+            assert fk.column.table.name in EXPECTED_TABLES
+            assert (
+                fk.parent.name in indexed_cols
+            ), f"FK column {table_name}.{fk.parent.name} must be indexed"
+
+
+def test_create_tables_and_idempotent_seed() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(engine)
+
+    inspector = inspect(engine)
+    assert set(inspector.get_table_names()) == EXPECTED_TABLES
+
+    with Session(engine) as session:
+        first = seed_database(session)
+        assert first == {"polling_units": 10, "notices": 6}
+
+        # Re-running seed must be idempotent
+        second = seed_database(session)
+        assert second == {"polling_units": 0, "notices": 0}
+
+        pus = session.exec(select(PollingUnit)).all()
+        notices = session.exec(select(Notice)).all()
+        assert len(pus) == 10
+        assert all(pu.state == "FCT" for pu in pus)
+        assert len(notices) == 6
+        assert all(n.source_url.startswith("https://inecnigeria.org/") for n in notices)
+
+
+def test_supabase_sql_migration_complete() -> None:
+    sql_path = (
+        Path(__file__).resolve().parents[1]
+        / "supabase"
+        / "migrations"
+        / "0001_init_pollsentry.sql"
+    )
+    sql = sql_path.read_text(encoding="utf-8")
+    for tbl in EXPECTED_TABLES:
+        assert f"create table if not exists public.{tbl}" in sql
+        assert f"alter table public.{tbl} enable row level security;" in sql
+    assert "trg_prevent_self_confirmation" in sql
+    assert "trg_audit_log_no_update" in sql
+    assert "FCT/AMAC/01/001" in sql
+    assert "https://inecnigeria.org/notices/voting-hours-2026" in sql
+
+
+def test_alembic_offline_sql_generation(capsys: object) -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "app" / "alembic"))
+    command.upgrade(cfg, "head", sql=True)
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    for tbl in EXPECTED_TABLES:
+        assert f"CREATE TABLE {tbl}" in captured.out
