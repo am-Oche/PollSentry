@@ -676,6 +676,29 @@ paths:
                 code: INVALID_CREDENTIALS
                 message: Invalid email or password.
 
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user from Bearer JWT
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Authenticated user details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: UNAUTHORIZED
+                message: Authentication required.
+
   /polling-units:
     get:
       tags: [Polling Units]
