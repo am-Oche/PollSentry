@@ -93,13 +93,13 @@ Apply both SQL migrations in Supabase SQL Editor (or via `alembic upgrade head` 
   - `FCT/BWR/01/002` — Kubwa Phase II Primary School (`Bwari`)
   - `FCT/BWR/02/006` — Bwari Town Hall (`Bwari`)
   - `FCT/GWG/01/008` — Gwagwalada Central Primary School (`Gwagwalada`)
-- **6 Official INEC Seed Notices (`notices`):**
-  1. `INEC Official Notice on Voting Hours (8:30 AM - 2:30 PM)` — `https://inecnigeria.org/notices/voting-hours-2026`
-  2. `INEC Guidelines on BVAS Accreditation & PVC Requirement` — `https://inecnigeria.org/notices/bvas-pvc-guidelines`
-  3. `INEC Notice on FCT Polling Unit Relocations` — `https://inecnigeria.org/notices/fct-pu-relocations`
-  4. `INEC Directive on Form EC8A Display at Polling Units` — `https://inecnigeria.org/notices/ec8a-display`
-  5. `INEC Advisory Against Cash Inducement Near Polling Booths` — `https://inecnigeria.org/notices/anti-vote-buying`
-  6. `INEC Priority Queue Guidelines for Persons with Disabilities & Elderly` — `https://inecnigeria.org/notices/priority-access-2026`
+- **6 Demo-Sample INEC Reference Notices (`notices`):**
+  1. `[Demo Sample] INEC Voter Education: Voting Hours (8:30 AM - 2:30 PM)` — `https://www.inecnigeria.org/voters/education`
+  2. `[Demo Sample] INEC PVC & BVAS Accreditation Guidelines` — `https://www.inecnigeria.org/press/devolution-of-permanent-voter-card-pvc-collection-to-registration-areas-wards-na`
+  3. `[Demo Sample] INEC Polling Unit Locator & Relocations` — `https://cvr.inecnigeria.org/locator`
+  4. `[Demo Sample] INEC IReV Portal & Form EC8A Display` — `https://inecelectionresults.ng/`
+  5. `[Demo Sample] INEC Election Calendar & Anti-Vote-Buying Conduct` — `https://www.inecnigeria.org/elections/calendar`
+  6. `[Demo Sample] INEC Off-Cycle 2026 & Priority Voter Access` — `https://www.inecnigeria.org/elections/off-cycle-2026`
 
 ---
 
@@ -129,8 +129,10 @@ docker run --rm -p 8000:8000 --env-file .env pollsentry-backend
 - `GET /polling-units?q=&lat=&lng=&limit=` — search-as-you-type + GPS nearest-first
 - `POST /reports`, `GET /reports`, `GET /reports/{id}` — report creation with silent SHA-256 photo hash + private media upload
 - `POST /reports/{id}/confirm` — different observer only (`403 SELF_CONFIRMATION_FORBIDDEN` for reporter)
+- `POST /reports/{id}/reject` — different observer only; sets `status = "rejected"` with a `reason` (`REPORT_REJECTED` audit row)
 - `POST /reports/{id}/notice-check` — returns `matched` (title + `source_url`) or `unverified`
-- `POST /reports/{id}/alert` — allowed only after `confirmed` + notice check (`409 ALERT_BEFORE_CONFIRM` / `409 NOTICE_CHECK_REQUIRED`)
+- `POST /reports/{id}/alert` — allowed only after `confirmed` + notice check (`409 FAKE_NOTICE_UNVERIFIED` if `category == "fake_inec_notice"` and check is `unverified`)
+- Rate limiting (`slowapi`, MIT): `POST /auth/signup` (`5/minute`), `POST /auth/login` (`10/minute`), `POST /reports` (`10/minute`) -> `429 RATE_LIMIT_EXCEEDED`
 - `GET /alerts?lang=pcm|ha|yo|ig|en` — public alerts with no reporter identity
 - `GET /media/{bucket}/{report_id}/{filename}` — app playback/view for `photos`, `videos`, `voice`
 - `GET /admin/reports`, `GET /reports/{id}/evidence-pack` — admin-only filters and downloadable JSON evidence pack

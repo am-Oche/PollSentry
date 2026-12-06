@@ -187,7 +187,7 @@ def test_full_e2e_step12_checklist(e2e_client: TestClient) -> None:
     )
     assert matched.status_code == 200
     assert matched.json()["result"] == "matched"
-    assert matched.json()["source_url"].startswith("https://inecnigeria.org/")
+    assert matched.json()["source_url"].startswith("https://www.inecnigeria.org/")
 
     # 8. Alert created in calm Pidgin -> public GET /alerts with no login & no reporter name
     alert_res = e2e_client.post(

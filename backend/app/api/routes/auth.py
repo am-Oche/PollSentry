@@ -1,14 +1,17 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.core.auth import CurrentUser, SupabaseClientDep, extract_user_out
 from app.core.errors import ApiError
+from app.core.rate_limit import limiter
 from app.schemas.auth import AuthResponse, LoginRequest, SignupRequest, UserOut
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 @router.post("/signup", status_code=201, response_model=AuthResponse)
+@limiter.limit("5/minute")
 async def signup(
+    request: Request,  # noqa: ARG001
     payload: SignupRequest,
     supabase_client: SupabaseClientDep,
 ) -> AuthResponse:
@@ -65,7 +68,9 @@ async def signup(
 
 
 @router.post("/login", response_model=AuthResponse)
+@limiter.limit("10/minute")
 async def login(
+    request: Request,  # noqa: ARG001
     payload: LoginRequest,
     supabase_client: SupabaseClientDep,
 ) -> AuthResponse:

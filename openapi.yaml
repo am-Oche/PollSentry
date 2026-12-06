@@ -52,7 +52,7 @@ components:
 
     ReportStatus:
       type: string
-      enum: [reported, confirmed, alerted]
+      enum: [reported, confirmed, alerted, rejected]
 
     AlertLang:
       type: string
@@ -83,8 +83,10 @@ components:
         - NO_NOTICE_CONTENT
         - ALERT_BEFORE_CONFIRM
         - NOTICE_CHECK_REQUIRED
+        - FAKE_NOTICE_UNVERIFIED
         - ALERT_ALREADY_EXISTS
         - UNSUPPORTED_LANGUAGE
+        - RATE_LIMIT_EXCEEDED
         - VALIDATION_ERROR
 
     ErrorResponse:
@@ -298,6 +300,9 @@ components:
           $ref: "#/components/schemas/Severity"
         status:
           $ref: "#/components/schemas/ReportStatus"
+        rejection_reason:
+          type: string
+          nullable: true
         photo_sha256:
           type: string
           nullable: true
@@ -383,6 +388,33 @@ components:
           example: confirmed
         confirmation:
           $ref: "#/components/schemas/Confirmation"
+        audit_hash:
+          type: string
+
+    RejectReportRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    RejectReportResponse:
+      type: object
+      required: [report_id, status, reason, rejected_by, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [rejected]
+        reason:
+          type: string
+        rejected_by:
+          type: string
+          format: uuid
         audit_hash:
           type: string
 
@@ -567,7 +599,7 @@ components:
           format: uuid
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, NOTICE_CHECKED, ALERT_SENT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, NOTICE_CHECKED, ALERT_SENT, EVIDENCE_EXPORTED]
         previous_hash:
           type: string
         hash:
@@ -952,6 +984,57 @@ paths:
               example:
                 code: REPORT_NOT_FOUND
                 message: Report not found.
+
+  /reports/{id}/reject:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Reject a fake or invalid report (observer only, never the original reporter)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectReportRequest"
+      responses:
+        "200":
+          description: Report rejected with reason and audit row appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RejectReportResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller is not an observer or is the original reporter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Report already alerted or rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /reports/{id}/confirm:
     post:

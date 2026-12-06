@@ -48,6 +48,9 @@ class Report(SQLModel, table=True):
     voice_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     photo_sha256: str | None = Field(default=None, max_length=64)
     status: str = Field(default="reported", index=True, max_length=32)
+    rejection_reason: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
     created_at: datetime = Field(
         default_factory=utc_now,
         sa_column=Column(DateTime(timezone=True), nullable=False),

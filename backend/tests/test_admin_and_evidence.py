@@ -142,6 +142,7 @@ def test_admin_dashboard_and_evidence_pack_export(
         "reported": 1,
         "confirmed": 0,
         "alerted": 1,
+        "rejected": 0,
     }
 
     bwari = client.get(

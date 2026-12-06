@@ -10,11 +10,13 @@ from fastapi.concurrency import asynccontextmanager
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 from uvicorn.config import LOGGING_CONFIG
 
 from app.api.main import api_router
 from app.core.config import settings
 from app.core.errors import ApiError, ErrorResponse
+from app.core.rate_limit import limiter
 from app.utils import custom_generate_unique_id
 
 logger = logging.getLogger("uvicorn")
@@ -30,6 +32,8 @@ def _pollsentry_audit_action(request: Request) -> dict[str, Any] | None:
         return {"type": "CREATE", "name": "REPORT_CREATED"}
     if method == "POST" and path.endswith("/confirm"):
         return {"type": "UPDATE", "name": "REPORT_CONFIRMED"}
+    if method == "POST" and path.endswith("/reject"):
+        return {"type": "UPDATE", "name": "REPORT_REJECTED"}
     if method == "POST" and path.endswith("/notice-check"):
         return {"type": "UPDATE", "name": "NOTICE_CHECKED"}
     if method == "POST" and path.endswith("/alert"):
@@ -70,6 +74,7 @@ app = FastAPI(
     openapi_url="/openapi.json",
     generate_unique_id_function=custom_generate_unique_id,
 )
+app.state.limiter = limiter
 
 audit_log_file = Path(settings.AUDIT_LOG_PATH)
 audit_log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -97,6 +102,18 @@ async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:  #
         details=exc.details,
     )
     return JSONResponse(status_code=exc.status_code, content=body.model_dump())
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_handler(
+    request: Request, exc: RateLimitExceeded  # noqa: ARG001
+) -> JSONResponse:
+    body = ErrorResponse(
+        code="RATE_LIMIT_EXCEEDED",
+        message="Too many requests. Please slow down.",
+        details={"limit": str(exc.detail)},
+    )
+    return JSONResponse(status_code=429, content=body.model_dump())
 
 
 @app.exception_handler(RequestValidationError)

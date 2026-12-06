@@ -61,7 +61,8 @@ create table if not exists public.reports (
   video_url text,
   voice_url text,
   photo_sha256 text,
-  status text not null default 'reported' check (status in ('reported', 'confirmed', 'alerted')),
+  status text not null default 'reported' check (status in ('reported', 'confirmed', 'alerted', 'rejected')),
+  rejection_reason text,
   created_at timestamptz not null default now()
 );
 
@@ -141,6 +142,7 @@ create table if not exists public.audit_log (
     action in (
       'REPORT_CREATED',
       'REPORT_CONFIRMED',
+      'REPORT_REJECTED',
       'NOTICE_CHECKED',
       'ALERT_SENT',
       'EVIDENCE_EXPORTED'
@@ -249,12 +251,12 @@ insert into public.polling_units (id, name, code, lga, state, latitude, longitud
   ('11111111-0000-4000-8000-000000000010', 'Gwagwalada Central Primary School', 'FCT/GWG/01/008', 'Gwagwalada', 'FCT', 8.9438, 7.0785)
 on conflict (code) do nothing;
 
--- Seed 6 INEC official notices with source links
+-- Seed 6 demo-sample notices referencing verified HTTP-200 official INEC portals
 insert into public.notices (id, title, body_text, source_url, issued_at) values
-  ('99999999-0000-4000-8000-000000000001', 'INEC Official Notice on Voting Hours (8:30 AM - 2:30 PM)', 'Accreditation and voting run from 8:30 AM to 2:30 PM. All voters in the queue by 2:30 PM must be allowed to vote.', 'https://inecnigeria.org/notices/voting-hours-2026', '2026-11-25T09:00:00Z'),
-  ('99999999-0000-4000-8000-000000000002', 'INEC Guidelines on BVAS Accreditation & PVC Requirement', 'Only voters with a valid Permanent Voter Card (PVC) verified by BVAS may cast a ballot. No manual accreditation without commission approval.', 'https://inecnigeria.org/notices/bvas-pvc-guidelines', '2026-11-26T10:00:00Z'),
-  ('99999999-0000-4000-8000-000000000003', 'INEC Notice on FCT Polling Unit Relocations', 'Official polling unit relocations are published exclusively on inecnigeria.org 48 hours before election day. Flyers claiming unannounced shifts are unauthorized.', 'https://inecnigeria.org/notices/fct-pu-relocations', '2026-11-28T12:00:00Z'),
-  ('99999999-0000-4000-8000-000000000004', 'INEC Directive on Form EC8A Display at Polling Units', 'Presiding officers must sign, stamp, and paste a copy of Form EC8A in a visible spot at the polling unit immediately after counting.', 'https://inecnigeria.org/notices/ec8a-display', '2026-11-29T14:00:00Z'),
-  ('99999999-0000-4000-8000-000000000005', 'INEC Advisory Against Cash Inducement Near Polling Booths', 'Buying or selling votes and displaying party cash within 300 metres of a polling unit is an electoral offence.', 'https://inecnigeria.org/notices/anti-vote-buying', '2026-11-30T08:00:00Z'),
-  ('99999999-0000-4000-8000-000000000006', 'INEC Priority Queue Guidelines for Persons with Disabilities & Elderly', 'Elderly voters, pregnant women, nursing mothers, and persons with disabilities must be granted priority access at polling units.', 'https://inecnigeria.org/notices/priority-access-2026', '2026-12-01T09:30:00Z')
+  ('99999999-0000-4000-8000-000000000001', '[Demo Sample] INEC Voter Education: Voting Hours (8:30 AM - 2:30 PM)', 'Demo sample based on INEC voter education: accreditation and voting run from 8:30 AM to 2:30 PM. All voters in the queue by 2:30 PM may vote.', 'https://www.inecnigeria.org/voters/education', '2026-11-25T09:00:00Z'),
+  ('99999999-0000-4000-8000-000000000002', '[Demo Sample] INEC PVC & BVAS Accreditation Guidelines', 'Demo sample based on INEC PVC/BVAS policy: only voters with a valid Permanent Voter Card (PVC) verified by BVAS may cast a ballot. No manual accreditation without commission approval.', 'https://www.inecnigeria.org/press/devolution-of-permanent-voter-card-pvc-collection-to-registration-areas-wards-na', '2026-11-26T10:00:00Z'),
+  ('99999999-0000-4000-8000-000000000003', '[Demo Sample] INEC Polling Unit Locator & Relocations', 'Demo sample referencing INEC''s polling unit locator: verify official polling unit locations and any approved shifts on cvr.inecnigeria.org/locator.', 'https://cvr.inecnigeria.org/locator', '2026-11-28T12:00:00Z'),
+  ('99999999-0000-4000-8000-000000000004', '[Demo Sample] INEC IReV Portal & Form EC8A Display', 'Demo sample referencing INEC IReV: presiding officers sign, stamp, and paste Form EC8A at the polling unit and transmit results to IReV.', 'https://inecelectionresults.ng/', '2026-11-29T14:00:00Z'),
+  ('99999999-0000-4000-8000-000000000005', '[Demo Sample] INEC Election Calendar & Anti-Vote-Buying Conduct', 'Demo sample referencing INEC election conduct rules: buying or selling votes and cash inducement near a polling unit is an electoral offence.', 'https://www.inecnigeria.org/elections/calendar', '2026-11-30T08:00:00Z'),
+  ('99999999-0000-4000-8000-000000000006', '[Demo Sample] INEC Off-Cycle 2026 & Priority Voter Access', 'Demo sample referencing INEC off-cycle election access rules: elderly voters, pregnant women, nursing mothers, and persons with disabilities receive priority queue access.', 'https://www.inecnigeria.org/elections/off-cycle-2026', '2026-12-01T09:30:00Z')
 on conflict (id) do nothing;

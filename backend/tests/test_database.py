@@ -63,7 +63,17 @@ def test_create_tables_and_idempotent_seed() -> None:
         assert len(pus) == 10
         assert all(pu.state == "FCT" for pu in pus)
         assert len(notices) == 6
-        assert all(n.source_url.startswith("https://inecnigeria.org/") for n in notices)
+        assert all(
+            n.source_url.startswith(
+                (
+                    "https://www.inecnigeria.org/",
+                    "https://cvr.inecnigeria.org/",
+                    "https://inecelectionresults.ng/",
+                )
+            )
+            for n in notices
+        )
+        assert all(n.title.startswith("[Demo Sample]") for n in notices)
 
 
 def test_supabase_sql_migration_complete() -> None:
@@ -80,7 +90,7 @@ def test_supabase_sql_migration_complete() -> None:
     assert "trg_prevent_self_confirmation" in sql
     assert "trg_audit_log_no_update" in sql
     assert "FCT/AMAC/01/001" in sql
-    assert "https://inecnigeria.org/notices/voting-hours-2026" in sql
+    assert "https://www.inecnigeria.org/voters/education" in sql
 
 
 def test_alembic_offline_sql_generation(capsys: object) -> None:

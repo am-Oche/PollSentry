@@ -72,6 +72,7 @@ def upgrade() -> None:
         sa.Column("voice_url", sa.Text(), nullable=True),
         sa.Column("photo_sha256", sa.String(length=64), nullable=True),
         sa.Column("status", sa.String(length=32), nullable=False),
+        sa.Column("rejection_reason", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(["reporter_id"], ["users.id"]),
         sa.PrimaryKeyConstraint("id"),

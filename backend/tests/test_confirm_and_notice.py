@@ -181,7 +181,7 @@ def test_notice_checker_matched_and_unverified(step6_env: TestClient) -> None:
     m_body = matched.json()
     assert m_body["result"] == "matched"
     assert "Voting Hours" in m_body["notice_title"]
-    assert m_body["source_url"] == "https://inecnigeria.org/notices/voting-hours-2026"
+    assert m_body["source_url"] == "https://www.inecnigeria.org/voters/education"
 
     # Missing report -> 404
     missing = step6_env.post(

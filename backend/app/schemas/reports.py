@@ -13,12 +13,13 @@ ProblemCategory = Literal[
     "other",
 ]
 Severity = Literal["low", "medium", "high", "critical"]
-ReportStatus = Literal["reported", "confirmed", "alerted"]
+ReportStatus = Literal["reported", "confirmed", "alerted", "rejected"]
 NoticeCheckStatus = Literal["not_run", "matched", "unverified"]
 MediaFileType = Literal["photo", "video", "voice"]
 AuditAction = Literal[
     "REPORT_CREATED",
     "REPORT_CONFIRMED",
+    "REPORT_REJECTED",
     "NOTICE_CHECKED",
     "ALERT_SENT",
     "EVIDENCE_EXPORTED",
@@ -59,6 +60,7 @@ class ReportSummary(BaseModel):
     category: ProblemCategory
     severity: Severity
     status: ReportStatus
+    rejection_reason: str | None = None
     photo_sha256: str | None = None
     photo_url: str | None = None
     video_url: str | None = None
@@ -104,6 +106,22 @@ class ConfirmReportResponse(BaseModel):
     report_id: UUID
     status: ReportStatus
     confirmation: ConfirmationOut
+    audit_hash: str
+
+
+class RejectReportRequest(BaseModel):
+    """Matches #/components/schemas/RejectReportRequest in openapi.yaml."""
+
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class RejectReportResponse(BaseModel):
+    """Matches #/components/schemas/RejectReportResponse in openapi.yaml."""
+
+    report_id: UUID
+    status: Literal["rejected"] = "rejected"
+    reason: str
+    rejected_by: UUID
     audit_hash: str
 
 

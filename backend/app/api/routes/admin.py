@@ -31,7 +31,7 @@ async def admin_list_reports(
         lga=lga,
         polling_unit_code=polling_unit_code,
     )
-    status_counts = {"reported": 0, "confirmed": 0, "alerted": 0}
+    status_counts = {"reported": 0, "confirmed": 0, "alerted": 0, "rejected": 0}
     for item in items:
         status_counts[item.status] = status_counts.get(item.status, 0) + 1
     return AdminReportListResponse(

@@ -98,73 +98,78 @@ SEED_POLLING_UNITS: list[dict[str, object]] = [
     },
 ]
 
+# Demo-sample summaries linked strictly to verified HTTP-200 official INEC portals.
 SEED_NOTICES: list[dict[str, object]] = [
     {
         "id": UUID("99999999-0000-4000-8000-000000000001"),
-        "title": "INEC Official Notice on Voting Hours (8:30 AM - 2:30 PM)",
+        "title": "[Demo Sample] INEC Voter Education: Voting Hours (8:30 AM - 2:30 PM)",
         "body_text": (
-            "Accreditation and voting run from 8:30 AM to 2:30 PM. "
-            "All voters in the queue by 2:30 PM must be allowed to vote."
+            "Demo sample based on INEC voter education: accreditation and voting "
+            "run from 8:30 AM to 2:30 PM. All voters in the queue by 2:30 PM may vote."
         ),
-        "source_url": "https://inecnigeria.org/notices/voting-hours-2026",
+        "source_url": "https://www.inecnigeria.org/voters/education",
         "issued_at": datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc),
     },
     {
         "id": UUID("99999999-0000-4000-8000-000000000002"),
-        "title": "INEC Guidelines on BVAS Accreditation & PVC Requirement",
+        "title": "[Demo Sample] INEC PVC & BVAS Accreditation Guidelines",
         "body_text": (
-            "Only voters with a valid Permanent Voter Card (PVC) verified by BVAS "
-            "may cast a ballot. No manual accreditation without commission approval."
+            "Demo sample based on INEC PVC/BVAS policy: only voters with a valid "
+            "Permanent Voter Card (PVC) verified by BVAS may cast a ballot. "
+            "No manual accreditation without commission approval."
         ),
-        "source_url": "https://inecnigeria.org/notices/bvas-pvc-guidelines",
+        "source_url": (
+            "https://www.inecnigeria.org/press/"
+            "devolution-of-permanent-voter-card-pvc-collection-to-registration-areas-wards-na"
+        ),
         "issued_at": datetime(2026, 11, 26, 10, 0, tzinfo=timezone.utc),
     },
     {
         "id": UUID("99999999-0000-4000-8000-000000000003"),
-        "title": "INEC Notice on FCT Polling Unit Relocations",
+        "title": "[Demo Sample] INEC Polling Unit Locator & Relocations",
         "body_text": (
-            "Official polling unit relocations are published exclusively on "
-            "inecnigeria.org 48 hours before election day. Flyers claiming "
-            "unannounced shifts are unauthorized."
+            "Demo sample referencing INEC's polling unit locator: verify official "
+            "polling unit locations and any approved shifts on cvr.inecnigeria.org/locator."
         ),
-        "source_url": "https://inecnigeria.org/notices/fct-pu-relocations",
+        "source_url": "https://cvr.inecnigeria.org/locator",
         "issued_at": datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc),
     },
     {
         "id": UUID("99999999-0000-4000-8000-000000000004"),
-        "title": "INEC Directive on Form EC8A Display at Polling Units",
+        "title": "[Demo Sample] INEC IReV Portal & Form EC8A Display",
         "body_text": (
-            "Presiding officers must sign, stamp, and paste a copy of Form EC8A "
-            "in a visible spot at the polling unit immediately after counting."
+            "Demo sample referencing INEC IReV: presiding officers sign, stamp, and "
+            "paste Form EC8A at the polling unit and transmit results to IReV."
         ),
-        "source_url": "https://inecnigeria.org/notices/ec8a-display",
+        "source_url": "https://inecelectionresults.ng/",
         "issued_at": datetime(2026, 11, 29, 14, 0, tzinfo=timezone.utc),
     },
     {
         "id": UUID("99999999-0000-4000-8000-000000000005"),
-        "title": "INEC Advisory Against Cash Inducement Near Polling Booths",
+        "title": "[Demo Sample] INEC Election Calendar & Anti-Vote-Buying Conduct",
         "body_text": (
-            "Buying or selling votes and displaying party cash within 300 metres "
-            "of a polling unit is an electoral offence."
+            "Demo sample referencing INEC election conduct rules: buying or selling "
+            "votes and cash inducement near a polling unit is an electoral offence."
         ),
-        "source_url": "https://inecnigeria.org/notices/anti-vote-buying",
+        "source_url": "https://www.inecnigeria.org/elections/calendar",
         "issued_at": datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc),
     },
     {
         "id": UUID("99999999-0000-4000-8000-000000000006"),
-        "title": "INEC Priority Queue Guidelines for Persons with Disabilities & Elderly",
+        "title": "[Demo Sample] INEC Off-Cycle 2026 & Priority Voter Access",
         "body_text": (
-            "Elderly voters, pregnant women, nursing mothers, and persons with "
-            "disabilities must be granted priority access at polling units."
+            "Demo sample referencing INEC off-cycle election access rules: elderly "
+            "voters, pregnant women, nursing mothers, and persons with disabilities "
+            "receive priority queue access."
         ),
-        "source_url": "https://inecnigeria.org/notices/priority-access-2026",
+        "source_url": "https://www.inecnigeria.org/elections/off-cycle-2026",
         "issued_at": datetime(2026, 12, 1, 9, 30, tzinfo=timezone.utc),
     },
 ]
 
 
 def seed_database(session: Session) -> dict[str, int]:
-    """Idempotently seed demo polling units and official INEC notices."""
+    """Idempotently seed demo polling units and demo-sample INEC notice references."""
     inserted_pus = 0
     for pu in SEED_POLLING_UNITS:
         exists = session.exec(

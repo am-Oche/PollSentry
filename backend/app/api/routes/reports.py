@@ -2,13 +2,14 @@ from datetime import datetime, timezone
 from typing import Annotated, cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from sqlalchemy import func
 from sqlmodel import col, select
 
 from app.api.deps import AdminUser, ObserverUser, ReporterUser, SessionDep
 from app.core.auth import require_roles
 from app.core.errors import ApiError
+from app.core.rate_limit import limiter
 from app.models.tables import (
     Alert,
     AuditLog,
@@ -39,6 +40,8 @@ from app.schemas.reports import (
     NoticeCheckRequest,
     NoticeCheckStatus,
     ProblemCategory,
+    RejectReportRequest,
+    RejectReportResponse,
     ReportDetail,
     ReportListResponse,
     ReportMediaOut,
@@ -76,6 +79,7 @@ def _to_summary(
         category=cast(ProblemCategory, report.category),
         severity=cast(Severity, report.severity),
         status=cast(ReportStatus, report.status),
+        rejection_reason=report.rejection_reason,
         photo_sha256=report.photo_sha256,
         photo_url=report.photo_url,
         video_url=report.video_url,
@@ -87,7 +91,9 @@ def _to_summary(
 
 
 @router.post("", status_code=201, response_model=CreateReportResponse)
+@limiter.limit("10/minute")
 async def create_report(
+    request: Request,  # noqa: ARG001
     session: SessionDep,
     current_user: ReporterUser,
     storage: StorageDep,
@@ -443,11 +449,11 @@ async def confirm_report(
             "A different observer must confirm this report. You cannot confirm your own report.",
         )
 
-    if report.status == "alerted":
+    if report.status in ("alerted", "rejected"):
         raise ApiError(
             409,
             "INVALID_STATUS_TRANSITION",
-            "This report has already been alerted.",
+            f"Cannot confirm a report with status '{report.status}'.",
         )
 
     duplicate = session.exec(
@@ -562,6 +568,61 @@ async def run_notice_check(
 
 
 @router.post(
+    "/{id}/reject",
+    tags=["Confirm & Notice Check"],
+    response_model=RejectReportResponse,
+)
+async def reject_report(
+    id: UUID,
+    payload: RejectReportRequest,
+    session: SessionDep,
+    current_user: ObserverUser,
+) -> RejectReportResponse:
+    """Reject a fake or invalid report as a different observer with a reason."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    rejector_uuid = ensure_user_row(session, current_user)
+    if rejector_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "SELF_CONFIRMATION_FORBIDDEN",
+            "A different observer must review this report. You cannot reject your own report.",
+        )
+
+    if report.status in ("alerted", "rejected"):
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            f"Cannot reject a report with status '{report.status}'.",
+        )
+
+    reason = payload.reason.strip()
+    report.status = "rejected"
+    report.rejection_reason = reason
+    session.add(report)
+    session.flush()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=rejector_uuid,
+        action="REPORT_REJECTED",
+        data=reason,
+    )
+    session.commit()
+
+    return RejectReportResponse(
+        report_id=id,
+        status="rejected",
+        reason=reason,
+        rejected_by=rejector_uuid,
+        audit_hash=audit_entry.hash,
+    )
+
+
+@router.post(
     "/{id}/alert",
     tags=["Alerts"],
     status_code=201,
@@ -573,7 +634,7 @@ async def create_alert(
     current_user: ObserverOrAdminUser,
     payload: CreateAlertRequest | None = None,
 ) -> AlertRecordOut:
-    """Create a calm voter alert ONLY if confirmed AND notice check has run."""
+    """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
     report = session.get(Report, id)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
@@ -588,6 +649,13 @@ async def create_alert(
             "An alert has already been sent for this report.",
         )
 
+    if report.status == "rejected":
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            "This report has been rejected and cannot trigger an alert.",
+        )
+
     if report.status != "confirmed":
         raise ApiError(
             409,
@@ -596,13 +664,22 @@ async def create_alert(
         )
 
     notice_check = session.exec(
-        select(NoticeCheck).where(NoticeCheck.report_id == id)
+        select(NoticeCheck)
+        .where(NoticeCheck.report_id == id)
+        .order_by(col(NoticeCheck.checked_at).desc())
     ).first()
     if not notice_check:
         raise ApiError(
             409,
             "NOTICE_CHECK_REQUIRED",
             "Notice check must be run before sending an alert.",
+        )
+
+    if report.category == "fake_inec_notice" and notice_check.result != "matched":
+        raise ApiError(
+            409,
+            "FAKE_NOTICE_UNVERIFIED",
+            "A fake_inec_notice report requires a matched official notice check before sending an alert.",
         )
 
     actor_uuid = ensure_user_row(session, current_user)

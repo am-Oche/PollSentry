@@ -8,15 +8,15 @@ from app.models.tables import Notice
 # Never invent matches outside seeded rows in public.notices.
 _NOTICE_SIGNALS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
-        "voting-hours",
+        "voting hours",
         ("voting hours", "8:30", "2:30", "close at 12", "closing time", "12 noon"),
     ),
     (
-        "bvas-pvc",
+        "bvas accreditation",
         ("bvas", "pvc", "permanent voter card", "manual accreditation"),
     ),
     (
-        "relocations",
+        "locator",
         ("relocat", "moved polling unit", "shifted polling", "flyer"),
     ),
     (
@@ -24,11 +24,11 @@ _NOTICE_SIGNALS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("ec8a", "result sheet", "paste", "presiding officer sign"),
     ),
     (
-        "vote-buying",
+        "anti-vote-buying",
         ("vote buying", "cash inducement", "sharing cash", "sharing money", "buy votes"),
     ),
     (
-        "priority-access",
+        "priority voter access",
         ("priority access", "disability", "disabilities", "elderly", "pregnant"),
     ),
 )
