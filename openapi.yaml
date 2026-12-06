@@ -601,6 +601,79 @@ components:
           items:
             $ref: "#/components/schemas/AuditLogEntry"
 
+    AdminReportListResponse:
+      type: object
+      required: [items, total, status_counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportSummary"
+        total:
+          type: integer
+        status_counts:
+          type: object
+          additionalProperties:
+            type: integer
+
+    AuditIntegrityOut:
+      type: object
+      required: [status, checked_count]
+      properties:
+        status:
+          type: string
+          enum: [VALID, COMPROMISED]
+        checked_count:
+          type: integer
+        head_hash:
+          type: string
+          nullable: true
+        broken_entry_id:
+          type: string
+          nullable: true
+
+    EvidencePackOut:
+      type: object
+      required:
+        - exported_at
+        - exported_by
+        - report
+        - confirmations
+        - notice_check
+        - alert
+        - media
+        - audit_log
+        - audit_chain_integrity
+      properties:
+        exported_at:
+          type: string
+          format: date-time
+        exported_by:
+          type: string
+          format: uuid
+        report:
+          $ref: "#/components/schemas/ReportSummary"
+        confirmations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Confirmation"
+        notice_check:
+          $ref: "#/components/schemas/NoticeCheckResponse"
+          nullable: true
+        alert:
+          $ref: "#/components/schemas/AlertRecord"
+          nullable: true
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportMedia"
+        audit_log:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogEntry"
+        audit_chain_integrity:
+          $ref: "#/components/schemas/AuditIntegrityOut"
+
 paths:
   /health:
     get:
@@ -1128,3 +1201,94 @@ paths:
               example:
                 code: UNSUPPORTED_LANGUAGE
                 message: "Supported languages are: pcm, ha, yo, ig, en."
+
+  /admin/reports:
+    get:
+      tags: [Admin]
+      summary: List all reports with filters and status counts (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReportStatus"
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProblemCategory"
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Admin report list with status counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReportListResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reports/{id}/evidence-pack:
+    get:
+      tags: [Admin]
+      summary: Export full evidence pack for one report (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Downloadable JSON evidence pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidencePackOut"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"

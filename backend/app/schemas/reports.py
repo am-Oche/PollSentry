@@ -207,3 +207,32 @@ class ReportDetail(BaseModel):
     alert: AlertRecordOut | None = None
     media: list[ReportMediaOut]
     audit_log: list[AuditLogOut]
+
+
+class AdminReportListResponse(BaseModel):
+    """Admin dashboard list with status breakdown."""
+
+    items: list[ReportSummary]
+    total: int
+    status_counts: dict[str, int]
+
+
+class AuditIntegrityOut(BaseModel):
+    status: Literal["VALID", "COMPROMISED"]
+    checked_count: int
+    head_hash: str | None = None
+    broken_entry_id: str | None = None
+
+
+class EvidencePackOut(BaseModel):
+    """Downloadable admin evidence pack for a single report."""
+
+    exported_at: datetime
+    exported_by: UUID
+    report: ReportSummary
+    confirmations: list[ConfirmationOut]
+    notice_check: NoticeCheckOut | None = None
+    alert: AlertRecordOut | None = None
+    media: list[ReportMediaOut]
+    audit_log: list[AuditLogOut]
+    audit_chain_integrity: AuditIntegrityOut

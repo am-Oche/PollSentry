@@ -2,11 +2,11 @@ from datetime import datetime, timezone
 from typing import Annotated, cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from sqlalchemy import func
 from sqlmodel import col, select
 
-from app.api.deps import ObserverUser, ReporterUser, SessionDep
+from app.api.deps import AdminUser, ObserverUser, ReporterUser, SessionDep
 from app.core.auth import require_roles
 from app.core.errors import ApiError
 from app.models.tables import (
@@ -25,12 +25,14 @@ from app.schemas.reports import (
     AlertRecordOut,
     AlertTranslations,
     AuditAction,
+    AuditIntegrityOut,
     AuditLogOut,
     ConfirmationOut,
     ConfirmReportRequest,
     ConfirmReportResponse,
     CreateAlertRequest,
     CreateReportResponse,
+    EvidencePackOut,
     MapPin,
     MediaFileType,
     NoticeCheckOut,
@@ -45,7 +47,7 @@ from app.schemas.reports import (
     Severity,
 )
 from app.services.alerts import build_alert_translations
-from app.services.audit import append_audit_entry
+from app.services.audit import append_audit_entry, verify_audit_chain
 from app.services.notice_checker import match_official_notice
 from app.services.storage import StorageDep
 from app.services.users import ensure_user_row
@@ -112,7 +114,7 @@ async def create_report(
     photo_url: str | None = None
     photo_sha256: str | None = None
     video_url: str | None = None
-    voice_url: str | None = None
+    voice_url: str | None = Nonee
     media_rows: list[ReportMedia] = []
 
     for ftype, upload in (("photo", photo), ("video", video), ("voice", voice)):
@@ -186,16 +188,16 @@ async def create_report(
     return CreateReportResponse(report=summary, pin=pin)
 
 
-@router.get("", response_model=ReportListResponse)
-async def list_reports(
+def query_filtered_reports(
     session: SessionDep,
+    *,
     status: ReportStatus | None = None,
     severity: Severity | None = None,
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
-) -> ReportListResponse:
-    """List reports for map, confirm queue, and admin filters (without reporter PII)."""
+) -> list[ReportSummary]:
+    """Query filtered reports with batch confirmation/notice counts (no reporter PII)."""
     stmt = select(Report).order_by(col(Report.created_at).desc())
     if status:
         stmt = stmt.where(Report.status == status)
@@ -210,7 +212,7 @@ async def list_reports(
 
     reports = session.exec(stmt).all()
     if not reports:
-        return ReportListResponse(items=[], total=0)
+        return []
 
     report_ids = [r.id for r in reports]
     conf_rows = session.exec(
@@ -229,7 +231,7 @@ async def list_reports(
     for nc in nc_rows:
         nc_status[nc.report_id] = cast(NoticeCheckStatus, nc.result)
 
-    items = [
+    return [
         _to_summary(
             r,
             confirmation_count=conf_counts.get(r.id, 0),
@@ -237,12 +239,31 @@ async def list_reports(
         )
         for r in reports
     ]
+
+
+@router.get("", response_model=ReportListResponse)
+async def list_reports(
+    session: SessionDep,
+    status: ReportStatus | None = None,
+    severity: Severity | None = None,
+    category: ProblemCategory | None = None,
+    lga: str | None = None,
+    polling_unit_code: str | None = None,
+) -> ReportListResponse:
+    """List reports for map, confirm queue, and admin filters (without reporter PII)."""
+    items = query_filtered_reports(
+        session,
+        status=status,
+        severity=severity,
+        category=category,
+        lga=lga,
+        polling_unit_code=polling_unit_code,
+    )
     return ReportListResponse(items=items, total=len(items))
 
 
-@router.get("/{id}", response_model=ReportDetail)
-async def get_report(id: UUID, session: SessionDep) -> ReportDetail:
-    """Get a single report with confirmations, notice check, alert, media, and audit log."""
+def build_report_detail(id: UUID, session: SessionDep) -> ReportDetail:
+    """Load full ReportDetail for a single report ID."""
     report = session.get(Report, id)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
@@ -343,6 +364,58 @@ async def get_report(id: UUID, session: SessionDep) -> ReportDetail:
             )
             for a in audit_rows
         ],
+    )
+
+
+@router.get("/{id}", response_model=ReportDetail)
+async def get_report(id: UUID, session: SessionDep) -> ReportDetail:
+    """Get a single report with confirmations, notice check, alert, media, and audit log."""
+    return build_report_detail(id, session)
+
+
+@router.get("/{id}/evidence-pack", tags=["Admin"], response_model=EvidencePackOut)
+async def export_evidence_pack(
+    id: UUID,
+    session: SessionDep,
+    current_user: AdminUser,
+    response: Response,
+) -> EvidencePackOut:
+    """Admin-only downloadable evidence pack (report + SHA-256 + confirmations + notice check + audit log)."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    admin_uuid = ensure_user_row(session, current_user)
+    append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=admin_uuid,
+        action="EVIDENCE_EXPORTED",
+        data=report.photo_sha256 or "no-photo",
+    )
+    session.commit()
+
+    detail = build_report_detail(id, session)
+    integrity = verify_audit_chain(session)
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="pollsentry-evidence-{id}.json"'
+    )
+
+    return EvidencePackOut(
+        exported_at=datetime.now(timezone.utc),
+        exported_by=admin_uuid,
+        report=detail.report,
+        confirmations=detail.confirmations,
+        notice_check=detail.notice_check,
+        alert=detail.alert,
+        media=detail.media,
+        audit_log=detail.audit_log,
+        audit_chain_integrity=AuditIntegrityOut(
+            status="VALID" if integrity.status == "VALID" else "COMPROMISED",
+            checked_count=integrity.checked_count,
+            head_hash=integrity.head_hash,
+            broken_entry_id=integrity.broken_entry_id,
+        ),
     )
 
 
