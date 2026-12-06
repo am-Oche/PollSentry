@@ -114,7 +114,7 @@ async def create_report(
     photo_url: str | None = None
     photo_sha256: str | None = None
     video_url: str | None = None
-    voice_url: str | None = Nonee
+    voice_url: str | None = None
     media_rows: list[ReportMedia] = []
 
     for ftype, upload in (("photo", photo), ("video", video), ("voice", voice)):

@@ -182,3 +182,7 @@ assets
 docs
 CHANGELOG.md
 mkdocs.yml
+
+# Local dev media & audit logs
+.local_storage/
+.pytest_cache/

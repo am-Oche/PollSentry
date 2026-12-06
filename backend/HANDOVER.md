@@ -1,0 +1,32 @@
+# PollSentry Backend Handover (For Frontend Lead)
+
+## 1. Local & Production Wiring
+- **API contract:** `openapi.yaml` in repo root.
+- **Local backend URL:** `http://127.0.0.1:8000`
+- **Health endpoint:** `GET /health` -> `{"ok": true}`
+- **CORS:** Set `BACKEND_CORS_ORIGINS` to your Vercel URL and `http://localhost:5173`.
+
+## 2. Authentication & Roles
+- Send `Authorization: Bearer <access_token>` returned by `POST /auth/signup` or `POST /auth/login`.
+- Roles (`voter`, `observer`, `admin`) live in Supabase `app_metadata.role` and are returned on `user.role` and `GET /auth/me`.
+- `POST /auth/signup` rejects `role: "admin"` with `400 ROLE_NOT_ALLOWED`. Seed admin accounts in Supabase Auth (`app_metadata.role = "admin"`).
+
+## 3. Enforced Backend Rules & Error Codes
+All rule errors return JSON matching `#/components/schemas/ErrorResponse`:
+`{"code": "<ERROR_CODE>", "message": "...", "details": ...}`
+
+- `401 UNAUTHORIZED`: Missing/invalid Bearer JWT.
+- `403 ROLE_NOT_ALLOWED`: Voter calling `/confirm`, `/notice-check`, `/alert`, or non-admin calling `/admin/*` or `/evidence-pack`.
+- `403 SELF_CONFIRMATION_FORBIDDEN`: Original reporter attempting `POST /reports/{id}/confirm`.
+- `409 ALERT_BEFORE_CONFIRM`: Calling `POST /reports/{id}/alert` before observer confirmation.
+- `409 NOTICE_CHECK_REQUIRED`: Calling `POST /reports/{id}/alert` before `POST /reports/{id}/notice-check`.
+- `409 DUPLICATE_CONFIRMATION`: Same observer confirming the same report twice.
+- `422 UNSUPPORTED_LANGUAGE`: Unsupported `?lang=` on `GET /alerts`.
+
+## 4. Remaining Live Cloud Steps (Requires Credentials & Recording)
+Because local Docker, Supabase CLI, and cloud credentials are not configured on this workstation yet:
+1. Create a free Supabase project and run:
+   - `backend/supabase/migrations/0001_init_pollsentry.sql`
+   - `backend/supabase/migrations/0002_storage_buckets.sql`
+2. Deploy `backend/` on Render free tier using `render.yaml` + real Supabase/Postgres env vars.
+3. Record the 2-minute walkthrough (`signup -> report -> confirm by second account -> alert` against the live backend URL) and add the repo/PR link + live URL here.

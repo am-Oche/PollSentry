@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     """Load PollSentry backend settings from .env with safe local defaults."""
 
     model_config = SettingsConfigDict(
-        env_file="../.env",
+        env_file=(".env", "../.env"),
         env_ignore_empty=True,
         extra="ignore",
     )

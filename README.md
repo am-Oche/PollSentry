@@ -1,3 +1,136 @@
 # PollSentry
-PollSentry 
-Report, Confirm, Alert. Voters report election problems, observers confirm, voters get a calm Pidgin alert. AI4Elections Hackathon 2026, Track 4
+
+**Report · Confirm · Alert** — Track 4, AI4Elections Hackathon 2026 (Rise Networks, Nigeria).
+
+1. **Report** — A voter or observer reports a polling unit issue (type, severity, polling unit, text, photo/video, voice note, map pin). Photo SHA-256 runs silently on upload.
+2. **Confirm** — A **different** observer confirms the report and runs Notice Checker against hand-checked official notices. One person alone can never trigger an alert.
+3. **Alert** — Only after confirmation and notice check, voters see a short, calm Pidgin alert (`pcm` default, plus `ha`, `yo`, `ig`, `en`) on the public alerts endpoint with no reporter identity exposed.
+
+> **Important:** PollSentry does **not** send reports to INEC, and INEC does **not** have a login or live access.
+
+---
+
+## API Contract & Architecture
+
+- Shared API contract: [`openapi.yaml`](openapi.yaml)
+- Backend (`backend/`): FastAPI + SQLModel + Alembic + Supabase (Auth, Postgres, private Storage) + `bh-fastapi-audit`
+- Frontend (`src/`): React + TypeScript + Vite + Tailwind + plain Leaflet (BSD-2) + OpenStreetMap
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` locally (never commit `.env` or real secrets):
+
+| Variable | Purpose |
+| --- | --- |
+| `DOMAIN` | Host domain (`localhost` locally) |
+| `ENVIRONMENT` | `local`, `staging`, or `production` |
+| `PROJECT_NAME` | API title (`PollSentry API`) |
+| `BACKEND_CORS_ORIGINS` | Comma-separated frontend origins (e.g. `http://localhost:5173`) |
+| `SECRET_KEY` | App secret key |
+| `SUPABASE_URL` | Supabase project API URL |
+| `SUPABASE_KEY` | Supabase `service_role` key (server-side only; never expose to browser) |
+| `POSTGRES_SERVER` | Supabase Postgres host |
+| `POSTGRES_PORT` | Postgres port (`5432` or `54322`) |
+| `POSTGRES_DB` | Postgres database name (`postgres`) |
+| `POSTGRES_USER` | Postgres user |
+| `POSTGRES_PASSWORD` | Postgres password |
+| `FIRST_SUPERUSER` | Initial admin email (`admin@pollsentry.ng`) |
+| `FIRST_SUPERUSER_PASSWORD` | Initial admin password |
+
+---
+
+## Running the Backend Locally
+
+```powershell
+# 1. Create virtual environment & install dependencies
+python -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -e ./backend pytest httpx faker
+
+# 2. Run API server on http://127.0.0.1:8000
+backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload
+
+# 3. Verify health endpoint
+curl http://127.0.0.1:8000/health
+# {"ok":true}
+```
+
+### Running Backend Tests & Audit Verification
+
+```powershell
+# Run full backend pytest suite
+backend\.venv\Scripts\python.exe -m pytest backend/tests -v
+
+# Verify database hash-chained audit_log
+backend\.venv\Scripts\python.exe -m app.services.audit
+
+# Verify bh-fastapi-audit JSONL integrity log
+backend\.venv\Scripts\bh-audit.exe --source file --path backend/.local_storage/audit_events.jsonl
+```
+
+---
+
+## Database Setup (Supabase Free Tier)
+
+> **Reminder:** Supabase free tier pauses after 1 week of inactivity — wake the project before Demo Day.
+
+Apply both SQL migrations in Supabase SQL Editor (or via `alembic upgrade head` against Postgres):
+
+1. [`backend/supabase/migrations/0001_init_pollsentry.sql`](backend/supabase/migrations/0001_init_pollsentry.sql) — creates all 9 tables (`users`, `reports`, `confirmations`, `notices`, `notice_checks`, `alerts`, `audit_log`, `polling_units`, `report_media`), FK indexes, RLS policies, self-confirmation & append-only triggers, and seed data.
+2. [`backend/supabase/migrations/0002_storage_buckets.sql`](backend/supabase/migrations/0002_storage_buckets.sql) — creates the 3 private storage buckets (`photos`, `videos`, `voice`).
+
+### Seeded Data
+
+- **10 Abuja / FCT Polling Units (`polling_units`):**
+  - `FCT/AMAC/01/001` — Wuse II Primary School (`AMAC`)
+  - `FCT/AMAC/02/004` — Garki Model Primary School (`AMAC`)
+  - `FCT/AMAC/03/012` — Maitama GSS Gate (`AMAC`)
+  - `FCT/AMAC/04/007` — Gwarinpa Estate Primary School (`AMAC`)
+  - `FCT/AMAC/05/003` — Nyanya Market Square (`AMAC`)
+  - `FCT/AMAC/06/009` — Lugbe FHA Primary School (`AMAC`)
+  - `FCT/AMAC/07/015` — Utako Motor Park Junction (`AMAC`)
+  - `FCT/BWR/01/002` — Kubwa Phase II Primary School (`Bwari`)
+  - `FCT/BWR/02/006` — Bwari Town Hall (`Bwari`)
+  - `FCT/GWG/01/008` — Gwagwalada Central Primary School (`Gwagwalada`)
+- **6 Official INEC Seed Notices (`notices`):**
+  1. `INEC Official Notice on Voting Hours (8:30 AM - 2:30 PM)` — `https://inecnigeria.org/notices/voting-hours-2026`
+  2. `INEC Guidelines on BVAS Accreditation & PVC Requirement` — `https://inecnigeria.org/notices/bvas-pvc-guidelines`
+  3. `INEC Notice on FCT Polling Unit Relocations` — `https://inecnigeria.org/notices/fct-pu-relocations`
+  4. `INEC Directive on Form EC8A Display at Polling Units` — `https://inecnigeria.org/notices/ec8a-display`
+  5. `INEC Advisory Against Cash Inducement Near Polling Booths` — `https://inecnigeria.org/notices/anti-vote-buying`
+  6. `INEC Priority Queue Guidelines for Persons with Disabilities & Elderly` — `https://inecnigeria.org/notices/priority-access-2026`
+
+---
+
+## Deploying Backend (Free Tier)
+
+### Docker (Local or Container Host)
+
+```bash
+docker build -t pollsentry-backend ./backend
+docker run --rm -p 8000:8000 --env-file .env pollsentry-backend
+```
+
+### Render Free Tier
+
+[`render.yaml`](render.yaml) configures a Render `free` Docker web service using `backend/Dockerfile` with `healthCheckPath: /health`:
+1. Push this repo to GitHub.
+2. Create a Blueprint / Web Service on Render pointing to `render.yaml`.
+3. Fill in the prompted `sync: false` env vars (`BACKEND_CORS_ORIGINS`, `SUPABASE_URL`, `SUPABASE_KEY`, `POSTGRES_*`, `FIRST_SUPERUSER_PASSWORD`).
+4. Verify `GET https://<your-render-url>/health` returns `{"ok": true}`.
+
+---
+
+## Implemented Endpoints
+
+- `GET /health` — health check (`{"ok": true}`)
+- `POST /auth/signup`, `POST /auth/login`, `GET /auth/me` — Supabase Auth (`voter`, `observer`, `admin`; admin self-signup blocked)
+- `GET /polling-units?q=&lat=&lng=&limit=` — search-as-you-type + GPS nearest-first
+- `POST /reports`, `GET /reports`, `GET /reports/{id}` — report creation with silent SHA-256 photo hash + private media upload
+- `POST /reports/{id}/confirm` — different observer only (`403 SELF_CONFIRMATION_FORBIDDEN` for reporter)
+- `POST /reports/{id}/notice-check` — returns `matched` (title + `source_url`) or `unverified`
+- `POST /reports/{id}/alert` — allowed only after `confirmed` + notice check (`409 ALERT_BEFORE_CONFIRM` / `409 NOTICE_CHECK_REQUIRED`)
+- `GET /alerts?lang=pcm|ha|yo|ig|en` — public alerts with no reporter identity
+- `GET /media/{bucket}/{report_id}/{filename}` — app playback/view for `photos`, `videos`, `voice`
+- `GET /admin/reports`, `GET /reports/{id}/evidence-pack` — admin-only filters and downloadable JSON evidence pack
