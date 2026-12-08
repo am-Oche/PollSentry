@@ -45,6 +45,12 @@ class FakeSupabaseAuth:
                 }
                 return SimpleNamespace(user=sb_user)
 
+            async def get_user_by_id(self, user_id: str) -> SimpleNamespace:
+                for record in self._parent.users_by_email.values():
+                    if str(record["user"].id) == str(user_id):
+                        return SimpleNamespace(user=record["user"])
+                raise ValueError("User not found")
+
         self.admin = _Admin(self)
 
     async def sign_in_with_password(self, creds: dict[str, str]) -> SimpleNamespace:

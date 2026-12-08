@@ -13,6 +13,7 @@ class UserOut(BaseModel):
     email: EmailStr
     role: Role
     polling_unit_code: str | None = None
+    can_second_review: bool = False
     created_at: datetime
 
 

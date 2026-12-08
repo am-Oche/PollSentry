@@ -13,6 +13,7 @@ from app.models import (  # noqa: F401
     Notice,
     NoticeCheck,
     PollingUnit,
+    RejectionReview,
     Report,
     ReportMedia,
     UserAccount,
@@ -28,6 +29,7 @@ EXPECTED_TABLES = {
     "audit_log",
     "polling_units",
     "report_media",
+    "rejection_reviews",
 }
 
 
@@ -77,13 +79,13 @@ def test_create_tables_and_idempotent_seed() -> None:
 
 
 def test_supabase_sql_migration_complete() -> None:
-    sql_path = (
-        Path(__file__).resolve().parents[1]
-        / "supabase"
-        / "migrations"
-        / "0001_init_pollsentry.sql"
+    migrations_dir = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
+    sql = "\n".join(
+        [
+            (migrations_dir / "0001_init_pollsentry.sql").read_text(encoding="utf-8"),
+            (migrations_dir / "0003_steps14_15.sql").read_text(encoding="utf-8"),
+        ]
     )
-    sql = sql_path.read_text(encoding="utf-8")
     for tbl in EXPECTED_TABLES:
         assert f"create table if not exists public.{tbl}" in sql
         assert f"alter table public.{tbl} enable row level security;" in sql

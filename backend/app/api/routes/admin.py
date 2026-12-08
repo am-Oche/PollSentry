@@ -1,13 +1,22 @@
+from uuid import UUID
+
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, SessionDep
 from app.api.routes.reports import query_filtered_reports
+from app.core.auth import SupabaseClientDep, extract_user_out
+from app.core.errors import ApiError
+from app.models.tables import UserAccount
 from app.schemas.reports import (
     AdminReportListResponse,
     ProblemCategory,
     ReportStatus,
+    SecondReviewToggleRequest,
+    SecondReviewToggleResponse,
     Severity,
 )
+from app.services.audit import append_audit_entry
+from app.services.users import ensure_user_account, ensure_user_row
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -30,12 +39,68 @@ async def admin_list_reports(
         category=category,
         lga=lga,
         polling_unit_code=polling_unit_code,
+        include_original=True,
     )
-    status_counts = {"reported": 0, "confirmed": 0, "alerted": 0, "rejected": 0}
+    status_counts = {
+        "reported": 0,
+        "confirmed": 0,
+        "alerted": 0,
+        "rejection_pending_review": 0,
+        "rejected": 0,
+    }
     for item in items:
         status_counts[item.status] = status_counts.get(item.status, 0) + 1
     return AdminReportListResponse(
         items=items,
         total=len(items),
         status_counts=status_counts,
+    )
+
+
+@router.patch(
+    "/observers/{user_id}/second-review",
+    response_model=SecondReviewToggleResponse,
+)
+async def set_observer_second_review(
+    user_id: UUID,
+    payload: SecondReviewToggleRequest,
+    session: SessionDep,
+    current_user: AdminUser,
+    supabase_client: SupabaseClientDep,
+) -> SecondReviewToggleResponse:
+    """Admin-only toggle granting/revoking second-review permission on an observer."""
+    target = session.get(UserAccount, user_id)
+    if target is None:
+        try:
+            rsp = await supabase_client.auth.admin.get_user_by_id(str(user_id))
+            sb_user = getattr(rsp, "user", None)
+        except Exception:
+            sb_user = None
+        if sb_user is None:
+            raise ApiError(404, "USER_NOT_FOUND", "Observer account not found.")
+        target = ensure_user_account(session, extract_user_out(sb_user))
+
+    if target.role != "observer":
+        raise ApiError(
+            422,
+            "NOT_AN_OBSERVER",
+            "Second-review access can only be assigned to an observer account.",
+        )
+
+    target.can_second_review = payload.can_second_review
+    session.add(target)
+
+    admin_uuid = ensure_user_row(session, current_user)
+    audit_entry = append_audit_entry(
+        session,
+        report_id=None,
+        actor_id=admin_uuid,
+        action="SECOND_REVIEW_UPDATED",
+        data=f"observer={user_id}|can_second_review={payload.can_second_review}",
+    )
+    session.commit()
+    return SecondReviewToggleResponse(
+        user_id=user_id,
+        can_second_review=target.can_second_review,
+        audit_hash=audit_entry.hash,
     )

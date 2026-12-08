@@ -19,6 +19,7 @@ class UserAccount(SQLModel, table=True):
     email: str = Field(unique=True, index=True, max_length=255)
     role: str = Field(default="voter", max_length=32)  # voter | observer | admin
     polling_unit_code: str | None = Field(default=None, max_length=64)
+    can_second_review: bool = Field(default=False)
     created_at: datetime = Field(
         default_factory=utc_now,
         sa_column=Column(DateTime(timezone=True), nullable=False),
@@ -44,9 +45,26 @@ class Report(SQLModel, table=True):
     category: str = Field(index=True, max_length=64)
     severity: str = Field(max_length=32)
     photo_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    photo_blurred_url: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
     video_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     voice_url: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     photo_sha256: str | None = Field(default=None, max_length=64)
+    faces_blurred_count: int = Field(default=0)
+    photo_exif_stripped: bool = Field(default=False)
+    photo_size_kb_before: int | None = Field(default=None)
+    photo_size_kb_after: int | None = Field(default=None)
+    unblurred_face_index: int | None = Field(default=None)
+    unblur_reason: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    unblurred_by_observer_id: uuid.UUID | None = Field(
+        default=None, foreign_key="users.id", nullable=True, index=True
+    )
+    unblurred_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     status: str = Field(default="reported", index=True, max_length=32)
     rejection_reason: str | None = Field(
         default=None, sa_column=Column(Text, nullable=True)
@@ -147,8 +165,12 @@ class AuditLog(SQLModel, table=True):
     __tablename__ = "audit_log"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    report_id: uuid.UUID = Field(
-        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    report_id: uuid.UUID | None = Field(
+        default=None,
+        foreign_key="reports.id",
+        nullable=True,
+        index=True,
+        ondelete="CASCADE",
     )
     actor_id: uuid.UUID = Field(
         foreign_key="users.id", nullable=False, index=True
@@ -192,4 +214,33 @@ class ReportMedia(SQLModel, table=True):
     created_at: datetime = Field(
         default_factory=utc_now,
         sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class RejectionReview(SQLModel, table=True):
+    """10. rejection_reviews — second-observer review of Observer 1 rejections."""
+
+    __tablename__ = "rejection_reviews"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    rejected_by_observer_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    rejection_reason: str = Field(sa_column=Column(Text, nullable=False))
+    rejected_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    reviewed_by_observer_id: uuid.UUID | None = Field(
+        default=None, foreign_key="users.id", nullable=True, index=True
+    )
+    review_decision: str | None = Field(default=None, max_length=32)  # agree | overturn
+    review_note: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    reviewed_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )

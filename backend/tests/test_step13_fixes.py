@@ -181,12 +181,12 @@ def test_observer_reject_marks_report_rejected_with_reason(
     )
     assert rej.status_code == 200
     rej_body = rej.json()
-    assert rej_body["status"] == "rejected"
+    assert rej_body["status"] == "rejection_pending_review"
     assert rej_body["reason"] == "Duplicate prank photo from old 2019 election."
 
-    # Rejected report dies visibly and cannot be confirmed or alerted
+    # Rejected report awaits second review and cannot be confirmed or alerted
     detail = step13_client.get(f"/reports/{rep_id}").json()
-    assert detail["report"]["status"] == "rejected"
+    assert detail["report"]["status"] == "rejection_pending_review"
     assert detail["report"]["rejection_reason"] == "Duplicate prank photo from old 2019 election."
     assert detail["audit_log"][-1]["action"] == "REPORT_REJECTED"
 

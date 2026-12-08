@@ -21,13 +21,14 @@ def compute_audit_hash(
     *,
     action: str,
     actor_id: UUID,
-    report_id: UUID,
+    report_id: UUID | None,
     created_at: datetime,
     event_data: str,
     previous_hash: str,
 ) -> str:
+    report_part = str(report_id) if report_id is not None else "SYSTEM"
     payload = (
-        f"{action}|{actor_id}|{report_id}|{_utc_iso(created_at)}|{event_data}|{previous_hash}"
+        f"{action}|{actor_id}|{report_part}|{_utc_iso(created_at)}|{event_data}|{previous_hash}"
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -35,7 +36,7 @@ def compute_audit_hash(
 def append_audit_entry(
     session: Session,
     *,
-    report_id: UUID,
+    report_id: UUID | None,
     actor_id: UUID,
     action: str,
     data: str,

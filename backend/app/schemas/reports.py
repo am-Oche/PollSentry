@@ -13,13 +13,22 @@ ProblemCategory = Literal[
     "other",
 ]
 Severity = Literal["low", "medium", "high", "critical"]
-ReportStatus = Literal["reported", "confirmed", "alerted", "rejected"]
+ReportStatus = Literal[
+    "reported",
+    "confirmed",
+    "alerted",
+    "rejection_pending_review",
+    "rejected",
+]
 NoticeCheckStatus = Literal["not_run", "matched", "unverified"]
 MediaFileType = Literal["photo", "video", "voice"]
 AuditAction = Literal[
     "REPORT_CREATED",
     "REPORT_CONFIRMED",
     "REPORT_REJECTED",
+    "REJECTION_REVIEWED",
+    "SECOND_REVIEW_UPDATED",
+    "SUSPECT_UNBLURRED",
     "NOTICE_CHECKED",
     "ALERT_SENT",
     "EVIDENCE_EXPORTED",
@@ -63,6 +72,16 @@ class ReportSummary(BaseModel):
     rejection_reason: str | None = None
     photo_sha256: str | None = None
     photo_url: str | None = None
+    photo_blurred_url: str | None = None
+    photo_original_url: str | None = None
+    faces_blurred_count: int = 0
+    photo_exif_stripped: bool = False
+    photo_size_kb_before: int | None = None
+    photo_size_kb_after: int | None = None
+    unblurred_face_index: int | None = None
+    unblur_reason: str | None = None
+    unblurred_at: datetime | None = None
+    suspect_label: Literal["alleged"] | None = None
     video_url: str | None = None
     voice_url: str | None = None
     confirmation_count: int = 0
@@ -119,9 +138,76 @@ class RejectReportResponse(BaseModel):
     """Matches #/components/schemas/RejectReportResponse in openapi.yaml."""
 
     report_id: UUID
-    status: Literal["rejected"] = "rejected"
+    status: ReportStatus = "rejection_pending_review"
     reason: str
     rejected_by: UUID
+    audit_hash: str
+
+
+class RejectionReviewOut(BaseModel):
+    """Second-observer review record for a rejected report."""
+
+    id: UUID
+    report_id: UUID
+    rejected_by_observer_id: UUID
+    rejection_reason: str
+    rejected_at: datetime
+    reviewed_by_observer_id: UUID | None = None
+    review_decision: Literal["agree", "overturn"] | None = None
+    review_note: str | None = None
+    reviewed_at: datetime | None = None
+
+
+class PendingRejectionItem(BaseModel):
+    """Item returned by GET /reports/rejected-pending-review."""
+
+    report: ReportSummary
+    notice_check: "NoticeCheckOut | None" = None
+    rejected_by_observer_id: UUID
+    rejection_reason: str
+    rejected_at: datetime
+
+
+class PendingRejectionListResponse(BaseModel):
+    items: list[PendingRejectionItem]
+    total: int
+
+
+class ReviewRejectionRequest(BaseModel):
+    decision: Literal["agree", "overturn"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ReviewRejectionResponse(BaseModel):
+    report_id: UUID
+    status: ReportStatus
+    review: RejectionReviewOut
+    audit_hash: str
+
+
+class SecondReviewToggleRequest(BaseModel):
+    can_second_review: bool
+
+
+class SecondReviewToggleResponse(BaseModel):
+    user_id: UUID
+    can_second_review: bool
+    audit_hash: str
+
+
+class UnblurSuspectRequest(BaseModel):
+    face_index: int = Field(default=0, ge=0)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class UnblurSuspectResponse(BaseModel):
+    report_id: UUID
+    unblurred_face_index: int
+    suspect_label: Literal["alleged"] = "alleged"
+    reason: str
+    unblurred_by: UUID
+    unblurred_at: datetime
+    photo_blurred_url: str | None = None
     audit_hash: str
 
 
@@ -193,6 +279,9 @@ class PublicAlert(BaseModel):
     lang: AlertLang
     text: str
     audio_url: str | None = None
+    photo_url: str | None = None
+    unblurred_face_index: int | None = None
+    suspect_label: Literal["alleged"] | None = None
     created_at: datetime
 
 
@@ -208,7 +297,8 @@ class AuditLogOut(BaseModel):
     """Matches #/components/schemas/AuditLogEntry in openapi.yaml."""
 
     id: UUID
-    report_id: UUID
+    report_id: UUID | None = None
+    actor_id: UUID
     actor_id: UUID
     action: AuditAction
     previous_hash: str
