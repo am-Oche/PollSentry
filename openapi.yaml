@@ -52,7 +52,7 @@ components:
 
     ReportStatus:
       type: string
-      enum: [reported, confirmed, alerted, rejected]
+      enum: [reported, confirmed, alerted, rejection_pending_review, rejected]
 
     AlertLang:
       type: string
@@ -86,6 +86,15 @@ components:
         - FAKE_NOTICE_UNVERIFIED
         - ALERT_ALREADY_EXISTS
         - UNSUPPORTED_LANGUAGE
+        - SECOND_REVIEW_FORBIDDEN
+        - SELF_REVIEW_FORBIDDEN
+        - REPORTER_REVIEW_FORBIDDEN
+        - ALREADY_ACTED_ON_REPORT
+        - REPORT_NOT_CONFIRMED
+        - CONFIRMER_REQUIRED
+        - SUSPECT_ALREADY_UNBLURRED
+        - NO_BLURRED_FACES
+        - INVALID_FACE_INDEX
         - RATE_LIMIT_EXCEEDED
         - VALIDATION_ERROR
 
@@ -126,6 +135,9 @@ components:
           type: string
           nullable: true
           example: FCT/AMAC/01/001
+        can_second_review:
+          type: boolean
+          default: false
         created_at:
           type: string
           format: date-time
@@ -310,6 +322,42 @@ components:
           type: string
           format: uri
           nullable: true
+          description: Original photo URL for observer/admin, or blurred public URL for voters/anonymous callers.
+        photo_blurred_url:
+          type: string
+          format: uri
+          nullable: true
+        photo_original_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Observer/admin-only original photo URL; null for voters and public callers.
+        faces_blurred_count:
+          type: integer
+          default: 0
+        photo_exif_stripped:
+          type: boolean
+          default: false
+        photo_size_kb_before:
+          type: integer
+          nullable: true
+        photo_size_kb_after:
+          type: integer
+          nullable: true
+        unblurred_face_index:
+          type: integer
+          nullable: true
+        unblur_reason:
+          type: string
+          nullable: true
+        unblurred_at:
+          type: string
+          format: date-time
+          nullable: true
+        suspect_label:
+          type: string
+          enum: [alleged]
+          nullable: true
         video_url:
           type: string
           format: uri
@@ -408,13 +456,161 @@ components:
           type: string
           format: uuid
         status:
-          type: string
-          enum: [rejected]
+          $ref: "#/components/schemas/ReportStatus"
         reason:
           type: string
         rejected_by:
           type: string
           format: uuid
+        audit_hash:
+          type: string
+
+    RejectionReviewOut:
+      type: object
+      required: [id, report_id, rejected_by_observer_id, rejection_reason, rejected_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        rejected_by_observer_id:
+          type: string
+          format: uuid
+        rejection_reason:
+          type: string
+        rejected_at:
+          type: string
+          format: date-time
+        reviewed_by_observer_id:
+          type: string
+          format: uuid
+          nullable: true
+        review_decision:
+          type: string
+          enum: [agree, overturn]
+          nullable: true
+        review_note:
+          type: string
+          nullable: true
+        reviewed_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    PendingRejectionItem:
+      type: object
+      required: [report, rejected_by_observer_id, rejection_reason, rejected_at]
+      properties:
+        report:
+          $ref: "#/components/schemas/ReportSummary"
+        notice_check:
+          allOf:
+            - $ref: "#/components/schemas/NoticeCheckResponse"
+          nullable: true
+        rejected_by_observer_id:
+          type: string
+          format: uuid
+        rejection_reason:
+          type: string
+        rejected_at:
+          type: string
+          format: date-time
+
+    PendingRejectionListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingRejectionItem"
+        total:
+          type: integer
+
+    ReviewRejectionRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [agree, overturn]
+        note:
+          type: string
+          maxLength: 500
+          nullable: true
+
+    ReviewRejectionResponse:
+      type: object
+      required: [report_id, status, review, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        review:
+          $ref: "#/components/schemas/RejectionReviewOut"
+        audit_hash:
+          type: string
+
+    SecondReviewToggleRequest:
+      type: object
+      required: [can_second_review]
+      properties:
+        can_second_review:
+          type: boolean
+
+    SecondReviewToggleResponse:
+      type: object
+      required: [user_id, can_second_review, audit_hash]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        can_second_review:
+          type: boolean
+        audit_hash:
+          type: string
+
+    UnblurSuspectRequest:
+      type: object
+      required: [reason]
+      properties:
+        face_index:
+          type: integer
+          minimum: 0
+          default: 0
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+
+    UnblurSuspectResponse:
+      type: object
+      required: [report_id, unblurred_face_index, suspect_label, reason, unblurred_by, unblurred_at, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        unblurred_face_index:
+          type: integer
+        suspect_label:
+          type: string
+          enum: [alleged]
+        reason:
+          type: string
+        unblurred_by:
+          type: string
+          format: uuid
+        unblurred_at:
+          type: string
+          format: date-time
+        photo_blurred_url:
+          type: string
+          format: uri
+          nullable: true
         audit_hash:
           type: string
 
@@ -567,6 +763,18 @@ components:
           format: uri
           nullable: true
           description: Pre-recorded human voice URL; null if missing (UI hides speaker button).
+        photo_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Blurred public photo URL; never the unblurred original.
+        unblurred_face_index:
+          type: integer
+          nullable: true
+        suspect_label:
+          type: string
+          enum: [alleged]
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -586,7 +794,7 @@ components:
 
     AuditLogEntry:
       type: object
-      required: [id, report_id, actor_id, action, previous_hash, hash, created_at]
+      required: [id, actor_id, action, previous_hash, hash, created_at]
       properties:
         id:
           type: string
@@ -594,12 +802,13 @@ components:
         report_id:
           type: string
           format: uuid
+          nullable: true
         actor_id:
           type: string
           format: uuid
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, NOTICE_CHECKED, ALERT_SENT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, EVIDENCE_EXPORTED]
         previous_hash:
           type: string
         hash:
@@ -1036,6 +1245,122 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /reports/rejected-pending-review:
+    get:
+      tags: [Confirm & Notice Check]
+      summary: List reports rejected by Observer 1 awaiting second-observer review
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Pending rejection queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingRejectionListResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Observer lacks can_second_review permission or caller is a voter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reports/{id}/review-rejection:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Agree with or overturn an Observer 1 rejection (second observer with can_second_review only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRejectionRequest"
+      responses:
+        "200":
+          description: Rejection review recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewRejectionResponse"
+        "403":
+          description: Forbidden (missing can_second_review, self-review, or reporter)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Report not in rejection_pending_review state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reports/{id}/unblur-suspect:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Unblur ONLY one alleged suspect face after confirming the report
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnblurSuspectRequest"
+      responses:
+        "200":
+          description: Alleged suspect face unblurred while bystanders remain blurred
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnblurSuspectResponse"
+        "403":
+          description: Observer did not confirm this report or caller is not an observer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Report not confirmed yet or one face was already unblurred
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /reports/{id}/confirm:
     post:
       tags: [Confirm & Notice Check]
@@ -1332,6 +1657,51 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/observers/{user_id}/second-review:
+    patch:
+      tags: [Admin]
+      summary: Grant or revoke second-review permission on an observer account (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecondReviewToggleRequest"
+      responses:
+        "200":
+          description: Second-review flag updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecondReviewToggleResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Observer account not found
           content:
             application/json:
               schema:

@@ -87,19 +87,18 @@ class StorageService:
                 created.append(bucket)
         return created
 
-    async def save_media(
+    async def save_bytes(
         self,
         *,
         report_id: str,
         file_type: str,
-        upload: UploadFile,
-    ) -> StoredMedia:
-        content = await upload.read()
-        content_type = self._validate_upload(file_type, upload, content)
-        digest = compute_sha256_bytes(content)
+        filename: str,
+        content: bytes,
+        content_type: str = "image/jpeg",
+    ) -> str:
+        """Persist derived media bytes (e.g. blurred public photo) in private storage."""
         bucket = BUCKET_BY_TYPE[file_type]
-        ext = Path(upload.filename or f"{file_type}.bin").suffix or ".bin"
-        object_path = f"{report_id}/{file_type}-{digest[:12]}{ext}"
+        object_path = f"{report_id}/{filename}"
 
         if self._is_supabase_configured():
             from supabase._async.client import create_client
@@ -113,29 +112,72 @@ class StorageService:
             signed = await client.storage.from_(bucket).create_signed_url(
                 object_path, 3600
             )
-            url = (
+            return (
                 signed.get("signedURL")
                 or signed.get("signedUrl")
                 or f"/media/{bucket}/{object_path}"
-            )
-            return StoredMedia(
-                file_type=file_type,
-                bucket=bucket,
-                object_path=object_path,
-                storage_url=url,
-                sha256=digest,
             )
 
         dest = self.local_root / bucket / object_path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
+        return f"/media/{bucket}/{object_path}"
+
+    async def save_media_bytes(
+        self,
+        *,
+        report_id: str,
+        file_type: str,
+        filename: str,
+        content_type: str,
+        content: bytes,
+    ) -> StoredMedia:
+        digest = compute_sha256_bytes(content)
+        bucket = BUCKET_BY_TYPE[file_type]
+        ext = Path(filename or f"{file_type}.bin").suffix or ".bin"
+        object_name = f"{file_type}-{digest[:12]}{ext}"
+        url = await self.save_bytes(
+            report_id=report_id,
+            file_type=file_type,
+            filename=object_name,
+            content=content,
+            content_type=content_type,
+        )
         return StoredMedia(
             file_type=file_type,
             bucket=bucket,
-            object_path=object_path,
-            storage_url=f"/media/{bucket}/{object_path}",
+            object_path=f"{report_id}/{object_name}",
+            storage_url=url,
             sha256=digest,
         )
+
+    async def save_media(
+        self,
+        *,
+        report_id: str,
+        file_type: str,
+        upload: UploadFile,
+    ) -> StoredMedia:
+        content = await upload.read()
+        content_type = self._validate_upload(file_type, upload, content)
+        return await self.save_media_bytes(
+            report_id=report_id,
+            file_type=file_type,
+            filename=upload.filename or f"{file_type}.bin",
+            content_type=content_type,
+            content=content,
+        )
+
+    def read_local_url_bytes(self, storage_url: str) -> bytes | None:
+        """Read bytes for a stored /media/<bucket>/<report_id>/<filename> local path."""
+        prefix = "/media/"
+        if not storage_url.startswith(prefix):
+            return None
+        parts = storage_url[len(prefix) :].split("/", 2)
+        if len(parts) != 3:
+            return None
+        path = self.resolve_local_file(parts[0], parts[1], parts[2])
+        return path.read_bytes()
 
     def resolve_local_file(self, bucket: str, report_id: str, filename: str) -> Path:
         if bucket not in PRIVATE_BUCKETS:

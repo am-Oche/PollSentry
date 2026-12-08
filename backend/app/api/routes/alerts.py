@@ -69,6 +69,9 @@ async def list_public_alerts(
             lang=typed_lang,
             text=str(getattr(alert, text_attr)),
             audio_url=(alert.audio_urls or {}).get(typed_lang),
+            photo_url=report.photo_blurred_url,
+            unblurred_face_index=report.unblurred_face_index,
+            suspect_label="alleged" if report.unblurred_face_index is not None else None,
             created_at=alert.created_at,
         )
         for alert, report in rows

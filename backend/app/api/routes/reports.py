@@ -1,12 +1,18 @@
 from datetime import datetime, timezone
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from sqlalchemy import func
 from sqlmodel import col, select
 
-from app.api.deps import AdminUser, ObserverUser, ReporterUser, SessionDep
+from app.api.deps import (
+    AdminUser,
+    ObserverUser,
+    OptionalUser,
+    ReporterUser,
+    SessionDep,
+)
 from app.core.auth import require_roles
 from app.core.errors import ApiError
 from app.core.rate_limit import limiter
@@ -17,6 +23,7 @@ from app.models.tables import (
     Notice,
     NoticeCheck,
     PollingUnit,
+    RejectionReview,
     Report,
     ReportMedia,
 )
@@ -39,21 +46,32 @@ from app.schemas.reports import (
     NoticeCheckOut,
     NoticeCheckRequest,
     NoticeCheckStatus,
+    PendingRejectionItem,
+    PendingRejectionListResponse,
     ProblemCategory,
     RejectReportRequest,
     RejectReportResponse,
+    RejectionReviewOut,
     ReportDetail,
     ReportListResponse,
     ReportMediaOut,
     ReportStatus,
     ReportSummary,
+    ReviewRejectionRequest,
+    ReviewRejectionResponse,
     Severity,
+    UnblurSuspectRequest,
+    UnblurSuspectResponse,
 )
 from app.services.alerts import build_alert_translations
 from app.services.audit import append_audit_entry, verify_audit_chain
 from app.services.notice_checker import match_official_notice
-from app.services.storage import StorageDep
-from app.services.users import ensure_user_row
+from app.services.photo_processing import (
+    process_uploaded_photo,
+    render_unblurred_suspect_photo,
+)
+from app.services.storage import StorageDep, compute_sha256_bytes
+from app.services.users import ensure_user_account, ensure_user_row
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
@@ -65,7 +83,11 @@ def _to_summary(
     *,
     confirmation_count: int,
     notice_check_status: NoticeCheckStatus,
+    include_original: bool = False,
 ) -> ReportSummary:
+    public_photo_url = (
+        report.photo_url if include_original else report.photo_blurred_url
+    )
     return ReportSummary(
         id=report.id,
         reporter_id=report.reporter_id,
@@ -81,12 +103,39 @@ def _to_summary(
         status=cast(ReportStatus, report.status),
         rejection_reason=report.rejection_reason,
         photo_sha256=report.photo_sha256,
-        photo_url=report.photo_url,
+        photo_url=public_photo_url,
+        photo_blurred_url=report.photo_blurred_url,
+        photo_original_url=report.photo_url if include_original else None,
+        faces_blurred_count=report.faces_blurred_count,
+        photo_exif_stripped=report.photo_exif_stripped,
+        photo_size_kb_before=report.photo_size_kb_before,
+        photo_size_kb_after=report.photo_size_kb_after,
+        unblurred_face_index=report.unblurred_face_index,
+        unblur_reason=report.unblur_reason,
+        unblurred_at=report.unblurred_at,
+        suspect_label="alleged" if report.unblurred_face_index is not None else None,
         video_url=report.video_url,
         voice_url=report.voice_url,
         confirmation_count=confirmation_count,
         notice_check_status=notice_check_status,
         created_at=report.created_at,
+    )
+
+
+def _to_rejection_review_out(review: RejectionReview) -> RejectionReviewOut:
+    decision: Literal["agree", "overturn"] | None = None
+    if review.review_decision in ("agree", "overturn"):
+        decision = cast(Literal["agree", "overturn"], review.review_decision)
+    return RejectionReviewOut(
+        id=review.id,
+        report_id=review.report_id,
+        rejected_by_observer_id=review.rejected_by_observer_id,
+        rejection_reason=review.rejection_reason,
+        rejected_at=review.rejected_at,
+        reviewed_by_observer_id=review.reviewed_by_observer_id,
+        review_decision=decision,
+        review_note=review.review_note,
+        reviewed_at=review.reviewed_at,
     )
 
 
@@ -118,12 +167,53 @@ async def create_report(
     created_at = datetime.now(timezone.utc)
 
     photo_url: str | None = None
+    photo_blurred_url: str | None = None
     photo_sha256: str | None = None
+    faces_blurred_count: int = 0
+    photo_exif_stripped: bool = False
+    photo_size_kb_before: int | None = None
+    photo_size_kb_after: int | None = None
     video_url: str | None = None
     voice_url: str | None = None
     media_rows: list[ReportMedia] = []
 
-    for ftype, upload in (("photo", photo), ("video", video), ("voice", voice)):
+    if photo is not None and photo.filename:
+        raw_photo_bytes = await photo.read()
+        content_type = storage._validate_upload("photo", photo, raw_photo_bytes)
+        photo_sha256 = compute_sha256_bytes(raw_photo_bytes)
+        orig_stored = await storage.save_media_bytes(
+            report_id=str(report_id),
+            file_type="photo",
+            filename=photo.filename,
+            content_type=content_type,
+            content=raw_photo_bytes,
+        )
+        photo_url = orig_stored.storage_url
+        media_rows.append(
+            ReportMedia(
+                report_id=report_id,
+                file_type="photo",
+                file_url=orig_stored.storage_url,
+                sha256=photo_sha256,
+                created_at=created_at,
+            )
+        )
+
+        processed = process_uploaded_photo(raw_photo_bytes)
+        if processed is not None:
+            photo_blurred_url = await storage.save_bytes(
+                report_id=str(report_id),
+                file_type="photo",
+                filename=f"blurred-{photo_sha256[:12]}.jpg",
+                content=processed.blurred_bytes,
+                content_type="image/jpeg",
+            )
+            faces_blurred_count = processed.faces_blurred_count
+            photo_exif_stripped = processed.exif_stripped
+            photo_size_kb_before = processed.size_kb_before
+            photo_size_kb_after = processed.size_kb_after
+
+    for ftype, upload in (("video", video), ("voice", voice)):
         if upload is None or not upload.filename:
             continue
         stored = await storage.save_media(
@@ -131,10 +221,7 @@ async def create_report(
             file_type=ftype,
             upload=upload,
         )
-        if ftype == "photo":
-            photo_url = stored.storage_url
-            photo_sha256 = stored.sha256
-        elif ftype == "video":
+        if ftype == "video":
             video_url = stored.storage_url
         elif ftype == "voice":
             voice_url = stored.storage_url
@@ -162,9 +249,14 @@ async def create_report(
         category=category,
         severity=severity,
         photo_url=photo_url,
+        photo_blurred_url=photo_blurred_url,
         video_url=video_url,
         voice_url=voice_url,
         photo_sha256=photo_sha256,
+        faces_blurred_count=faces_blurred_count,
+        photo_exif_stripped=photo_exif_stripped,
+        photo_size_kb_before=photo_size_kb_before,
+        photo_size_kb_after=photo_size_kb_after,
         status="reported",
         created_at=created_at,
     )
@@ -183,7 +275,10 @@ async def create_report(
     session.refresh(report)
 
     summary = _to_summary(
-        report, confirmation_count=0, notice_check_status="not_run"
+        report,
+        confirmation_count=0,
+        notice_check_status="not_run",
+        include_original=current_user.role in ("observer", "admin"),
     )
     pin = MapPin(
         latitude=report.latitude,
@@ -202,6 +297,7 @@ def query_filtered_reports(
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    include_original: bool = False,
 ) -> list[ReportSummary]:
     """Query filtered reports with batch confirmation/notice counts (no reporter PII)."""
     stmt = select(Report).order_by(col(Report.created_at).desc())
@@ -242,6 +338,7 @@ def query_filtered_reports(
             r,
             confirmation_count=conf_counts.get(r.id, 0),
             notice_check_status=nc_status.get(r.id, "not_run"),
+            include_original=include_original,
         )
         for r in reports
     ]
@@ -250,6 +347,7 @@ def query_filtered_reports(
 @router.get("", response_model=ReportListResponse)
 async def list_reports(
     session: SessionDep,
+    current_user: OptionalUser = None,
     status: ReportStatus | None = None,
     severity: Severity | None = None,
     category: ProblemCategory | None = None,
@@ -257,6 +355,9 @@ async def list_reports(
     polling_unit_code: str | None = None,
 ) -> ReportListResponse:
     """List reports for map, confirm queue, and admin filters (without reporter PII)."""
+    include_original = bool(
+        current_user and current_user.role in ("observer", "admin")
+    )
     items = query_filtered_reports(
         session,
         status=status,
@@ -264,11 +365,66 @@ async def list_reports(
         category=category,
         lga=lga,
         polling_unit_code=polling_unit_code,
+        include_original=include_original,
     )
     return ReportListResponse(items=items, total=len(items))
 
 
-def build_report_detail(id: UUID, session: SessionDep) -> ReportDetail:
+@router.get(
+    "/rejected-pending-review",
+    tags=["Confirm & Notice Check"],
+    response_model=PendingRejectionListResponse,
+)
+async def list_rejected_pending_review(
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,
+) -> PendingRejectionListResponse:
+    """List reports rejected by Observer 1 awaiting second-observer review."""
+    if current_user.role == "observer":
+        db_user = ensure_user_account(session, current_user)
+        if not db_user.can_second_review:
+            raise ApiError(
+                403,
+                "SECOND_REVIEW_FORBIDDEN",
+                "Only observers with second-review access can view pending rejections.",
+            )
+
+    pending_reports = session.exec(
+        select(Report)
+        .where(Report.status == "rejection_pending_review")
+        .order_by(col(Report.created_at).desc())
+    ).all()
+
+    items: list[PendingRejectionItem] = []
+    for rep in pending_reports:
+        review = session.exec(
+            select(RejectionReview)
+            .where(
+                RejectionReview.report_id == rep.id,
+                col(RejectionReview.reviewed_at).is_(None),
+            )
+            .order_by(col(RejectionReview.rejected_at).desc())
+        ).first()
+        if not review:
+            continue
+
+        detail = build_report_detail(rep.id, session, include_original=True)
+        items.append(
+            PendingRejectionItem(
+                report=detail.report,
+                notice_check=detail.notice_check,
+                rejected_by_observer_id=review.rejected_by_observer_id,
+                rejection_reason=review.rejection_reason,
+                rejected_at=review.rejected_at,
+            )
+        )
+
+    return PendingRejectionListResponse(items=items, total=len(items))
+
+
+def build_report_detail(
+    id: UUID, session: SessionDep, *, include_original: bool = False
+) -> ReportDetail:
     """Load full ReportDetail for a single report ID."""
     report = session.get(Report, id)
     if not report:
@@ -332,6 +488,7 @@ def build_report_detail(id: UUID, session: SessionDep) -> ReportDetail:
         report,
         confirmation_count=len(confirmations),
         notice_check_status=notice_check_out.result if notice_check_out else "not_run",
+        include_original=include_original,
     )
 
     return ReportDetail(
@@ -352,7 +509,12 @@ def build_report_detail(id: UUID, session: SessionDep) -> ReportDetail:
             ReportMediaOut(
                 id=m.id,
                 file_type=cast(MediaFileType, m.file_type),
-                playback_url=m.file_url,
+                playback_url=(
+                    (report.photo_url if include_original else report.photo_blurred_url)
+                    or m.file_url
+                )
+                if m.file_type == "photo"
+                else m.file_url,
                 sha256=m.sha256,
                 created_at=m.created_at,
             )
@@ -374,9 +536,16 @@ def build_report_detail(id: UUID, session: SessionDep) -> ReportDetail:
 
 
 @router.get("/{id}", response_model=ReportDetail)
-async def get_report(id: UUID, session: SessionDep) -> ReportDetail:
+async def get_report(
+    id: UUID,
+    session: SessionDep,
+    current_user: OptionalUser = None,
+) -> ReportDetail:
     """Get a single report with confirmations, notice check, alert, media, and audit log."""
-    return build_report_detail(id, session)
+    include_original = bool(
+        current_user and current_user.role in ("observer", "admin")
+    )
+    return build_report_detail(id, session, include_original=include_original)
 
 
 @router.get("/{id}/evidence-pack", tags=["Admin"], response_model=EvidencePackOut)
@@ -401,7 +570,7 @@ async def export_evidence_pack(
     )
     session.commit()
 
-    detail = build_report_detail(id, session)
+    detail = build_report_detail(id, session, include_original=True)
     integrity = verify_audit_chain(session)
     response.headers["Content-Disposition"] = (
         f'attachment; filename="pollsentry-evidence-{id}.json"'
@@ -449,12 +618,26 @@ async def confirm_report(
             "A different observer must confirm this report. You cannot confirm your own report.",
         )
 
-    if report.status in ("alerted", "rejected"):
+    if report.status in ("alerted", "rejected", "rejection_pending_review"):
         raise ApiError(
             409,
             "INVALID_STATUS_TRANSITION",
             f"Cannot confirm a report with status '{report.status}'.",
         )
+
+    prior_reviews = session.exec(
+        select(RejectionReview).where(RejectionReview.report_id == id)
+    ).all()
+    for rev in prior_reviews:
+        if confirmer_uuid in (
+            rev.rejected_by_observer_id,
+            rev.reviewed_by_observer_id,
+        ):
+            raise ApiError(
+                403,
+                "ALREADY_ACTED_ON_REPORT",
+                "An observer who rejected or reviewed this report cannot confirm it.",
+            )
 
     duplicate = session.exec(
         select(Confirmation).where(
@@ -591,7 +774,7 @@ async def reject_report(
             "A different observer must review this report. You cannot reject your own report.",
         )
 
-    if report.status in ("alerted", "rejected"):
+    if report.status in ("alerted", "rejected", "rejection_pending_review"):
         raise ApiError(
             409,
             "INVALID_STATUS_TRANSITION",
@@ -599,9 +782,18 @@ async def reject_report(
         )
 
     reason = payload.reason.strip()
-    report.status = "rejected"
+    rejected_at = datetime.now(timezone.utc)
+    report.status = "rejection_pending_review"
     report.rejection_reason = reason
     session.add(report)
+    session.add(
+        RejectionReview(
+            report_id=id,
+            rejected_by_observer_id=rejector_uuid,
+            rejection_reason=reason,
+            rejected_at=rejected_at,
+        )
+    )
     session.flush()
 
     audit_entry = append_audit_entry(
@@ -609,15 +801,220 @@ async def reject_report(
         report_id=id,
         actor_id=rejector_uuid,
         action="REPORT_REJECTED",
-        data=reason,
+        data=reason[:250],
     )
     session.commit()
 
     return RejectReportResponse(
         report_id=id,
-        status="rejected",
+        status="rejection_pending_review",
         reason=reason,
         rejected_by=rejector_uuid,
+        audit_hash=audit_entry.hash,
+    )
+
+
+@router.post(
+    "/{id}/review-rejection",
+    tags=["Confirm & Notice Check"],
+    response_model=ReviewRejectionResponse,
+)
+@limiter.limit("10/minute")
+async def review_rejection(
+    request: Request,  # noqa: ARG001
+    id: UUID,
+    payload: ReviewRejectionRequest,
+    session: SessionDep,
+    current_user: ObserverUser,
+) -> ReviewRejectionResponse:
+    """Second observer reviews an Observer 1 rejection (agree or overturn)."""
+    reviewer_account = ensure_user_account(session, current_user)
+    if not reviewer_account.can_second_review:
+        raise ApiError(
+            403,
+            "SECOND_REVIEW_FORBIDDEN",
+            "Only observers with second-review permission can review rejections.",
+        )
+
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    if report.status != "rejection_pending_review":
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            f"Report status is '{report.status}', not 'rejection_pending_review'.",
+        )
+
+    pending_review = session.exec(
+        select(RejectionReview)
+        .where(
+            RejectionReview.report_id == id,
+            col(RejectionReview.reviewed_at).is_(None),
+        )
+        .order_by(col(RejectionReview.rejected_at).desc())
+    ).first()
+    if not pending_review:
+        raise ApiError(
+            409,
+            "PENDING_REJECTION_MISSING",
+            "No open rejection record found for this report.",
+        )
+
+    reviewer_uuid = reviewer_account.id
+    if reviewer_uuid == pending_review.rejected_by_observer_id:
+        raise ApiError(
+            403,
+            "SELF_REVIEW_FORBIDDEN",
+            "Observer 1 cannot review their own rejection.",
+        )
+
+    if reviewer_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "REPORTER_REVIEW_FORBIDDEN",
+            "The original reporter cannot review a rejection of their own report.",
+        )
+
+    reviewed_at = datetime.now(timezone.utc)
+    note = payload.note.strip() if payload.note else None
+
+    pending_review.reviewed_by_observer_id = reviewer_uuid
+    pending_review.review_decision = payload.decision
+    pending_review.review_note = note
+    pending_review.reviewed_at = reviewed_at
+    session.add(pending_review)
+
+    if payload.decision == "agree":
+        report.status = "rejected"
+    else:
+        report.status = "reported"
+        report.rejection_reason = None
+    session.add(report)
+    session.flush()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=reviewer_uuid,
+        action="REJECTION_REVIEWED",
+        data=f"decision={payload.decision}|reviewer={reviewer_uuid}|note={note or ''}"[:250],
+    )
+    session.commit()
+    session.refresh(pending_review)
+
+    return ReviewRejectionResponse(
+        report_id=id,
+        status=cast(ReportStatus, report.status),
+        review=_to_rejection_review_out(pending_review),
+        audit_hash=audit_entry.hash,
+    )
+
+
+@router.post(
+    "/{id}/unblur-suspect",
+    tags=["Confirm & Notice Check"],
+    response_model=UnblurSuspectResponse,
+)
+async def unblur_suspect(
+    id: UUID,
+    payload: UnblurSuspectRequest,
+    session: SessionDep,
+    current_user: ObserverUser,
+    storage: StorageDep,
+) -> UnblurSuspectResponse:
+    """Allow confirming observer to unblur ONLY one alleged suspect face (bystanders stay blurred)."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    if report.status not in ("confirmed", "alerted"):
+        raise ApiError(
+            409,
+            "REPORT_NOT_CONFIRMED",
+            "An alleged suspect can only be unblurred after the report is confirmed.",
+        )
+
+    observer_uuid = ensure_user_row(session, current_user)
+    confirmation = session.exec(
+        select(Confirmation).where(
+            Confirmation.report_id == id,
+            Confirmation.confirmer_id == observer_uuid,
+        )
+    ).first()
+    if not confirmation:
+        raise ApiError(
+            403,
+            "CONFIRMER_REQUIRED",
+            "Only an observer who confirmed this report may unblur an alleged suspect.",
+        )
+
+    if report.unblurred_face_index is not None:
+        raise ApiError(
+            409,
+            "SUSPECT_ALREADY_UNBLURRED",
+            "Only one alleged suspect face can be unblurred per report.",
+        )
+
+    if not report.photo_url or report.faces_blurred_count <= 0:
+        raise ApiError(
+            409,
+            "NO_BLURRED_FACES",
+            "This report does not have a photo with blurred faces.",
+        )
+
+    raw_bytes = storage.read_local_url_bytes(report.photo_url)
+    if raw_bytes is None:
+        raise ApiError(
+            409,
+            "PHOTO_SOURCE_UNAVAILABLE",
+            "Original photo bytes could not be loaded for selective unblurring.",
+        )
+
+    try:
+        rendered_bytes, _ = render_unblurred_suspect_photo(
+            raw_bytes, face_index=payload.face_index
+        )
+    except IndexError as exc:
+        raise ApiError(422, "INVALID_FACE_INDEX", str(exc)) from exc
+
+    digest_prefix = (report.photo_sha256 or "photo")[:12]
+    suspect_url = await storage.save_bytes(
+        report_id=str(id),
+        file_type="photo",
+        filename=f"suspect-{digest_prefix}-{payload.face_index}.jpg",
+        content=rendered_bytes,
+        content_type="image/jpeg",
+    )
+
+    reason = payload.reason.strip()
+    unblurred_at = datetime.now(timezone.utc)
+    report.photo_blurred_url = suspect_url
+    report.unblurred_face_index = payload.face_index
+    report.unblur_reason = reason
+    report.unblurred_by_observer_id = observer_uuid
+    report.unblurred_at = unblurred_at
+    session.add(report)
+    session.flush()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=observer_uuid,
+        action="SUSPECT_UNBLURRED",
+        data=f"face_index={payload.face_index}|observer={observer_uuid}|reason={reason}"[:250],
+    )
+    session.commit()
+
+    return UnblurSuspectResponse(
+        report_id=id,
+        unblurred_face_index=payload.face_index,
+        suspect_label="alleged",
+        reason=reason,
+        unblurred_by=observer_uuid,
+        unblurred_at=unblurred_at,
+        photo_blurred_url=suspect_url,
         audit_hash=audit_entry.hash,
     )
 
@@ -649,11 +1046,11 @@ async def create_alert(
             "An alert has already been sent for this report.",
         )
 
-    if report.status == "rejected":
+    if report.status in ("rejected", "rejection_pending_review"):
         raise ApiError(
             409,
             "INVALID_STATUS_TRANSITION",
-            "This report has been rejected and cannot trigger an alert.",
+            f"This report has status '{report.status}' and cannot trigger an alert.",
         )
 
     if report.status != "confirmed":

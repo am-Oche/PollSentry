@@ -77,7 +77,25 @@ async def get_current_user(
     return extract_user_out(sb_user)
 
 
+async def get_optional_user(
+    credentials: CredentialsDep,
+    supabase_client: SupabaseClientDep,
+) -> UserOut | None:
+    """Return authenticated user when Bearer JWT is valid, otherwise None."""
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        user_rsp = await supabase_client.auth.get_user(jwt=credentials.credentials)
+    except Exception:
+        return None
+    sb_user = getattr(user_rsp, "user", None)
+    if not sb_user:
+        return None
+    return extract_user_out(sb_user)
+
+
 CurrentUser = Annotated[UserOut, Depends(get_current_user)]
+OptionalUser = Annotated[UserOut | None, Depends(get_optional_user)]
 
 
 def require_roles(
