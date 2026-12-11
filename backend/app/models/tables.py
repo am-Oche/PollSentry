@@ -220,6 +220,28 @@ class ObserverCheckIn(SQLModel, table=True):
     )
 
 
+class ReportWitness(SQLModel, table=True):
+    """13. report_witnesses — 'I saw it too' toggles (evidence count only, never auto-confirms)."""
+
+    __tablename__ = "report_witnesses"
+    __table_args__ = (
+        UniqueConstraint("report_id", "user_id", name="uq_witness_report_user"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    user_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    is_demo: bool = Field(default=False, index=True)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
 class AuditLog(SQLModel, table=True):
     """7. audit_log — append-only hash-chained audit trail."""
 

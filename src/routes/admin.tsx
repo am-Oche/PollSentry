@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import {
   ApiError,
   exportEvidencePack,
+  formatWitnessLabel,
   getAdminObserverCheckins,
   getAdminReports,
   type ReportStatus,
@@ -57,7 +58,7 @@ export const Route = createFileRoute('/admin')({
 })
 
 function AdminScreen() {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
   const { user, accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
 
@@ -170,6 +171,20 @@ function AdminScreen() {
         ),
         cell: ({ row }) => (
           <Badge variant='outline'>{row.original.severity}</Badge>
+        ),
+      },
+      {
+        accessorKey: 'witness_count',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Witnesses', 'Witnesses')}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className='text-xs font-medium text-muted-foreground'>
+            {formatWitnessLabel(row.original.witness_count ?? 0, lang)}
+          </span>
         ),
       },
       {

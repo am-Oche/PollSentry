@@ -1,14 +1,25 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { BellRing, CheckCircle2, Copy, Share2, Volume2 } from 'lucide-react'
+import {
+  BellRing,
+  CheckCircle2,
+  Copy,
+  Eye,
+  Share2,
+  Volume2,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import {
+  ApiError,
+  formatWitnessLabel,
   getAlerts,
   mediaUrl,
+  toggleWitness,
   type AlertLang,
   type PublicAlert,
 } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { Badge } from '@/components/ui/badge'
@@ -42,20 +53,62 @@ const ALERT_LANG_LABELS: Record<AlertLang, string> = {
 }
 
 function AlertsScreen() {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
+  const { accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
+  const queryClient = useQueryClient()
   const [alertLang, setAlertLang] = useState<AlertLang>('pcm')
   const [lgaFilter, setLgaFilter] = useState('all')
   const [puFilter, setPuFilter] = useState('')
 
   const alertsQuery = useQuery({
-    queryKey: ['alerts', alertLang, lgaFilter, demoEnabled],
+    queryKey: ['alerts', alertLang, lgaFilter, demoEnabled, Boolean(accessToken)],
     queryFn: () =>
-      getAlerts({
-        lang: alertLang,
-        lga: lgaFilter === 'all' ? undefined : lgaFilter,
-      }),
+      getAlerts(
+        {
+          lang: alertLang,
+          lga: lgaFilter === 'all' ? undefined : lgaFilter,
+        },
+        accessToken
+      ),
   })
+
+  const witnessMutation = useMutation({
+    mutationFn: (reportId: string) => toggleWitness(reportId, accessToken),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['report', res.report_id] })
+      toast.success(
+        res.witnessed_by_me
+          ? t(
+              'Recorded: your witness was added (count only, no name shown).',
+              'Don record: your witness count don add (nobody fit see your name).'
+            )
+          : t('Your witness was removed.', 'Your witness don comot.')
+      )
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : t('Could not update witness count.', 'No fit update witness count.')
+      )
+    },
+  })
+
+  function handleWitnessTap(reportId: string) {
+    if (!demoEnabled && !accessToken) {
+      toast.info(
+        t(
+          'Sign in first to tap "I saw it too" (prevents spam; your name is never shown).',
+          'Abeg login first to tap "I saw it too" (e dey stop spam; nobody go see your name).'
+        )
+      )
+      return
+    }
+    witnessMutation.mutate(reportId)
+  }
 
   const filteredAlerts = useMemo(() => {
     const q = puFilter.trim().toLowerCase()
@@ -225,7 +278,35 @@ function AlertsScreen() {
                   {alert.text}
                 </p>
 
+                <div
+                  data-testid='alert-witness-count'
+                  className='flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground'
+                >
+                  <Eye className='size-3.5' />
+                  <span>
+                    {formatWitnessLabel(alert.witness_count ?? 0, lang)}
+                  </span>
+                </div>
+
                 <div className='flex flex-wrap items-center gap-2'>
+                  {!isAllClear && (
+                    <Button
+                      type='button'
+                      size='lg'
+                      variant={alert.witnessed_by_me ? 'default' : 'outline'}
+                      aria-pressed={Boolean(alert.witnessed_by_me)}
+                      data-testid='alert-witness-button'
+                      disabled={witnessMutation.isPending}
+                      className='h-11'
+                      onClick={() => handleWitnessTap(alert.report_id)}
+                    >
+                      <Eye className='size-4' />
+                      {alert.witnessed_by_me
+                        ? t('I saw it too (Recorded)', 'I see am too (Added)')
+                        : t('I saw it too', 'I see am too')}
+                    </Button>
+                  )}
+
                   {/* Speaker button hidden if human recording is missing */}
                   {resolvedAudio && (
                     <Button

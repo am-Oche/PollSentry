@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Crosshair,
   ExternalLink,
+  Eye,
   FileSearch,
   LogOut,
   MapPinCheck,
@@ -27,6 +28,7 @@ import {
   checkOutObserver,
   confirmReport,
   createAlert,
+  formatWitnessLabel,
   getMyObserverCheckIn,
   getPollingUnits,
   getReportById,
@@ -108,7 +110,7 @@ function getDangerLevel(confirmedCount: number): {
 }
 
 function ConfirmScreen() {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
   const { user, accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
   const queryClient = useQueryClient()
@@ -208,16 +210,16 @@ function ConfirmScreen() {
   }
 
   const reportsQuery = useQuery({
-    queryKey: ['reports', 'confirm-screen', demoEnabled],
-    queryFn: () => getReports(),
+    queryKey: ['reports', 'confirm-screen', demoEnabled, Boolean(accessToken)],
+    queryFn: () => getReports(undefined, accessToken),
   })
 
   const reports = reportsQuery.data?.items ?? []
   const activeId = selectedId ?? reports[0]?.id ?? null
 
   const detailQuery = useQuery({
-    queryKey: ['report', activeId, demoEnabled],
-    queryFn: () => getReportById(activeId!),
+    queryKey: ['report', activeId, demoEnabled, Boolean(accessToken)],
+    queryFn: () => getReportById(activeId!, accessToken),
     enabled: Boolean(activeId),
   })
 
@@ -697,7 +699,8 @@ function ConfirmScreen() {
                     </Badge>
                   </div>
                   <p className='mt-1 text-xs text-muted-foreground'>
-                    {CATEGORY_LABEL[rep.category]} · {rep.severity}
+                    {CATEGORY_LABEL[rep.category]} · {rep.severity} ·{' '}
+                    {formatWitnessLabel(rep.witness_count ?? 0, lang)}
                   </p>
                 </button>
               ))}
@@ -740,6 +743,22 @@ function ConfirmScreen() {
                   <CardContent className='space-y-5'>
                     <div className='rounded-lg border bg-muted/30 p-3 text-sm'>
                       {activeReport.what_happened}
+                    </div>
+
+                    <div
+                      data-testid='confirm-witness-count'
+                      className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs'
+                    >
+                      <span className='flex items-center gap-1.5 font-semibold'>
+                        <Eye className='size-4 text-muted-foreground' />
+                        {formatWitnessLabel(activeReport.witness_count ?? 0, lang)}
+                      </span>
+                      <span className='text-muted-foreground'>
+                        {t(
+                          'Supporting evidence only — does not confirm or trigger an alert.',
+                          'Na supporting proof only — e no fit confirm or trigger alert.'
+                        )}
+                      </span>
                     </div>
 
                     {activeReport.status === 'rejected' &&

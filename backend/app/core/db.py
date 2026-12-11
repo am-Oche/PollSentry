@@ -18,6 +18,7 @@ from app.models import (  # noqa: F401
     RejectionReview,
     Report,
     ReportMedia,
+    ReportWitness,
     UserAccount,
 )
 

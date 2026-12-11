@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 
 from app.api.deps import SessionDep
 from app.api.routes.alerts import build_public_alert_feed
@@ -20,7 +20,9 @@ from app.api.routes.reports import (
     query_filtered_reports,
     reject_report_record,
     run_notice_check_record,
+    toggle_report_witness_record,
 )
+from app.core.rate_limit import limiter
 from app.schemas.polling_units import (
     ObserverCheckInRecordOut,
     ObserverCheckInRequest,
@@ -45,9 +47,11 @@ from app.schemas.reports import (
     ReportListResponse,
     ReportStatus,
     Severity,
+    WitnessToggleResponse,
 )
 from app.services.demo import (
     DEMO_OBSERVER_USER,
+    DEMO_VOTER_ID,
     DEMO_VOTER_USER,
     ensure_demo_seeded,
     ensure_demo_users,
@@ -91,6 +95,7 @@ async def list_demo_reports(
         polling_unit_code=polling_unit_code,
         include_original=True,
         is_demo=True,
+        viewer_id=DEMO_VOTER_ID,
     )
     return ReportListResponse(items=items, total=len(items))
 
@@ -136,7 +141,29 @@ async def get_demo_report(id: UUID, session: SessionDep) -> ReportDetail:
     """Get detail for a single active demo report."""
     ensure_demo_seeded(session)
     return build_report_detail(
-        id, session, include_original=True, require_demo=True
+        id,
+        session,
+        include_original=True,
+        require_demo=True,
+        viewer_id=DEMO_VOTER_ID,
+    )
+
+
+@router.post("/reports/{id}/witness", response_model=WitnessToggleResponse)
+@limiter.limit("30/minute")
+async def toggle_demo_report_witness(
+    request: Request,  # noqa: ARG001
+    id: UUID,
+    session: SessionDep,
+) -> WitnessToggleResponse:
+    """Toggle 'I saw it too' on an active demo report (no login required, isolated from real)."""
+    ensure_demo_seeded(session)
+    ensure_demo_users(session)
+    return toggle_report_witness_record(
+        id,
+        session,
+        current_user=DEMO_VOTER_USER,
+        require_demo=True,
     )
 
 
@@ -238,6 +265,7 @@ async def list_demo_alerts(
         lga=lga,
         polling_unit_code=polling_unit_code,
         is_demo=True,
+        viewer_id=DEMO_VOTER_ID,
     )
 
 

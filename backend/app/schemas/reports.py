@@ -34,6 +34,8 @@ AuditAction = Literal[
     "NOTICE_CHECKED",
     "ALERT_SENT",
     "ALL_CLEAR_SENT",
+    "WITNESS_ADDED",
+    "WITNESS_REMOVED",
     "OBSERVER_CHECKED_IN",
     "OBSERVER_CHECKED_OUT",
     "EVIDENCE_EXPORTED",
@@ -92,6 +94,8 @@ class ReportSummary(BaseModel):
     is_demo: bool = False
     has_all_clear: bool = False
     confirmation_count: int = 0
+    witness_count: int = 0
+    witnessed_by_me: bool = False
     notice_check_status: NoticeCheckStatus = "not_run"
     created_at: datetime
 
@@ -301,6 +305,8 @@ class PublicAlert(BaseModel):
     photo_url: str | None = None
     unblurred_face_index: int | None = None
     suspect_label: Literal["alleged"] | None = None
+    witness_count: int = 0
+    witnessed_by_me: bool = False
     created_at: datetime
 
 
@@ -375,3 +381,12 @@ class DemoResetResponse(BaseModel):
     alerts_seeded: int
     demo_voter: UserOut
     demo_observer: UserOut
+
+
+class WitnessToggleResponse(BaseModel):
+    """Count-only witness toggle result matching #/components/schemas/WitnessToggleResponse."""
+
+    report_id: UUID
+    witness_count: int
+    witnessed_by_me: bool
+    audit_hash: str

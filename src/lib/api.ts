@@ -48,6 +48,8 @@ export type AuditAction =
   | 'NOTICE_CHECKED'
   | 'ALERT_SENT'
   | 'ALL_CLEAR_SENT'
+  | 'WITNESS_ADDED'
+  | 'WITNESS_REMOVED'
   | 'OBSERVER_CHECKED_IN'
   | 'OBSERVER_CHECKED_OUT'
   | 'EVIDENCE_EXPORTED'
@@ -194,6 +196,8 @@ export interface ReportSummary {
   is_demo?: boolean
   has_all_clear?: boolean
   confirmation_count: number
+  witness_count?: number
+  witnessed_by_me?: boolean
   notice_check_status: 'not_run' | NoticeCheckResult
   created_at: string
 }
@@ -323,6 +327,8 @@ export interface PublicAlert {
   lang: AlertLang
   text: string
   audio_url: string | null
+  witness_count?: number
+  witnessed_by_me?: boolean
   created_at: string
 }
 
@@ -378,6 +384,20 @@ export interface DemoResetResponse {
   alerts_seeded: number
   demo_voter: User
   demo_observer: User
+}
+
+export interface WitnessToggleResponse {
+  report_id: string
+  witness_count: number
+  witnessed_by_me: boolean
+  audit_hash: string
+}
+
+export function formatWitnessLabel(count: number, lang: 'en' | 'pcm' = 'en'): string {
+  if (lang === 'pcm') {
+    return count === 1 ? '1 person see am too' : `${count} people see am too`
+  }
+  return count === 1 ? '1 person saw this too' : `${count} people saw this too`
 }
 
 function buildQuery(
@@ -564,13 +584,16 @@ export async function createReport(
   })
 }
 
-export async function getReports(params?: {
-  status?: ReportStatus
-  severity?: Severity
-  category?: ProblemCategory
-  lga?: string
-  polling_unit_code?: string
-}): Promise<ReportListResponse> {
+export async function getReports(
+  params?: {
+    status?: ReportStatus
+    severity?: Severity
+    category?: ProblemCategory
+    lga?: string
+    polling_unit_code?: string
+  },
+  token?: string | null
+): Promise<ReportListResponse> {
   if (isDemoActive()) {
     return withDemoFallback(
       () => request<ReportListResponse>(`/demo/reports${buildQuery(params)}`),
@@ -580,10 +603,13 @@ export async function getReports(params?: {
         ) as unknown as Promise<ReportListResponse>
     )
   }
-  return request<ReportListResponse>(`/reports${buildQuery(params)}`)
+  return request<ReportListResponse>(`/reports${buildQuery(params)}`, { token })
 }
 
-export async function getReportById(id: string): Promise<ReportDetail> {
+export async function getReportById(
+  id: string,
+  token?: string | null
+): Promise<ReportDetail> {
   if (isDemoActive()) {
     return withDemoFallback(
       () => request<ReportDetail>(`/demo/reports/${encodeURIComponent(id)}`),
@@ -591,7 +617,7 @@ export async function getReportById(id: string): Promise<ReportDetail> {
         mockApi.getReportById(id) as unknown as Promise<ReportDetail>
     )
   }
-  return request<ReportDetail>(`/reports/${encodeURIComponent(id)}`)
+  return request<ReportDetail>(`/reports/${encodeURIComponent(id)}`, { token })
 }
 
 export async function confirmReport(
@@ -723,11 +749,14 @@ export async function sendAllClear(
   })
 }
 
-export async function getAlerts(params?: {
-  lang?: AlertLang | string
-  lga?: string
-  polling_unit_code?: string
-}): Promise<AlertListResponse> {
+export async function getAlerts(
+  params?: {
+    lang?: AlertLang | string
+    lga?: string
+    polling_unit_code?: string
+  },
+  token?: string | null
+): Promise<AlertListResponse> {
   if (isDemoActive()) {
     return withDemoFallback(
       () => request<AlertListResponse>(`/demo/alerts${buildQuery(params)}`),
@@ -735,7 +764,31 @@ export async function getAlerts(params?: {
         mockApi.getAlerts(params) as unknown as Promise<AlertListResponse>
     )
   }
-  return request<AlertListResponse>(`/alerts${buildQuery(params)}`)
+  return request<AlertListResponse>(`/alerts${buildQuery(params)}`, { token })
+}
+
+export async function toggleWitness(
+  reportId: string,
+  token?: string | null
+): Promise<WitnessToggleResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<WitnessToggleResponse>(
+          `/demo/reports/${encodeURIComponent(reportId)}/witness`,
+          { method: 'POST' }
+        ),
+      () =>
+        mockApi.toggleWitness(
+          reportId,
+          mockApi.DEMO_VOTER_TOKEN
+        ) as unknown as Promise<WitnessToggleResponse>
+    )
+  }
+  return request<WitnessToggleResponse>(
+    `/reports/${encodeURIComponent(reportId)}/witness`,
+    { method: 'POST', token }
+  )
 }
 
 export async function getAdminReports(

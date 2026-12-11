@@ -8,6 +8,7 @@ from sqlmodel import col, select
 
 from app.api.deps import (
     AdminUser,
+    CurrentUser,
     ObserverUser,
     OptionalUser,
     ReporterUser,
@@ -27,6 +28,7 @@ from app.models.tables import (
     RejectionReview,
     Report,
     ReportMedia,
+    ReportWitness,
 )
 from app.schemas.auth import UserOut
 from app.schemas.reports import (
@@ -64,6 +66,7 @@ from app.schemas.reports import (
     Severity,
     UnblurSuspectRequest,
     UnblurSuspectResponse,
+    WitnessToggleResponse,
 )
 from app.services.alerts import (
     build_alert_translations,
@@ -90,6 +93,8 @@ def _to_summary(
     notice_check_status: NoticeCheckStatus,
     include_original: bool = False,
     has_all_clear: bool = False,
+    witness_count: int = 0,
+    witnessed_by_me: bool = False,
 ) -> ReportSummary:
     public_photo_url = (
         report.photo_url if include_original else report.photo_blurred_url
@@ -125,9 +130,39 @@ def _to_summary(
         is_demo=report.is_demo,
         has_all_clear=has_all_clear,
         confirmation_count=confirmation_count,
+        witness_count=witness_count,
+        witnessed_by_me=witnessed_by_me,
         notice_check_status=notice_check_status,
         created_at=report.created_at,
     )
+
+
+def _witness_stats_for_reports(
+    session: SessionDep,
+    report_ids: list[UUID],
+    *,
+    viewer_id: UUID | None = None,
+) -> tuple[dict[UUID, int], set[UUID]]:
+    """Return batch (witness_count_by_report, witnessed_by_me_ids) without exposing user IDs."""
+    if not report_ids:
+        return {}, set()
+    rows = session.exec(
+        select(ReportWitness.report_id, func.count(col(ReportWitness.id)))
+        .where(col(ReportWitness.report_id).in_(report_ids))
+        .group_by(ReportWitness.report_id)
+    ).all()
+    counts = {row[0]: int(row[1]) for row in rows}
+
+    mine: set[UUID] = set()
+    if viewer_id is not None:
+        mine_rows = session.exec(
+            select(ReportWitness.report_id).where(
+                col(ReportWitness.report_id).in_(report_ids),
+                ReportWitness.user_id == viewer_id,
+            )
+        ).all()
+        mine = set(mine_rows)
+    return counts, mine
 
 
 def _to_rejection_review_out(review: RejectionReview) -> RejectionReviewOut:
@@ -344,6 +379,7 @@ def query_filtered_reports(
     polling_unit_code: str | None = None,
     include_original: bool = False,
     is_demo: bool = False,
+    viewer_id: UUID | None = None,
 ) -> list[ReportSummary]:
     """Query filtered reports with batch confirmation/notice counts (no reporter PII)."""
     stmt = (
@@ -390,6 +426,10 @@ def query_filtered_reports(
     ).all()
     all_clear_ids = set(ac_rows)
 
+    witness_counts, witnessed_mine = _witness_stats_for_reports(
+        session, report_ids, viewer_id=viewer_id
+    )
+
     return [
         _to_summary(
             r,
@@ -397,6 +437,8 @@ def query_filtered_reports(
             notice_check_status=nc_status.get(r.id, "not_run"),
             include_original=include_original,
             has_all_clear=r.id in all_clear_ids,
+            witness_count=witness_counts.get(r.id, 0),
+            witnessed_by_me=r.id in witnessed_mine,
         )
         for r in reports
     ]
@@ -416,6 +458,7 @@ async def list_reports(
     include_original = bool(
         current_user and current_user.role in ("observer", "admin")
     )
+    viewer_id = UUID(current_user.id) if current_user else None
     items = query_filtered_reports(
         session,
         status=status,
@@ -424,6 +467,7 @@ async def list_reports(
         lga=lga,
         polling_unit_code=polling_unit_code,
         include_original=include_original,
+        viewer_id=viewer_id,
     )
     return ReportListResponse(items=items, total=len(items))
 
@@ -489,6 +533,7 @@ def build_report_detail(
     *,
     include_original: bool = False,
     require_demo: bool | None = None,
+    viewer_id: UUID | None = None,
 ) -> ReportDetail:
     """Load full ReportDetail for a single report ID."""
     report = session.get(Report, id)
@@ -571,12 +616,18 @@ def build_report_detail(
         .order_by(col(AuditLog.created_at).asc())
     ).all()
 
+    witness_counts, witnessed_mine = _witness_stats_for_reports(
+        session, [report.id], viewer_id=viewer_id
+    )
+
     summary = _to_summary(
         report,
         confirmation_count=len(confirmations),
         notice_check_status=notice_check_out.result if notice_check_out else "not_run",
         include_original=include_original,
         has_all_clear=all_clear_out is not None,
+        witness_count=witness_counts.get(report.id, 0),
+        witnessed_by_me=report.id in witnessed_mine,
     )
 
     return ReportDetail(
@@ -634,8 +685,102 @@ async def get_report(
     include_original = bool(
         current_user and current_user.role in ("observer", "admin")
     )
+    viewer_id = UUID(current_user.id) if current_user else None
     return build_report_detail(
-        id, session, include_original=include_original, require_demo=False
+        id,
+        session,
+        include_original=include_original,
+        require_demo=False,
+        viewer_id=viewer_id,
+    )
+
+
+def toggle_report_witness_record(
+    id: UUID,
+    session: SessionDep,
+    *,
+    current_user: UserOut,
+    require_demo: bool | None = None,
+) -> WitnessToggleResponse:
+    """Toggle 'I saw it too' for an authenticated caller; count-only evidence, never triggers alert."""
+    report = session.get(Report, id)
+    if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+    if require_demo is False and report.is_demo:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+    if require_demo is True and (not report.is_demo or report.demo_cleared_at is not None):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    if report.status in ("rejected", "rejection_pending_review"):
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            "Witness reports cannot be added to rejected reports.",
+        )
+
+    actor_uuid = ensure_user_row(session, current_user)
+    existing = session.exec(
+        select(ReportWitness).where(
+            ReportWitness.report_id == report.id,
+            ReportWitness.user_id == actor_uuid,
+        )
+    ).first()
+
+    if existing is not None:
+        session.delete(existing)
+        witnessed_by_me = False
+        action: AuditAction = "WITNESS_REMOVED"
+    else:
+        session.add(
+            ReportWitness(
+                report_id=report.id,
+                user_id=actor_uuid,
+                is_demo=report.is_demo,
+            )
+        )
+        witnessed_by_me = True
+        action = "WITNESS_ADDED"
+
+    session.flush()
+    new_count = int(
+        session.exec(
+            select(func.count(col(ReportWitness.id))).where(
+                ReportWitness.report_id == report.id
+            )
+        ).one()
+    )
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=report.id,
+        actor_id=actor_uuid,
+        action=action,
+        data=f"witness_count={new_count}",
+    )
+    session.commit()
+
+    return WitnessToggleResponse(
+        report_id=report.id,
+        witness_count=new_count,
+        witnessed_by_me=witnessed_by_me,
+        audit_hash=audit_entry.hash,
+    )
+
+
+@router.post("/{id}/witness", response_model=WitnessToggleResponse)
+@limiter.limit("30/minute")
+async def toggle_report_witness(
+    request: Request,  # noqa: ARG001
+    id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> WitnessToggleResponse:
+    """Toggle 'I saw it too' for an authenticated voter/observer (never triggers alert)."""
+    return toggle_report_witness_record(
+        id,
+        session,
+        current_user=current_user,
+        require_demo=False,
     )
 
 

@@ -1,11 +1,13 @@
 from typing import cast
+from uuid import UUID
 
 from fastapi import APIRouter
+from sqlalchemy import func
 from sqlmodel import col, select
 
-from app.api.deps import SessionDep
+from app.api.deps import OptionalUser, SessionDep
 from app.core.errors import ApiError
-from app.models.tables import Alert, AllClear, Report
+from app.models.tables import Alert, AllClear, Report, ReportWitness
 from app.schemas.reports import (
     AlertLang,
     AlertListResponse,
@@ -34,6 +36,7 @@ def build_public_alert_feed(
     lga: str | None = None,
     polling_unit_code: str | None = None,
     is_demo: bool = False,
+    viewer_id: UUID | None = None,
 ) -> AlertListResponse:
     """Build public feed of danger Alerts + All-Clear notices (strictly isolated by is_demo)."""
     if lang not in SUPPORTED_ALERT_LANGS:
@@ -73,6 +76,27 @@ def build_public_alert_feed(
     alert_rows = session.exec(alert_stmt).all()
     all_clear_rows = session.exec(all_clear_stmt).all()
 
+    report_ids = list(
+        {rep.id for _, rep in alert_rows} | {rep.id for _, rep in all_clear_rows}
+    )
+    witness_counts: dict[UUID, int] = {}
+    witnessed_mine: set[UUID] = set()
+    if report_ids:
+        w_rows = session.exec(
+            select(ReportWitness.report_id, func.count(col(ReportWitness.id)))
+            .where(col(ReportWitness.report_id).in_(report_ids))
+            .group_by(ReportWitness.report_id)
+        ).all()
+        witness_counts = {row[0]: int(row[1]) for row in w_rows}
+        if viewer_id is not None:
+            mine_rows = session.exec(
+                select(ReportWitness.report_id).where(
+                    col(ReportWitness.report_id).in_(report_ids),
+                    ReportWitness.user_id == viewer_id,
+                )
+            ).all()
+            witnessed_mine = set(mine_rows)
+
     items: list[PublicAlert] = [
         PublicAlert(
             id=alert.id,
@@ -90,6 +114,8 @@ def build_public_alert_feed(
             photo_url=report.photo_blurred_url,
             unblurred_face_index=report.unblurred_face_index,
             suspect_label="alleged" if report.unblurred_face_index is not None else None,
+            witness_count=witness_counts.get(report.id, 0),
+            witnessed_by_me=report.id in witnessed_mine,
             created_at=alert.created_at,
         )
         for alert, report in alert_rows
@@ -112,6 +138,8 @@ def build_public_alert_feed(
             photo_url=None,
             unblurred_face_index=None,
             suspect_label=None,
+            witness_count=witness_counts.get(report.id, 0),
+            witnessed_by_me=report.id in witnessed_mine,
             created_at=ac.created_at,
         )
         for ac, report in all_clear_rows
@@ -124,15 +152,18 @@ def build_public_alert_feed(
 @router.get("", response_model=AlertListResponse)
 async def list_public_alerts(
     session: SessionDep,
+    current_user: OptionalUser = None,
     lang: str = "pcm",
     lga: str | None = None,
     polling_unit_code: str | None = None,
 ) -> AlertListResponse:
     """Public voter-facing alerts (no login required, no reporter identity exposed)."""
+    viewer_id = UUID(current_user.id) if current_user else None
     return build_public_alert_feed(
         session,
         lang=lang,
         lga=lga,
         polling_unit_code=polling_unit_code,
         is_demo=False,
+        viewer_id=viewer_id,
     )

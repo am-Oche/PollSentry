@@ -391,6 +391,14 @@ components:
           description: True once an observer has sent an All-Clear for this alerted report.
         confirmation_count:
           type: integer
+        witness_count:
+          type: integer
+          default: 0
+          description: Count of distinct authenticated voters/observers who tapped "I saw it too". Never exposes identities.
+        witnessed_by_me:
+          type: boolean
+          default: false
+          description: True only when the current caller has an active witness tap on this report.
         notice_check_status:
           type: string
           enum: [not_run, matched, unverified]
@@ -823,6 +831,13 @@ components:
           type: string
           enum: [alleged]
           nullable: true
+        witness_count:
+          type: integer
+          default: 0
+          description: Count of distinct witnesses who tapped "I saw it too" (no PII exposed).
+        witnessed_by_me:
+          type: boolean
+          default: false
         created_at:
           type: string
           format: date-time
@@ -856,7 +871,7 @@ components:
           format: uuid
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED]
         previous_hash:
           type: string
         hash:
@@ -1068,6 +1083,22 @@ components:
             $ref: "#/components/schemas/AdminObserverCheckInRecord"
         total:
           type: integer
+
+    WitnessToggleResponse:
+      type: object
+      description: Response from toggling "I saw it too" on a report. Count only; never exposes voter PII or user IDs.
+      required: [report_id, witness_count, witnessed_by_me, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        witness_count:
+          type: integer
+          minimum: 0
+        witnessed_by_me:
+          type: boolean
+        audit_hash:
+          type: string
 
 paths:
   /health:
@@ -1394,6 +1425,51 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: Report already alerted or rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reports/{id}/witness:
+    post:
+      tags: [Reports]
+      summary: Toggle "I saw it too" witness count on a report (auth required + rate-limited; never triggers an alert)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Witness toggled cleanly (added if absent, removed if already witnessed by caller)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WitnessToggleResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Rejected reports cannot receive witness taps
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded
           content:
             application/json:
               schema:
@@ -2180,6 +2256,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReportDetail"
+        "404":
+          description: Demo report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /demo/reports/{id}/witness:
+    post:
+      tags: [Demo Mode]
+      summary: Toggle "I saw it too" witness count on an active demo report (no login required, isolated from real reports)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Demo witness toggled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WitnessToggleResponse"
         "404":
           description: Demo report not found
           content:

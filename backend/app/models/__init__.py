@@ -10,6 +10,7 @@ from .tables import (
     RejectionReview,
     Report,
     ReportMedia,
+    ReportWitness,
     UserAccount,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "RejectionReview",
     "Report",
     "ReportMedia",
+    "ReportWitness",
     "UserAccount",
 ]

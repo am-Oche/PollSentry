@@ -46,6 +46,8 @@ def _pollsentry_audit_action(request: Request) -> dict[str, Any] | None:
         return {"type": "CREATE", "name": "ALERT_SENT"}
     if method == "POST" and path.endswith("/all-clear"):
         return {"type": "CREATE", "name": "ALL_CLEAR_SENT"}
+    if method == "POST" and path.endswith("/witness"):
+        return {"type": "UPDATE", "name": "WITNESS_TOGGLED"}
     if method == "POST" and path.endswith("/check-in"):
         return {"type": "CREATE", "name": "OBSERVER_CHECKED_IN"}
     if method == "POST" and path.endswith("/check-out"):

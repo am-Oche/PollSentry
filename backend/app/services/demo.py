@@ -10,6 +10,7 @@ from app.models.tables import (
     NoticeCheck,
     ObserverCheckIn,
     Report,
+    ReportWitness,
 )
 from app.schemas.auth import UserOut
 from app.services.alerts import build_alert_translations
@@ -71,6 +72,12 @@ def reset_demo_data(session: Session) -> dict[str, int]:
             ci.checked_out_at = now
         ci.demo_cleared_at = now
         session.add(ci)
+
+    active_demo_witnesses = session.exec(
+        select(ReportWitness).where(col(ReportWitness.is_demo).is_(True))
+    ).all()
+    for w in active_demo_witnesses:
+        session.delete(w)
     session.flush()
 
     r1_id = uuid4()

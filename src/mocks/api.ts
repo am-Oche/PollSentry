@@ -181,6 +181,8 @@ export interface ReportSummary {
   is_demo?: boolean;
   has_all_clear?: boolean;
   confirmation_count: number;
+  witness_count?: number;
+  witnessed_by_me?: boolean;
   notice_check_status: "not_run" | NoticeCheckResult;
   created_at: string;
 }
@@ -292,6 +294,8 @@ export interface PublicAlert {
   lang: AlertLang;
   text: string;
   audio_url: string | null;
+  witness_count?: number;
+  witnessed_by_me?: boolean;
   created_at: string;
 }
 
@@ -308,6 +312,8 @@ export type AuditAction =
   | "NOTICE_CHECKED"
   | "ALERT_SENT"
   | "ALL_CLEAR_SENT"
+  | "WITNESS_ADDED"
+  | "WITNESS_REMOVED"
   | "OBSERVER_CHECKED_IN"
   | "OBSERVER_CHECKED_OUT"
   | "EVIDENCE_EXPORTED";
@@ -491,6 +497,11 @@ interface StoredCheckIn extends ObserverCheckInRecord {
   observer_id: string;
 }
 
+interface StoredWitness {
+  report_id: string;
+  user_id: string;
+}
+
 interface MockStore {
   users: StoredUser[];
   reports: ReportSummary[];
@@ -499,6 +510,7 @@ interface MockStore {
   alerts: AlertRecord[];
   allClears: AllClearRecord[];
   checkIns: StoredCheckIn[];
+  witnesses: StoredWitness[];
   media: Map<string, ReportMedia[]>;
   auditLogs: AuditLogEntry[];
   seq: number;
@@ -883,6 +895,7 @@ function createInitialStore(): MockStore {
     alerts,
     allClears: [],
     checkIns: [],
+    witnesses: [],
     media,
     auditLogs,
     seq: 100,
@@ -905,6 +918,7 @@ function loadPersistedStore(): MockStore {
       ...parsed,
       allClears: parsed.allClears ?? [],
       checkIns: parsed.checkIns ?? [],
+      witnesses: parsed.witnesses ?? [],
       media: new Map(parsed.media ?? []),
     };
   } catch {
@@ -1245,7 +1259,15 @@ export async function getReports(params?: {
       }
       return true;
     })
-    .map((r) => ({ ...r }));
+    .map((r) => ({
+      ...r,
+      witness_count: store.witnesses.filter((w) => w.report_id === r.id).length,
+      witnessed_by_me: store.witnesses.some(
+        (w) =>
+          w.report_id === r.id &&
+          w.user_id === "22222222-0000-4000-8000-000000000001",
+      ),
+    }));
 
   return {
     items,
@@ -1262,7 +1284,16 @@ export async function getReportById(id: string): Promise<ReportDetail> {
   const allClear = store.allClears.find((ac) => ac.report_id === id) ?? null;
 
   return {
-    report: { ...report, has_all_clear: allClear !== null },
+    report: {
+      ...report,
+      has_all_clear: allClear !== null,
+      witness_count: store.witnesses.filter((w) => w.report_id === id).length,
+      witnessed_by_me: store.witnesses.some(
+        (w) =>
+          w.report_id === id &&
+          w.user_id === "22222222-0000-4000-8000-000000000001",
+      ),
+    },
     confirmations: store.confirmations
       .filter((c) => c.report_id === id)
       .map((c) => ({ ...c })),
@@ -1658,6 +1689,13 @@ export async function getAlerts(params?: {
       lang,
       text: alert.translations[lang],
       audio_url: alert.audio_urls[lang],
+      witness_count: store.witnesses.filter((w) => w.report_id === report.id)
+        .length,
+      witnessed_by_me: store.witnesses.some(
+        (w) =>
+          w.report_id === report.id &&
+          w.user_id === "22222222-0000-4000-8000-000000000001",
+      ),
       created_at: alert.created_at,
     });
   }
@@ -1691,6 +1729,13 @@ export async function getAlerts(params?: {
       lang,
       text: ac.translations[lang],
       audio_url: null,
+      witness_count: store.witnesses.filter((w) => w.report_id === report.id)
+        .length,
+      witnessed_by_me: store.witnesses.some(
+        (w) =>
+          w.report_id === report.id &&
+          w.user_id === "22222222-0000-4000-8000-000000000001",
+      ),
       created_at: ac.created_at,
     });
   }
@@ -1842,4 +1887,51 @@ export async function getMyObserverCheckIn(
     .map(toPublicCheckIn);
   const active = history.find((ci) => ci.is_active) ?? null;
   return { active, history };
+}
+
+export async function toggleWitness(
+  id: string,
+  token: string,
+): Promise<{
+  report_id: string;
+  witness_count: number;
+  witnessed_by_me: boolean;
+  audit_hash: string;
+}> {
+  const user = requireAuth(token);
+  const report = store.reports.find((r) => r.id === id);
+  if (!report) {
+    throw new ApiError(404, "REPORT_NOT_FOUND", "Report not found.");
+  }
+  if (report.status === "rejected" || report.status === "rejection_pending_review") {
+    throw new ApiError(
+      409,
+      "INVALID_STATUS_TRANSITION",
+      "Witness reports cannot be added to rejected reports.",
+    );
+  }
+  const idx = store.witnesses.findIndex(
+    (w) => w.report_id === id && w.user_id === user.id,
+  );
+  let witnessed_by_me = false;
+  if (idx >= 0) {
+    store.witnesses.splice(idx, 1);
+  } else {
+    store.witnesses.push({ report_id: id, user_id: user.id });
+    witnessed_by_me = true;
+  }
+  const witness_count = store.witnesses.filter((w) => w.report_id === id).length;
+  const audit = await appendAuditLog(
+    id,
+    user.id,
+    witnessed_by_me ? "WITNESS_ADDED" : "WITNESS_REMOVED",
+    `witness_count=${witness_count}`,
+  );
+  persistStore();
+  return {
+    report_id: id,
+    witness_count,
+    witnessed_by_me,
+    audit_hash: audit.hash,
+  };
 }

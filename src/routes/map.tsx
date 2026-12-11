@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowRight, MapPin, UserCheck } from 'lucide-react'
+import { ArrowRight, Eye, MapPin, UserCheck } from 'lucide-react'
+import { toast } from 'sonner'
 import {
+  ApiError,
+  formatWitnessLabel,
   getPollingUnits,
   getReports,
   mediaUrl,
+  toggleWitness,
   type ReportStatus,
   type ReportSummary,
   type Severity,
 } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { LeafletMap } from '@/components/leaflet-map'
@@ -43,8 +48,10 @@ const STATUS_BADGE: Record<ReportStatus, string> = {
 }
 
 function MapScreen() {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
+  const { accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
+  const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
   const [selectedReport, setSelectedReport] = useState<ReportSummary | null>(
@@ -56,13 +63,50 @@ function MapScreen() {
   }, [demoEnabled])
 
   const reportsQuery = useQuery({
-    queryKey: ['reports', statusFilter, severityFilter, demoEnabled],
+    queryKey: ['reports', statusFilter, severityFilter, demoEnabled, Boolean(accessToken)],
     queryFn: () =>
-      getReports({
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        severity: severityFilter === 'all' ? undefined : severityFilter,
-      }),
+      getReports(
+        {
+          status: statusFilter === 'all' ? undefined : statusFilter,
+          severity: severityFilter === 'all' ? undefined : severityFilter,
+        },
+        accessToken
+      ),
   })
+
+  const witnessMutation = useMutation({
+    mutationFn: (reportId: string) => toggleWitness(reportId, accessToken),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['report', res.report_id] })
+      toast.success(
+        res.witnessed_by_me
+          ? t('Witness added (count only, no name shown).', 'Witness count don add.')
+          : t('Witness removed.', 'Witness don comot.')
+      )
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : t('Could not update witness count.', 'No fit update witness count.')
+      )
+    },
+  })
+
+  function handleWitnessTap(reportId: string) {
+    if (!demoEnabled && !accessToken) {
+      toast.info(
+        t(
+          'Sign in first to tap "I saw it too" (prevents spam; your name is never shown).',
+          'Abeg login first to tap "I saw it too" (nobody go see your name).'
+        )
+      )
+      return
+    }
+    witnessMutation.mutate(reportId)
+  }
 
   const pollingUnitsQuery = useQuery({
     queryKey: ['polling-units-map-presence', demoEnabled],
@@ -70,6 +114,9 @@ function MapScreen() {
   })
 
   const reports = reportsQuery.data?.items ?? []
+  const activeSelectedReport = selectedReport
+    ? reports.find((r) => r.id === selectedReport.id) ?? selectedReport
+    : null
   const pollingUnits = pollingUnitsQuery.data?.items ?? []
 
   return (
@@ -147,57 +194,83 @@ function MapScreen() {
           <LeafletMap
             className='h-[420px] w-full rounded-xl border'
             reports={reports}
-            selectedReportId={selectedReport?.id}
+            selectedReportId={activeSelectedReport?.id}
             onSelectReport={setSelectedReport}
           />
         </div>
 
         <div className='space-y-3'>
-          {selectedReport ? (
+          {activeSelectedReport ? (
             <Card>
               <CardHeader>
                 <div className='flex items-center justify-between gap-2'>
-                  <Badge className={STATUS_BADGE[selectedReport.status]}>
-                    {selectedReport.status}
+                  <Badge className={STATUS_BADGE[activeSelectedReport.status]}>
+                    {activeSelectedReport.status}
                   </Badge>
-                  <Badge variant='outline'>{selectedReport.severity}</Badge>
+                  <Badge variant='outline'>{activeSelectedReport.severity}</Badge>
                 </div>
                 <CardTitle className='text-lg'>
-                  {selectedReport.polling_unit_name}
+                  {activeSelectedReport.polling_unit_name}
                 </CardTitle>
                 <CardDescription>
-                  {selectedReport.polling_unit_code} · {selectedReport.lga}
+                  {activeSelectedReport.polling_unit_code} · {activeSelectedReport.lga}
                 </CardDescription>
               </CardHeader>
               <CardContent className='space-y-3'>
-                <p className='text-sm'>{selectedReport.what_happened}</p>
-                {selectedReport.status === 'rejected' &&
-                  selectedReport.rejection_reason && (
+                <p className='text-sm'>{activeSelectedReport.what_happened}</p>
+                {activeSelectedReport.status === 'rejected' &&
+                  activeSelectedReport.rejection_reason && (
                     <p className='rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive'>
                       {t('Rejected:', 'Dem reject am:')}{' '}
-                      {selectedReport.rejection_reason}
+                      {activeSelectedReport.rejection_reason}
                     </p>
                   )}
-                {mediaUrl(selectedReport.photo_url) && (
+                {mediaUrl(activeSelectedReport.photo_url) && (
                   <img
-                    src={mediaUrl(selectedReport.photo_url)!}
-                    alt={selectedReport.polling_unit_name}
+                    src={mediaUrl(activeSelectedReport.photo_url)!}
+                    alt={activeSelectedReport.polling_unit_name}
                     className='max-h-40 w-full rounded-md border object-cover'
                   />
                 )}
-                {mediaUrl(selectedReport.voice_url) && (
+                {mediaUrl(activeSelectedReport.voice_url) && (
                   <audio
                     controls
-                    src={mediaUrl(selectedReport.voice_url)!}
+                    src={mediaUrl(activeSelectedReport.voice_url)!}
                     className='w-full'
                   />
                 )}
                 <div className='text-xs text-muted-foreground'>
                   {t('Confirmations:', 'Confirmations:')}{' '}
-                  {selectedReport.confirmation_count} ·{' '}
+                  {activeSelectedReport.confirmation_count} ·{' '}
                   {t('Notice check:', 'Notice check:')}{' '}
-                  {selectedReport.notice_check_status}
+                  {activeSelectedReport.notice_check_status}
                 </div>
+                <div className='flex items-center gap-1.5 text-xs font-medium text-muted-foreground'>
+                  <Eye className='size-3.5' />
+                  <span>
+                    {formatWitnessLabel(activeSelectedReport.witness_count ?? 0, lang)}
+                  </span>
+                </div>
+                {activeSelectedReport.status !== 'rejected' &&
+                  activeSelectedReport.status !== 'rejection_pending_review' && (
+                    <Button
+                      type='button'
+                      size='lg'
+                      variant={
+                        activeSelectedReport.witnessed_by_me ? 'default' : 'outline'
+                      }
+                      aria-pressed={Boolean(activeSelectedReport.witnessed_by_me)}
+                      data-testid='map-witness-button'
+                      disabled={witnessMutation.isPending}
+                      className='h-11 w-full'
+                      onClick={() => handleWitnessTap(activeSelectedReport.id)}
+                    >
+                      <Eye className='size-4' />
+                      {activeSelectedReport.witnessed_by_me
+                        ? t('I saw it too (Recorded)', 'I see am too (Added)')
+                        : t('I saw it too', 'I see am too')}
+                    </Button>
+                  )}
                 <Button asChild size='lg' className='h-11 w-full'>
                   <Link to='/confirm'>
                     {t('Open in Confirm Screen', 'Go Confirm Screen')}
@@ -241,6 +314,10 @@ function MapScreen() {
                 </div>
                 <p className='mt-1 line-clamp-2 text-xs text-muted-foreground'>
                   {rep.what_happened}
+                </p>
+                <p className='mt-1.5 flex items-center gap-1 text-[11px] font-medium text-muted-foreground'>
+                  <Eye className='size-3' />
+                  <span>{formatWitnessLabel(rep.witness_count ?? 0, lang)}</span>
                 </p>
               </button>
             ))}

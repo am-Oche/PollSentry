@@ -3,13 +3,28 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   AlertTriangle,
+  Banknote,
+  Check,
+  Clock,
   Crosshair,
+  FileWarning,
+  Languages,
+  MessageSquareWarning,
   Mic,
+  PackageX,
   Search,
+  ShieldAlert,
   Square,
   Upload,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  getAvailablePictogramLanguages,
+  PICKER_UI_STRINGS,
+  PICTOGRAM_CATEGORIES,
+  SEVERITY_SCALE,
+  type PickerLang,
+} from '@/data/pictograms'
 import {
   ApiError,
   createReport,
@@ -18,6 +33,7 @@ import {
   type ProblemCategory,
   type Severity,
 } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { DEMO_VOTER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
@@ -34,21 +50,30 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
 export const Route = createFileRoute('/report')({
   component: ReportScreen,
 })
 
+const CATEGORY_ICONS: Record<ProblemCategory, typeof ShieldAlert> = {
+  violence_intimidation: ShieldAlert,
+  vote_buying: Banknote,
+  missing_materials: PackageX,
+  late_start: Clock,
+  fake_inec_notice: FileWarning,
+  other: MessageSquareWarning,
+}
+
 function ReportScreen() {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
+  const availablePickerLangs = getAvailablePictogramLanguages()
+  const [pickerLang, setPickerLang] = useState<PickerLang>(() =>
+    availablePickerLangs.includes('pcm')
+      ? 'pcm'
+      : (availablePickerLangs[0] ?? 'en')
+  )
+  const prevGlobalLangRef = useRef(lang)
   const { user, accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
   const navigate = useNavigate()
@@ -96,10 +121,21 @@ function ReportScreen() {
   }, [puQuery.data, selectedPu])
 
   useEffect(() => {
+    if (prevGlobalLangRef.current !== lang) {
+      prevGlobalLangRef.current = lang
+      if (availablePickerLangs.includes(lang)) {
+        setPickerLang(lang)
+      }
+    }
+  }, [lang, availablePickerLangs])
+
+  useEffect(() => {
     return () => {
       if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl)
     }
   }, [voicePreviewUrl])
+
+  const pickerUi = PICKER_UI_STRINGS[pickerLang] ?? PICKER_UI_STRINGS.en!
 
   function handleUseGps() {
     if (!navigator.geolocation) {
@@ -329,65 +365,182 @@ function ReportScreen() {
           </CardContent>
         </Card>
 
-        {/* Problem Type, Severity, Description */}
+        {/* Problem Type Pictogram Picker, Severity Scale, Description */}
         <Card>
           <CardHeader>
             <CardTitle className='text-lg'>
               {t('2. What happened?', '2. Wetin happen?')}
             </CardTitle>
+            <CardDescription>{pickerUi.categoryHint}</CardDescription>
           </CardHeader>
-          <CardContent className='space-y-4'>
-            <div className='grid gap-4 sm:grid-cols-2'>
-              <div className='space-y-2'>
-                <Label htmlFor='category'>
-                  {t('Problem Type', 'Type of Problem')}
-                </Label>
-                <Select
-                  value={category}
-                  onValueChange={(v) => setCategory(v as ProblemCategory)}
-                >
-                  <SelectTrigger id='category' className='h-11 w-full'>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='vote_buying'>
-                      {t('Vote buying', 'Dem dey share money for vote')}
-                    </SelectItem>
-                    <SelectItem value='violence_intimidation'>
-                      {t('Violence / Intimidation', 'Wahala / Threat')}
-                    </SelectItem>
-                    <SelectItem value='missing_materials'>
-                      {t('Missing materials', 'Voting materials no complete')}
-                    </SelectItem>
-                    <SelectItem value='late_start'>
-                      {t('Late start', 'Voting start late')}
-                    </SelectItem>
-                    <SelectItem value='fake_inec_notice'>
-                      {t('Fake INEC notice', 'Fake INEC paper')}
-                    </SelectItem>
-                    <SelectItem value='other'>{t('Other', 'Another thing')}</SelectItem>
-                  </SelectContent>
-                </Select>
+          <CardContent className='space-y-5'>
+            {/* 5-language picker for pictograms (Pidgin default; missing languages hidden) */}
+            <div className='space-y-2 rounded-lg border-2 border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/50'>
+              <div className='flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100'>
+                <Languages className='size-4 shrink-0' />
+                <span>{pickerUi.pickerLabel}</span>
               </div>
+              <div className='flex flex-wrap gap-2'>
+                {availablePickerLangs.map((code) => {
+                  const active = pickerLang === code
+                  const label = PICKER_UI_STRINGS[code]?.label
+                  if (!label) return null
+                  return (
+                    <button
+                      key={code}
+                      type='button'
+                      data-testid={`pictogram-lang-${code}`}
+                      aria-pressed={active}
+                      onClick={() => setPickerLang(code)}
+                      className={cn(
+                        'min-h-11 cursor-pointer rounded-lg border-2 px-3.5 py-1.5 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:outline-none dark:focus-visible:ring-white',
+                        active
+                          ? 'border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950'
+                          : 'border-slate-400 bg-white text-slate-950 hover:bg-slate-200 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:hover:bg-slate-800'
+                      )}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className='text-[11px] font-medium text-slate-700 dark:text-slate-300'>
+                {pickerUi.draftNote}
+              </p>
+            </div>
 
-              <div className='space-y-2'>
-                <Label htmlFor='severity'>{t('Severity', 'How serious')}</Label>
-                <Select
-                  value={severity}
-                  onValueChange={(v) => setSeverity(v as Severity)}
-                >
-                  <SelectTrigger id='severity' className='h-11 w-full'>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='low'>{t('Low', 'Small')}</SelectItem>
-                    <SelectItem value='medium'>{t('Medium', 'Medium')}</SelectItem>
-                    <SelectItem value='high'>{t('High', 'Serious')}</SelectItem>
-                    <SelectItem value='critical'>
-                      {t('Critical', 'Very Critical')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+            {/* Clean Lucide line pictogram cards (>=64px tap target, high-contrast sunlight-readable) */}
+            <div className='space-y-2'>
+              <Label className='text-base font-bold text-slate-950 dark:text-slate-50'>
+                {pickerUi.categoryHeading}
+              </Label>
+              <div
+                role='group'
+                aria-label={pickerUi.categoryHeading}
+                className='grid grid-cols-2 gap-3 sm:grid-cols-3'
+              >
+                {PICTOGRAM_CATEGORIES.map((item) => {
+                  const tr = item.translations[pickerLang]
+                  if (!tr) return null
+                  const Icon = CATEGORY_ICONS[item.category]
+                  const selected = category === item.category
+                  return (
+                    <button
+                      key={item.category}
+                      type='button'
+                      data-testid={`pictogram-${item.category}`}
+                      aria-pressed={selected}
+                      onClick={() => setCategory(item.category)}
+                      className={cn(
+                        'relative flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 p-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:outline-none dark:focus-visible:ring-white',
+                        selected
+                          ? 'border-slate-950 bg-slate-950 text-white shadow-sm dark:border-white dark:bg-white dark:text-slate-950'
+                          : 'border-slate-400 bg-white text-slate-950 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:hover:bg-slate-900'
+                      )}
+                    >
+                      {selected && (
+                        <span
+                          aria-hidden='true'
+                          className='absolute top-2 right-2 inline-flex size-5 items-center justify-center rounded-full bg-emerald-500 text-slate-950'
+                        >
+                          <Check className='size-3.5 stroke-[3]' />
+                        </span>
+                      )}
+                      <Icon aria-hidden='true' className='size-8 shrink-0 stroke-[2]' />
+                      <span className='text-sm leading-tight font-bold'>
+                        {tr.shortLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[11px] leading-tight',
+                          selected
+                            ? 'text-slate-200 dark:text-slate-800'
+                            : 'text-slate-700 dark:text-slate-300'
+                        )}
+                      >
+                        {tr.hint}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Severity picker: words + visual bar scale (never colour alone) */}
+            <div className='space-y-2'>
+              <Label className='text-base font-bold text-slate-950 dark:text-slate-50'>
+                {pickerUi.severityHeading}
+              </Label>
+              <p className='text-xs font-medium text-slate-700 dark:text-slate-300'>
+                {pickerUi.severityHint}
+              </p>
+              <div
+                role='group'
+                aria-label={pickerUi.severityHeading}
+                className='grid grid-cols-2 gap-2.5 sm:grid-cols-4'
+              >
+                {SEVERITY_SCALE.map((item) => {
+                  const word = item.translations[pickerLang]
+                  if (!word) return null
+                  const active = severity === item.severity
+                  return (
+                    <button
+                      key={item.severity}
+                      type='button'
+                      data-testid={`severity-${item.severity}`}
+                      aria-pressed={active}
+                      onClick={() => setSeverity(item.severity)}
+                      className={cn(
+                        'flex min-h-16 cursor-pointer flex-col items-start justify-between gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:outline-none dark:focus-visible:ring-white',
+                        active
+                          ? 'border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950'
+                          : 'border-slate-400 bg-white text-slate-950 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:hover:bg-slate-900'
+                      )}
+                    >
+                      <div className='flex w-full items-center justify-between gap-1'>
+                        <span className='text-sm font-bold'>{word}</span>
+                        <span
+                          aria-hidden='true'
+                          className={cn(
+                            'text-[11px] font-bold',
+                            active
+                              ? 'text-slate-200 dark:text-slate-700'
+                              : 'text-slate-600 dark:text-slate-400'
+                          )}
+                        >
+                          {item.level}/4
+                        </span>
+                      </div>
+                      <div
+                        aria-hidden='true'
+                        className='flex w-full items-end gap-1'
+                      >
+                        {[1, 2, 3, 4].map((step) => {
+                          const filled = step <= item.level
+                          return (
+                            <span
+                              key={step}
+                              className={cn(
+                                'flex-1 rounded-xs border',
+                                step === 1 && 'h-2',
+                                step === 2 && 'h-2.5',
+                                step === 3 && 'h-3.5',
+                                step === 4 && 'h-4',
+                                filled
+                                  ? active
+                                    ? 'border-emerald-400 bg-emerald-400 dark:border-emerald-700 dark:bg-emerald-700'
+                                    : 'border-slate-900 bg-slate-900 dark:border-slate-100 dark:bg-slate-100'
+                                  : active
+                                    ? 'border-slate-600 bg-transparent dark:border-slate-400'
+                                    : 'border-slate-400 bg-transparent dark:border-slate-600'
+                              )}
+                            />
+                          )
+                        })}
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
