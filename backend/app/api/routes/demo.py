@@ -1,26 +1,24 @@
-from typing import Annotated, cast
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, UploadFile
-from sqlmodel import col, select
 
 from app.api.deps import SessionDep
-from app.api.routes.alerts import SUPPORTED_ALERT_LANGS, _TEXT_FIELD_BY_LANG
+from app.api.routes.alerts import build_public_alert_feed
 from app.api.routes.reports import (
     build_report_detail,
     confirm_report_record,
     create_alert_record,
+    create_all_clear_record,
     create_report_record,
     query_filtered_reports,
     reject_report_record,
     run_notice_check_record,
 )
-from app.core.errors import ApiError
-from app.models.tables import Alert, Report
 from app.schemas.reports import (
-    AlertLang,
     AlertListResponse,
     AlertRecordOut,
+    AllClearRecordOut,
     ConfirmReportRequest,
     ConfirmReportResponse,
     CreateAlertRequest,
@@ -29,7 +27,6 @@ from app.schemas.reports import (
     NoticeCheckOut,
     NoticeCheckRequest,
     ProblemCategory,
-    PublicAlert,
     RejectReportRequest,
     RejectReportResponse,
     ReportDetail,
@@ -199,6 +196,21 @@ async def create_demo_alert(
     )
 
 
+@router.post("/reports/{id}/all-clear", status_code=201, response_model=AllClearRecordOut)
+async def create_demo_all_clear(
+    id: UUID,
+    session: SessionDep,
+) -> AllClearRecordOut:
+    """Publish a calm demo All-Clear ONLY after Alert and by a different demo observer."""
+    ensure_demo_users(session)
+    return create_all_clear_record(
+        id,
+        session,
+        current_user=DEMO_OBSERVER_USER,
+        require_demo=True,
+    )
+
+
 @router.get("/alerts", response_model=AlertListResponse)
 async def list_demo_alerts(
     session: SessionDep,
@@ -206,51 +218,12 @@ async def list_demo_alerts(
     lga: str | None = None,
     polling_unit_code: str | None = None,
 ) -> AlertListResponse:
-    """Public demo alerts in requested language (never mixed with real alerts)."""
-    if lang not in SUPPORTED_ALERT_LANGS:
-        raise ApiError(
-            422,
-            "UNSUPPORTED_LANGUAGE",
-            f"Supported languages are: {', '.join(SUPPORTED_ALERT_LANGS)}.",
-        )
-
+    """Public demo alerts + All-Clears in requested language (never mixed with real alerts)."""
     ensure_demo_seeded(session)
-    typed_lang = cast(AlertLang, lang)
-    text_attr = _TEXT_FIELD_BY_LANG[typed_lang]
-
-    stmt = (
-        select(Alert, Report)
-        .join(Report, col(Alert.report_id) == col(Report.id))
-        .where(
-            col(Report.is_demo).is_(True),
-            col(Report.demo_cleared_at).is_(None),
-        )
-        .order_by(col(Alert.created_at).desc())
+    return build_public_alert_feed(
+        session,
+        lang=lang,
+        lga=lga,
+        polling_unit_code=polling_unit_code,
+        is_demo=True,
     )
-    if lga:
-        stmt = stmt.where(col(Report.lga).ilike(lga.strip()))
-    if polling_unit_code:
-        stmt = stmt.where(Report.polling_unit_code == polling_unit_code.strip())
-
-    rows = session.exec(stmt).all()
-    items = [
-        PublicAlert(
-            id=alert.id,
-            report_id=alert.report_id,
-            polling_unit_name=report.polling_unit_name,
-            polling_unit_code=report.polling_unit_code,
-            lga=report.lga,
-            state=report.state,
-            category=cast(ProblemCategory, report.category),
-            severity=cast(Severity, report.severity),
-            lang=typed_lang,
-            text=str(getattr(alert, text_attr)),
-            audio_url=(alert.audio_urls or {}).get(typed_lang),
-            photo_url=report.photo_blurred_url,
-            unblurred_face_index=report.unblurred_face_index,
-            suspect_label="alleged" if report.unblurred_face_index is not None else None,
-            created_at=alert.created_at,
-        )
-        for alert, report in rows
-    ]
-    return AlertListResponse(items=items, total=len(items), lang=typed_lang)

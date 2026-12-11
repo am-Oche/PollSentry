@@ -85,6 +85,9 @@ components:
         - NOTICE_CHECK_REQUIRED
         - FAKE_NOTICE_UNVERIFIED
         - ALERT_ALREADY_EXISTS
+        - SELF_ALL_CLEAR_FORBIDDEN
+        - ALL_CLEAR_BEFORE_ALERT
+        - ALL_CLEAR_ALREADY_EXISTS
         - UNSUPPORTED_LANGUAGE
         - SECOND_REVIEW_FORBIDDEN
         - SELF_REVIEW_FORBIDDEN
@@ -370,6 +373,10 @@ components:
           type: boolean
           default: false
           description: True for isolated demo-mode reports; never mixed with real reports.
+        has_all_clear:
+          type: boolean
+          default: false
+          description: True once an observer has sent an All-Clear for this alerted report.
         confirmation_count:
           type: integer
         notice_check_status:
@@ -723,6 +730,27 @@ components:
           type: string
           format: date-time
 
+    AllClearRecord:
+      type: object
+      required: [id, report_id, sent_by_observer_id, translations, created_at, audit_hash]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        sent_by_observer_id:
+          type: string
+          format: uuid
+        translations:
+          $ref: "#/components/schemas/AlertTranslations"
+        created_at:
+          type: string
+          format: date-time
+        audit_hash:
+          type: string
+
     PublicAlert:
       type: object
       description: Public voter-facing alert. Never includes reporter name, phone, or email.
@@ -758,6 +786,10 @@ components:
           $ref: "#/components/schemas/ProblemCategory"
         severity:
           $ref: "#/components/schemas/Severity"
+        alert_type:
+          type: string
+          enum: [alert, all_clear]
+          default: alert
         lang:
           $ref: "#/components/schemas/AlertLang"
         text:
@@ -812,7 +844,7 @@ components:
           format: uuid
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, EVIDENCE_EXPORTED]
         previous_hash:
           type: string
         hash:
@@ -836,6 +868,9 @@ components:
           nullable: true
         alert:
           $ref: "#/components/schemas/AlertRecord"
+          nullable: true
+        all_clear:
+          $ref: "#/components/schemas/AllClearRecord"
           nullable: true
         media:
           type: array
@@ -907,6 +942,9 @@ components:
           nullable: true
         alert:
           $ref: "#/components/schemas/AlertRecord"
+          nullable: true
+        all_clear:
+          $ref: "#/components/schemas/AllClearRecord"
           nullable: true
         media:
           type: array
@@ -1591,6 +1629,51 @@ paths:
                     code: ALERT_ALREADY_EXISTS
                     message: An alert has already been sent for this report.
 
+  /reports/{id}/all-clear:
+    post:
+      tags: [Alerts]
+      summary: Publish an All-Clear message for a resolved alerted report (different observer only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: All-Clear created and audit row appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllClearRecord"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Non-observer or original reporter attempting to send All-Clear
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Alert not published yet or All-Clear already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /alerts:
     get:
       tags: [Alerts]
@@ -1996,6 +2079,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AlertRecord"
+
+  /demo/reports/{id}/all-clear:
+    post:
+      tags: [Demo Mode]
+      summary: Publish an All-Clear on a resolved alerted demo report as the seeded demo observer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: Demo All-Clear created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllClearRecord"
+        "403":
+          description: Original reporter cannot send All-Clear
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Alert not published yet or All-Clear already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /demo/alerts:
     get:

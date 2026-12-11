@@ -163,6 +163,36 @@ class Alert(SQLModel, table=True):
     )
 
 
+class AllClear(SQLModel, table=True):
+    """11. all_clears — calm resolution notices sent after an alerted incident is resolved."""
+
+    __tablename__ = "all_clears"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id",
+        nullable=False,
+        unique=True,
+        index=True,
+        ondelete="CASCADE",
+    )
+    sent_by_observer_id: uuid.UUID = Field(
+        foreign_key="users.id",
+        nullable=False,
+        index=True,
+    )
+    pidgin_text: str = Field(sa_column=Column(Text, nullable=False))
+    hausa_text: str = Field(sa_column=Column(Text, nullable=False))
+    yoruba_text: str = Field(sa_column=Column(Text, nullable=False))
+    igbo_text: str = Field(sa_column=Column(Text, nullable=False))
+    english_text: str = Field(sa_column=Column(Text, nullable=False))
+    audit_hash: str = Field(max_length=128)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
 class AuditLog(SQLModel, table=True):
     """7. audit_log — append-only hash-chained audit trail."""
 

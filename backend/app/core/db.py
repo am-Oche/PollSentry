@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.db.seed import seed_database
 from app.models import (  # noqa: F401
     Alert,
+    AllClear,
     AuditLog,
     Confirmation,
     Notice,

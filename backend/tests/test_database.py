@@ -8,6 +8,7 @@ from sqlmodel import Session, SQLModel, select
 from app.db.seed import seed_database
 from app.models import (  # noqa: F401
     Alert,
+    AllClear,
     AuditLog,
     Confirmation,
     Notice,
@@ -26,6 +27,7 @@ EXPECTED_TABLES = {
     "notices",
     "notice_checks",
     "alerts",
+    "all_clears",
     "audit_log",
     "polling_units",
     "report_media",
@@ -85,6 +87,7 @@ def test_supabase_sql_migration_complete() -> None:
             (migrations_dir / "0001_init_pollsentry.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0003_steps14_15.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0004_demo_mode.sql").read_text(encoding="utf-8"),
+            (migrations_dir / "0005_all_clear.sql").read_text(encoding="utf-8"),
         ]
     )
     for tbl in EXPECTED_TABLES:

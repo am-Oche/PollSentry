@@ -40,6 +40,9 @@ export type ErrorCode =
   | "NOTICE_CHECK_REQUIRED"
   | "FAKE_NOTICE_UNVERIFIED"
   | "ALERT_ALREADY_EXISTS"
+  | "SELF_ALL_CLEAR_FORBIDDEN"
+  | "ALL_CLEAR_BEFORE_ALERT"
+  | "ALL_CLEAR_ALREADY_EXISTS"
   | "UNSUPPORTED_LANGUAGE"
   | "VALIDATION_ERROR";
 
@@ -148,6 +151,7 @@ export interface ReportSummary {
   video_url: string | null;
   voice_url: string | null;
   is_demo?: boolean;
+  has_all_clear?: boolean;
   confirmation_count: number;
   notice_check_status: "not_run" | NoticeCheckResult;
   created_at: string;
@@ -238,6 +242,15 @@ export interface AlertRecord {
   created_at: string;
 }
 
+export interface AllClearRecord {
+  id: string;
+  report_id: string;
+  sent_by_observer_id: string;
+  translations: AlertTranslations;
+  created_at: string;
+  audit_hash: string;
+}
+
 export interface PublicAlert {
   id: string;
   report_id: string;
@@ -247,6 +260,7 @@ export interface PublicAlert {
   state: string;
   category: ProblemCategory;
   severity: Severity;
+  alert_type?: "alert" | "all_clear";
   lang: AlertLang;
   text: string;
   audio_url: string | null;
@@ -265,6 +279,7 @@ export type AuditAction =
   | "REPORT_REJECTED"
   | "NOTICE_CHECKED"
   | "ALERT_SENT"
+  | "ALL_CLEAR_SENT"
   | "EVIDENCE_EXPORTED";
 
 export interface AuditLogEntry {
@@ -282,6 +297,7 @@ export interface ReportDetail {
   confirmations: Confirmation[];
   notice_check: NoticeCheckResponse | null;
   alert: AlertRecord | null;
+  all_clear?: AllClearRecord | null;
   media: ReportMedia[];
   audit_log: AuditLogEntry[];
 }
@@ -447,6 +463,7 @@ interface MockStore {
   confirmations: Confirmation[];
   noticeChecks: NoticeCheckResponse[];
   alerts: AlertRecord[];
+  allClears: AllClearRecord[];
   media: Map<string, ReportMedia[]>;
   auditLogs: AuditLogEntry[];
   seq: number;
@@ -561,6 +578,21 @@ function buildAlertTranslations(
     yo: `Jowo, ni ${pollingUnitName}, won ni ${CATEGORY_LABELS.yo[category]}. Ma beru, ma ja. Lo dibo re tabi ki o duro de osise INEC.`,
     ig: `Biko, na ${pollingUnitName}, a koro na ${CATEGORY_LABELS.ig[category]}. Atula egwu, alula ogu. Gaa tuo votu gi ma obu chere onye oru INEC.`,
     en: `Notice for ${pollingUnitName}: ${CATEGORY_LABELS.en[category]}. Stay calm and avoid conflict. Proceed to vote or wait for an INEC official.`,
+  };
+}
+
+function buildAllClearTranslations(pollingUnitName: string): AlertTranslations {
+  // DRAFT: native speakers have not checked these translations yet (pcm, ha, yo, ig).
+  return {
+    // DRAFT: native speakers have not checked these translations yet
+    pcm: `All clear for ${pollingUnitName}. Voting don start back. You fit come back to your polling unit.`,
+    // DRAFT: native speakers have not checked these translations yet
+    ha: `Komai ya daidaita a ${pollingUnitName}. An ci gaba da kada kuri'a. Kuna iya komawa rumfar zabenku.`,
+    // DRAFT: native speakers have not checked these translations yet
+    yo: `Ohun gbogbo ti pada si deede ni ${pollingUnitName}. Idibo ti tun bere. E le pada si ibudo idibo yin.`,
+    // DRAFT: native speakers have not checked these translations yet
+    ig: `Ihe niile adila mma na ${pollingUnitName}. Ntuli aka amalitela ozo. I nwere ike ilaghachi n'ebe ntuli aka gi.`,
+    en: `All clear at ${pollingUnitName}. Voting has resumed. You can return to your polling unit.`,
   };
 }
 
@@ -814,6 +846,7 @@ function createInitialStore(): MockStore {
     confirmations,
     noticeChecks,
     alerts,
+    allClears: [],
     media,
     auditLogs,
     seq: 100,
@@ -834,6 +867,7 @@ function loadPersistedStore(): MockStore {
     };
     return {
       ...parsed,
+      allClears: parsed.allClears ?? [],
       media: new Map(parsed.media ?? []),
     };
   } catch {
@@ -1174,14 +1208,17 @@ export async function getReportById(id: string): Promise<ReportDetail> {
     throw new ApiError(404, "REPORT_NOT_FOUND", "Report not found.");
   }
 
+  const allClear = store.allClears.find((ac) => ac.report_id === id) ?? null;
+
   return {
-    report: { ...report },
+    report: { ...report, has_all_clear: allClear !== null },
     confirmations: store.confirmations
       .filter((c) => c.report_id === id)
       .map((c) => ({ ...c })),
     notice_check:
       store.noticeChecks.find((n) => n.report_id === id) ?? null,
     alert: store.alerts.find((a) => a.report_id === id) ?? null,
+    all_clear: allClear,
     media: [...(store.media.get(id) ?? [])],
     audit_log: store.auditLogs
       .filter((l) => l.report_id === id)
@@ -1468,6 +1505,64 @@ export async function createAlert(
   return { ...alert };
 }
 
+export async function sendAllClear(
+  id: string,
+  token: string,
+): Promise<AllClearRecord> {
+  const user = requireAuth(token);
+  if (user.role !== "observer") {
+    throw new ApiError(
+      403,
+      "ROLE_NOT_ALLOWED",
+      "Only an observer account can send an All-Clear.",
+    );
+  }
+
+  const report = store.reports.find((r) => r.id === id);
+  if (!report) {
+    throw new ApiError(404, "REPORT_NOT_FOUND", "Report not found.");
+  }
+
+  if (report.reporter_id === user.id) {
+    throw new ApiError(
+      403,
+      "SELF_ALL_CLEAR_FORBIDDEN",
+      "A different observer must send the All-Clear. You cannot send an All-Clear for your own report.",
+    );
+  }
+
+  if (report.status !== "alerted") {
+    throw new ApiError(
+      409,
+      "ALL_CLEAR_BEFORE_ALERT",
+      "An All-Clear can only be sent after an Alert has been published for this report.",
+    );
+  }
+
+  if (store.allClears.some((ac) => ac.report_id === id)) {
+    throw new ApiError(
+      409,
+      "ALL_CLEAR_ALREADY_EXISTS",
+      "An All-Clear has already been sent for this report.",
+    );
+  }
+
+  const acId = nextUuid();
+  const audit = await appendAuditLog(id, user.id, "ALL_CLEAR_SENT", acId);
+  const record: AllClearRecord = {
+    id: acId,
+    report_id: id,
+    sent_by_observer_id: user.id,
+    translations: buildAllClearTranslations(report.polling_unit_name),
+    created_at: new Date().toISOString(),
+    audit_hash: audit.hash,
+  };
+  store.allClears.unshift(record);
+  report.has_all_clear = true;
+  persistStore();
+  return { ...record };
+}
+
 export async function getAlerts(params?: {
   lang?: AlertLang | string;
   lga?: string;
@@ -1508,12 +1603,48 @@ export async function getAlerts(params?: {
       state: report.state,
       category: report.category,
       severity: report.severity,
+      alert_type: "alert",
       lang,
       text: alert.translations[lang],
       audio_url: alert.audio_urls[lang],
       created_at: alert.created_at,
     });
   }
+
+  for (const ac of store.allClears) {
+    const report = store.reports.find((r) => r.id === ac.report_id);
+    if (!report) continue;
+    if (
+      params?.lga &&
+      report.lga.toLowerCase() !== params.lga.trim().toLowerCase()
+    ) {
+      continue;
+    }
+    if (
+      params?.polling_unit_code &&
+      report.polling_unit_code !== params.polling_unit_code
+    ) {
+      continue;
+    }
+
+    publicAlerts.push({
+      id: ac.id,
+      report_id: ac.report_id,
+      polling_unit_name: report.polling_unit_name,
+      polling_unit_code: report.polling_unit_code,
+      lga: report.lga,
+      state: report.state,
+      category: report.category,
+      severity: report.severity,
+      alert_type: "all_clear",
+      lang,
+      text: ac.translations[lang],
+      audio_url: null,
+      created_at: ac.created_at,
+    });
+  }
+
+  publicAlerts.sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   return {
     items: publicAlerts,

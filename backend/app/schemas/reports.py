@@ -33,6 +33,7 @@ AuditAction = Literal[
     "SUSPECT_UNBLURRED",
     "NOTICE_CHECKED",
     "ALERT_SENT",
+    "ALL_CLEAR_SENT",
     "EVIDENCE_EXPORTED",
 ]
 
@@ -87,6 +88,7 @@ class ReportSummary(BaseModel):
     video_url: str | None = None
     voice_url: str | None = None
     is_demo: bool = False
+    has_all_clear: bool = False
     confirmation_count: int = 0
     notice_check_status: NoticeCheckStatus = "not_run"
     created_at: datetime
@@ -268,6 +270,17 @@ class AlertRecordOut(BaseModel):
     created_at: datetime
 
 
+class AllClearRecordOut(BaseModel):
+    """Matches #/components/schemas/AllClearRecord in openapi.yaml."""
+
+    id: UUID
+    report_id: UUID
+    sent_by_observer_id: UUID
+    translations: AlertTranslations
+    created_at: datetime
+    audit_hash: str
+
+
 class PublicAlert(BaseModel):
     """Matches #/components/schemas/PublicAlert in openapi.yaml (no reporter PII)."""
 
@@ -279,6 +292,7 @@ class PublicAlert(BaseModel):
     state: str
     category: ProblemCategory
     severity: Severity
+    alert_type: Literal["alert", "all_clear"] = "alert"
     lang: AlertLang
     text: str
     audio_url: str | None = None
@@ -316,6 +330,7 @@ class ReportDetail(BaseModel):
     confirmations: list[ConfirmationOut]
     notice_check: NoticeCheckOut | None = None
     alert: AlertRecordOut | None = None
+    all_clear: AllClearRecordOut | None = None
     media: list[ReportMediaOut]
     audit_log: list[AuditLogOut]
 
@@ -344,6 +359,7 @@ class EvidencePackOut(BaseModel):
     confirmations: list[ConfirmationOut]
     notice_check: NoticeCheckOut | None = None
     alert: AlertRecordOut | None = None
+    all_clear: AllClearRecordOut | None = None
     media: list[ReportMediaOut]
     audit_log: list[AuditLogOut]
     audit_chain_integrity: AuditIntegrityOut

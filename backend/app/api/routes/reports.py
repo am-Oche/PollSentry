@@ -18,6 +18,7 @@ from app.core.errors import ApiError
 from app.core.rate_limit import limiter
 from app.models.tables import (
     Alert,
+    AllClear,
     AuditLog,
     Confirmation,
     Notice,
@@ -32,6 +33,7 @@ from app.schemas.reports import (
     AlertAudioUrls,
     AlertRecordOut,
     AlertTranslations,
+    AllClearRecordOut,
     AuditAction,
     AuditIntegrityOut,
     AuditLogOut,
@@ -63,7 +65,10 @@ from app.schemas.reports import (
     UnblurSuspectRequest,
     UnblurSuspectResponse,
 )
-from app.services.alerts import build_alert_translations
+from app.services.alerts import (
+    build_alert_translations,
+    build_all_clear_translations,
+)
 from app.services.audit import append_audit_entry, verify_audit_chain
 from app.services.notice_checker import match_official_notice
 from app.services.photo_processing import (
@@ -84,6 +89,7 @@ def _to_summary(
     confirmation_count: int,
     notice_check_status: NoticeCheckStatus,
     include_original: bool = False,
+    has_all_clear: bool = False,
 ) -> ReportSummary:
     public_photo_url = (
         report.photo_url if include_original else report.photo_blurred_url
@@ -117,6 +123,7 @@ def _to_summary(
         video_url=report.video_url,
         voice_url=report.voice_url,
         is_demo=report.is_demo,
+        has_all_clear=has_all_clear,
         confirmation_count=confirmation_count,
         notice_check_status=notice_check_status,
         created_at=report.created_at,
@@ -378,12 +385,18 @@ def query_filtered_reports(
     for nc in nc_rows:
         nc_status[nc.report_id] = cast(NoticeCheckStatus, nc.result)
 
+    ac_rows = session.exec(
+        select(AllClear.report_id).where(col(AllClear.report_id).in_(report_ids))
+    ).all()
+    all_clear_ids = set(ac_rows)
+
     return [
         _to_summary(
             r,
             confirmation_count=conf_counts.get(r.id, 0),
             notice_check_status=nc_status.get(r.id, "not_run"),
             include_original=include_original,
+            has_all_clear=r.id in all_clear_ids,
         )
         for r in reports
     ]
@@ -529,6 +542,24 @@ def build_report_detail(
             created_at=alert_row.created_at,
         )
 
+    all_clear_row = session.exec(select(AllClear).where(AllClear.report_id == id)).first()
+    all_clear_out: AllClearRecordOut | None = None
+    if all_clear_row:
+        all_clear_out = AllClearRecordOut(
+            id=all_clear_row.id,
+            report_id=all_clear_row.report_id,
+            sent_by_observer_id=all_clear_row.sent_by_observer_id,
+            translations=AlertTranslations(
+                pcm=all_clear_row.pidgin_text,
+                ha=all_clear_row.hausa_text,
+                yo=all_clear_row.yoruba_text,
+                ig=all_clear_row.igbo_text,
+                en=all_clear_row.english_text,
+            ),
+            created_at=all_clear_row.created_at,
+            audit_hash=all_clear_row.audit_hash,
+        )
+
     media_rows = session.exec(
         select(ReportMedia)
         .where(ReportMedia.report_id == id)
@@ -545,6 +576,7 @@ def build_report_detail(
         confirmation_count=len(confirmations),
         notice_check_status=notice_check_out.result if notice_check_out else "not_run",
         include_original=include_original,
+        has_all_clear=all_clear_out is not None,
     )
 
     return ReportDetail(
@@ -561,6 +593,7 @@ def build_report_detail(
         ],
         notice_check=notice_check_out,
         alert=alert_out,
+        all_clear=all_clear_out,
         media=[
             ReportMediaOut(
                 id=m.id,
@@ -641,6 +674,7 @@ async def export_evidence_pack(
         confirmations=detail.confirmations,
         notice_check=detail.notice_check,
         alert=detail.alert,
+        all_clear=detail.all_clear,
         media=detail.media,
         audit_log=detail.audit_log,
         audit_chain_integrity=AuditIntegrityOut(
@@ -1240,4 +1274,103 @@ async def create_alert(
     """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
     return create_alert_record(
         id, session, current_user=current_user, payload=payload, require_demo=False
+    )
+
+
+def create_all_clear_record(
+    id: UUID,
+    session: SessionDep,
+    *,
+    current_user: UserOut,
+    require_demo: bool = False,
+) -> AllClearRecordOut:
+    """Send an All-Clear message ONLY after an Alert was triggered and by a different observer."""
+    report = session.get(Report, id)
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    sender_uuid = ensure_user_row(session, current_user)
+    if sender_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "SELF_ALL_CLEAR_FORBIDDEN",
+            "A different observer must send the All-Clear. You cannot send an All-Clear for your own report.",
+        )
+
+    existing_alert = session.exec(
+        select(Alert).where(Alert.report_id == id)
+    ).first()
+    if report.status != "alerted" or existing_alert is None:
+        raise ApiError(
+            409,
+            "ALL_CLEAR_BEFORE_ALERT",
+            "An All-Clear can only be sent after an Alert has been published for this report.",
+        )
+
+    existing_all_clear = session.exec(
+        select(AllClear).where(AllClear.report_id == id)
+    ).first()
+    if existing_all_clear is not None:
+        raise ApiError(
+            409,
+            "ALL_CLEAR_ALREADY_EXISTS",
+            "An All-Clear has already been sent for this report.",
+        )
+
+    translations = build_all_clear_translations(report.polling_unit_name)
+    created_at = datetime.now(timezone.utc)
+    all_clear_id = uuid4()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=sender_uuid,
+        action="ALL_CLEAR_SENT",
+        data=str(all_clear_id),
+    )
+
+    all_clear_row = AllClear(
+        id=all_clear_id,
+        report_id=id,
+        sent_by_observer_id=sender_uuid,
+        pidgin_text=translations.pcm,
+        hausa_text=translations.ha,
+        yoruba_text=translations.yo,
+        igbo_text=translations.ig,
+        english_text=translations.en,
+        audit_hash=audit_entry.hash,
+        created_at=created_at,
+    )
+    session.add(all_clear_row)
+    session.commit()
+    session.refresh(all_clear_row)
+
+    return AllClearRecordOut(
+        id=all_clear_row.id,
+        report_id=all_clear_row.report_id,
+        sent_by_observer_id=all_clear_row.sent_by_observer_id,
+        translations=translations,
+        created_at=all_clear_row.created_at,
+        audit_hash=all_clear_row.audit_hash,
+    )
+
+
+@router.post(
+    "/{id}/all-clear",
+    tags=["Alerts"],
+    status_code=201,
+    response_model=AllClearRecordOut,
+)
+async def create_all_clear(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverUser,
+) -> AllClearRecordOut:
+    """Publish a calm All-Clear message for a resolved alerted report (different observer only)."""
+    return create_all_clear_record(
+        id, session, current_user=current_user, require_demo=False
     )

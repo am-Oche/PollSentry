@@ -5,7 +5,7 @@ from sqlmodel import col, select
 
 from app.api.deps import SessionDep
 from app.core.errors import ApiError
-from app.models.tables import Alert, Report
+from app.models.tables import Alert, AllClear, Report
 from app.schemas.reports import (
     AlertLang,
     AlertListResponse,
@@ -27,14 +27,15 @@ _TEXT_FIELD_BY_LANG: dict[AlertLang, str] = {
 }
 
 
-@router.get("", response_model=AlertListResponse)
-async def list_public_alerts(
+def build_public_alert_feed(
     session: SessionDep,
+    *,
     lang: str = "pcm",
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    is_demo: bool = False,
 ) -> AlertListResponse:
-    """Public voter-facing alerts (no login required, no reporter identity exposed)."""
+    """Build public feed of danger Alerts + All-Clear notices (strictly isolated by is_demo)."""
     if lang not in SUPPORTED_ALERT_LANGS:
         raise ApiError(
             422,
@@ -45,19 +46,34 @@ async def list_public_alerts(
     typed_lang = cast(AlertLang, lang)
     text_attr = _TEXT_FIELD_BY_LANG[typed_lang]
 
-    stmt = (
+    alert_stmt = (
         select(Alert, Report)
         .join(Report, col(Alert.report_id) == col(Report.id))
-        .where(col(Report.is_demo).is_(False))
-        .order_by(col(Alert.created_at).desc())
+        .where(col(Report.is_demo).is_(is_demo))
     )
-    if lga:
-        stmt = stmt.where(col(Report.lga).ilike(lga.strip()))
-    if polling_unit_code:
-        stmt = stmt.where(Report.polling_unit_code == polling_unit_code.strip())
+    all_clear_stmt = (
+        select(AllClear, Report)
+        .join(Report, col(AllClear.report_id) == col(Report.id))
+        .where(col(Report.is_demo).is_(is_demo))
+    )
 
-    rows = session.exec(stmt).all()
-    items = [
+    if is_demo:
+        alert_stmt = alert_stmt.where(col(Report.demo_cleared_at).is_(None))
+        all_clear_stmt = all_clear_stmt.where(col(Report.demo_cleared_at).is_(None))
+
+    if lga:
+        cleaned_lga = lga.strip()
+        alert_stmt = alert_stmt.where(col(Report.lga).ilike(cleaned_lga))
+        all_clear_stmt = all_clear_stmt.where(col(Report.lga).ilike(cleaned_lga))
+    if polling_unit_code:
+        cleaned_pu = polling_unit_code.strip()
+        alert_stmt = alert_stmt.where(Report.polling_unit_code == cleaned_pu)
+        all_clear_stmt = all_clear_stmt.where(Report.polling_unit_code == cleaned_pu)
+
+    alert_rows = session.exec(alert_stmt).all()
+    all_clear_rows = session.exec(all_clear_stmt).all()
+
+    items: list[PublicAlert] = [
         PublicAlert(
             id=alert.id,
             report_id=alert.report_id,
@@ -67,6 +83,7 @@ async def list_public_alerts(
             state=report.state,
             category=cast(ProblemCategory, report.category),
             severity=cast(Severity, report.severity),
+            alert_type="alert",
             lang=typed_lang,
             text=str(getattr(alert, text_attr)),
             audio_url=(alert.audio_urls or {}).get(typed_lang),
@@ -75,6 +92,47 @@ async def list_public_alerts(
             suspect_label="alleged" if report.unblurred_face_index is not None else None,
             created_at=alert.created_at,
         )
-        for alert, report in rows
+        for alert, report in alert_rows
     ]
+
+    items.extend(
+        PublicAlert(
+            id=ac.id,
+            report_id=ac.report_id,
+            polling_unit_name=report.polling_unit_name,
+            polling_unit_code=report.polling_unit_code,
+            lga=report.lga,
+            state=report.state,
+            category=cast(ProblemCategory, report.category),
+            severity=cast(Severity, report.severity),
+            alert_type="all_clear",
+            lang=typed_lang,
+            text=str(getattr(ac, text_attr)),
+            audio_url=None,
+            photo_url=None,
+            unblurred_face_index=None,
+            suspect_label=None,
+            created_at=ac.created_at,
+        )
+        for ac, report in all_clear_rows
+    )
+
+    items.sort(key=lambda item: item.created_at, reverse=True)
     return AlertListResponse(items=items, total=len(items), lang=typed_lang)
+
+
+@router.get("", response_model=AlertListResponse)
+async def list_public_alerts(
+    session: SessionDep,
+    lang: str = "pcm",
+    lga: str | None = None,
+    polling_unit_code: str | None = None,
+) -> AlertListResponse:
+    """Public voter-facing alerts (no login required, no reporter identity exposed)."""
+    return build_public_alert_feed(
+        session,
+        lang=lang,
+        lga=lga,
+        polling_unit_code=polling_unit_code,
+        is_demo=False,
+    )

@@ -47,6 +47,7 @@ export type AuditAction =
   | 'REPORT_REJECTED'
   | 'NOTICE_CHECKED'
   | 'ALERT_SENT'
+  | 'ALL_CLEAR_SENT'
   | 'EVIDENCE_EXPORTED'
 
 export interface ErrorResponse {
@@ -154,6 +155,7 @@ export interface ReportSummary {
   video_url: string | null
   voice_url: string | null
   is_demo?: boolean
+  has_all_clear?: boolean
   confirmation_count: number
   notice_check_status: 'not_run' | NoticeCheckResult
   created_at: string
@@ -262,6 +264,15 @@ export interface AlertRecord {
   created_at: string
 }
 
+export interface AllClearRecord {
+  id: string
+  report_id: string
+  sent_by_observer_id: string
+  translations: AlertTranslations
+  created_at: string
+  audit_hash: string
+}
+
 export interface PublicAlert {
   id: string
   report_id: string
@@ -271,6 +282,7 @@ export interface PublicAlert {
   state: string
   category: ProblemCategory
   severity: Severity
+  alert_type?: 'alert' | 'all_clear'
   lang: AlertLang
   text: string
   audio_url: string | null
@@ -298,6 +310,7 @@ export interface ReportDetail {
   confirmations: Confirmation[]
   notice_check: NoticeCheckResponse | null
   alert: AlertRecord | null
+  all_clear?: AllClearRecord | null
   media: ReportMedia[]
   audit_log: AuditLogEntry[]
 }
@@ -316,6 +329,7 @@ export interface EvidencePackOut {
   confirmations: Confirmation[]
   notice_check: NoticeCheckResponse | null
   alert: AlertRecord | null
+  all_clear?: AllClearRecord | null
   media: ReportMedia[]
   audit_log: AuditLogEntry[]
   audit_chain_integrity: AuditIntegrityOut
@@ -641,6 +655,30 @@ export async function createAlert(
     method: 'POST',
     token,
     json: body ?? {},
+  })
+}
+
+export async function sendAllClear(
+  id: string,
+  token?: string | null
+): Promise<AllClearRecord> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<AllClearRecord>(
+          `/demo/reports/${encodeURIComponent(id)}/all-clear`,
+          { method: 'POST' }
+        ),
+      () =>
+        mockApi.sendAllClear(
+          id,
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<AllClearRecord>
+    )
+  }
+  return request<AllClearRecord>(`/reports/${encodeURIComponent(id)}/all-clear`, {
+    method: 'POST',
+    token,
   })
 }
 

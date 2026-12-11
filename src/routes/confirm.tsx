@@ -27,6 +27,7 @@ import {
   mediaUrl,
   rejectReport,
   runNoticeCheck,
+  sendAllClear,
   type ProblemCategory,
   type ReportStatus,
 } from '@/lib/api'
@@ -211,6 +212,24 @@ function ConfirmScreen() {
     },
   })
 
+  const allClearMutation = useMutation({
+    mutationFn: () => sendAllClear(activeId!, accessToken ?? ''),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['report', activeId] })
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      toast.success(
+        t(
+          'All-Clear published to public Alerts screen.',
+          'All-Clear don go out for public Alerts screen.'
+        )
+      )
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'All-Clear failed')
+    },
+  })
+
   // Observer Dashboard GROUP BY category + lga
   const groupedSummary = useMemo<GroupedRow[]>(() => {
     const groups = new Map<
@@ -354,6 +373,19 @@ function ConfirmScreen() {
       activeReport.status === 'confirmed' &&
       detail?.notice_check !== null &&
       !fakeNoticeBlocked
+  )
+
+  const showAllClearSection = Boolean(
+    activeReport &&
+      (activeReport.status === 'confirmed' || activeReport.status === 'alerted')
+  )
+  const allClearSent = Boolean(detail?.all_clear || activeReport?.has_all_clear)
+  const canSendAllClear = Boolean(
+    isObserver &&
+      activeReport &&
+      !isOwnReport &&
+      activeReport.status === 'alerted' &&
+      !allClearSent
   )
 
   const statusStepLabel: Record<ReportStatus, string> = {
@@ -703,6 +735,62 @@ function ConfirmScreen() {
                           : t('Send Calm Pidgin Alert', 'Send Calm Pidgin Alert')}
                       </Button>
                     </div>
+
+                    {/* Step 4: Send All-Clear (observer only, different observer, after Alert) */}
+                    {showAllClearSection && (
+                      <div className='space-y-3 rounded-xl border border-emerald-600/30 bg-emerald-50/40 p-4 dark:bg-emerald-950/20'>
+                        <h3 className='flex items-center gap-2 font-semibold text-emerald-900 dark:text-emerald-200'>
+                          <CheckCircle2 className='size-4 text-emerald-600' />
+                          {t(
+                            '4. All-Clear (Problem Resolved)',
+                            '4. All-Clear (Wahala Don Finish)'
+                          )}
+                        </h3>
+                        <p className='text-xs text-muted-foreground'>
+                          {isOwnReport
+                            ? t(
+                                'You reported this incident. A DIFFERENT observer must send the All-Clear.',
+                                'Na you report dis matter. Another observer must send All-Clear.'
+                              )
+                            : allClearSent
+                              ? t(
+                                  'All-Clear is live on the public Alerts screen.',
+                                  'All-Clear don live for public Alerts screen.'
+                                )
+                              : activeReport.status !== 'alerted'
+                                ? t(
+                                    'Publish the Alert first. Once resolved, a different observer can send All-Clear.',
+                                    'Send Alert first. When problem don settle, another observer fit send All-Clear.'
+                                  )
+                                : t(
+                                    'When voting resumes safely at this polling unit, send an All-Clear to voters.',
+                                    'When voting don start back well, send All-Clear give voters.'
+                                  )}
+                        </p>
+
+                        {detail.all_clear && (
+                          <p className='rounded-lg border border-emerald-600/20 bg-background/80 p-3 text-sm'>
+                            {detail.all_clear.translations.pcm}
+                          </p>
+                        )}
+
+                        <Button
+                          type='button'
+                          size='lg'
+                          data-testid='send-all-clear-button'
+                          className='h-12 w-full bg-emerald-600 text-white hover:bg-emerald-700 sm:w-auto'
+                          disabled={!canSendAllClear || allClearMutation.isPending}
+                          onClick={() => allClearMutation.mutate()}
+                        >
+                          <CheckCircle2 className='size-4' />
+                          {allClearSent
+                            ? t('All-Clear Already Sent', 'All-Clear Don Go Out')
+                            : allClearMutation.isPending
+                              ? t('Sending All-Clear...', 'Dey send All-Clear...')
+                              : t('Send All-Clear', 'Send All-Clear')}
+                        </Button>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ) : (

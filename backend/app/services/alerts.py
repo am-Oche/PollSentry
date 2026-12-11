@@ -79,3 +79,36 @@ def build_alert_translations(
             "Stay calm and avoid conflict. Proceed to vote or wait for an INEC official."
         ),
     )
+
+
+def build_all_clear_translations(polling_unit_name: str) -> AlertTranslations:
+    """Build calm 5-language All-Clear messages without redirecting voters away from their polling unit.
+
+    # DRAFT: native speakers have not checked these translations yet (pcm, ha, yo, ig).
+    """
+    return AlertTranslations(
+        # DRAFT: native speakers have not checked these translations yet
+        pcm=(
+            f"All clear for {polling_unit_name}. Voting don start back. "
+            "You fit come back to your polling unit."
+        ),
+        # DRAFT: native speakers have not checked these translations yet
+        ha=(
+            f"Komai ya daidaita a {polling_unit_name}. An ci gaba da kada kuri'a. "
+            "Kuna iya komawa rumfar zabenku."
+        ),
+        # DRAFT: native speakers have not checked these translations yet
+        yo=(
+            f"Ohun gbogbo ti pada si deede ni {polling_unit_name}. Idibo ti tun bere. "
+            "E le pada si ibudo idibo yin."
+        ),
+        # DRAFT: native speakers have not checked these translations yet
+        ig=(
+            f"Ihe niile adila mma na {polling_unit_name}. Ntuli aka amalitela ozo. "
+            "I nwere ike ilaghachi n'ebe ntuli aka gi."
+        ),
+        en=(
+            f"All clear at {polling_unit_name}. Voting has resumed. "
+            "You can return to your polling unit."
+        ),
+    )

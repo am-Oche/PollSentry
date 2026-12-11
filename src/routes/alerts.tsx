@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { BellRing, Copy, Share2, Volume2 } from 'lucide-react'
+import { BellRing, CheckCircle2, Copy, Share2, Volume2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   getAlerts,
@@ -74,7 +74,9 @@ function AlertsScreen() {
   }
 
   async function handleShareAlert(alert: PublicAlert) {
-    const shareText = `PollSentry Alert (${alert.polling_unit_name}): ${alert.text}`
+    const isAllClear = alert.alert_type === 'all_clear'
+    const prefix = isAllClear ? 'PollSentry ALL-CLEAR' : 'PollSentry Alert'
+    const shareText = `${prefix} (${alert.polling_unit_name}): ${alert.text}`
     const shareUrl = window.location.href
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
@@ -174,15 +176,31 @@ function AlertsScreen() {
       <div className='space-y-4'>
         {filteredAlerts.map((alert) => {
           const resolvedAudio = mediaUrl(alert.audio_url)
+          const isAllClear = alert.alert_type === 'all_clear'
           return (
-            <Card key={alert.id} className='border-green-600/30'>
+            <Card
+              key={`${alert.alert_type ?? 'alert'}-${alert.id}`}
+              data-testid={isAllClear ? 'all-clear-card' : 'danger-alert-card'}
+              className={
+                isAllClear
+                  ? 'border-emerald-600/50 bg-emerald-50/40 dark:bg-emerald-950/20'
+                  : 'border-amber-500/45'
+              }
+            >
               <CardHeader className='pb-2'>
                 <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <div className='flex items-center gap-2'>
-                    <Badge className='bg-green-600 text-white'>
-                      <BellRing className='me-1 size-3' />
-                      {ALERT_LANG_LABELS[alert.lang]}
-                    </Badge>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    {isAllClear ? (
+                      <Badge className='bg-emerald-600 text-white hover:bg-emerald-600'>
+                        <CheckCircle2 className='me-1 size-3' />
+                        ALL-CLEAR · {ALERT_LANG_LABELS[alert.lang]}
+                      </Badge>
+                    ) : (
+                      <Badge className='bg-amber-600 text-white hover:bg-amber-600'>
+                        <BellRing className='me-1 size-3' />
+                        ALERT · {ALERT_LANG_LABELS[alert.lang]}
+                      </Badge>
+                    )}
                     <Badge variant='outline'>{alert.severity}</Badge>
                   </div>
                   <span className='text-xs text-muted-foreground'>
@@ -197,7 +215,13 @@ function AlertsScreen() {
                 </CardDescription>
               </CardHeader>
               <CardContent className='space-y-4'>
-                <p className='rounded-lg bg-muted/50 p-4 text-base font-medium leading-relaxed'>
+                <p
+                  className={
+                    isAllClear
+                      ? 'rounded-lg border border-emerald-600/20 bg-background/80 p-4 text-base font-medium leading-relaxed'
+                      : 'rounded-lg bg-muted/50 p-4 text-base font-medium leading-relaxed'
+                  }
+                >
                   {alert.text}
                 </p>
 
@@ -229,7 +253,9 @@ function AlertsScreen() {
                     ) : (
                       <Copy className='size-4' />
                     )}
-                    {t('Share Alert', 'Share Alert')}
+                    {isAllClear
+                      ? t('Share All-Clear', 'Share All-Clear')
+                      : t('Share Alert', 'Share Alert')}
                   </Button>
                 </div>
               </CardContent>
