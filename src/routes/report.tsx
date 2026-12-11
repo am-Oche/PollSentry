@@ -17,7 +17,7 @@ import {
   type PollingUnit,
   type ProblemCategory,
   type Severity,
-} from '@/mocks/api'
+} from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { useLanguage } from '@/context/language-provider'
 import { AuthDialog } from '@/components/auth-dialog'
@@ -406,7 +406,7 @@ function ReportScreen() {
               <div className='space-y-2'>
                 <Label htmlFor='photo-upload'>
                   <Upload className='me-1 inline size-4' />
-                  {t('Photo (Scene or Form EC8A)', 'Photo (Scene or EC8A paper)')}
+                  {t('Photo (Scene or Notice)', 'Photo (Scene or Notice)')}
                 </Label>
                 <Input
                   id='photo-upload'
@@ -440,7 +440,8 @@ function ReportScreen() {
                 <Button
                   type='button'
                   variant={recording ? 'destructive' : 'outline'}
-                  size='sm'
+                  size='lg'
+                  className='h-11'
                   onClick={toggleVoiceRecord}
                 >
                   {recording ? (

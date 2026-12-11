@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
@@ -10,10 +9,9 @@ import {
   MapPin,
   ShieldCheck,
 } from 'lucide-react'
-import { getAlerts, getReports } from '@/mocks/api'
+import { getAlerts, getReports } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { useLanguage } from '@/context/language-provider'
-import { AuthDialog } from '@/components/auth-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,16 +29,17 @@ export const Route = createFileRoute('/')({
 function LandingScreen() {
   const { t } = useLanguage()
   const { user } = useAuthStore()
-  const [authOpen, setAuthOpen] = useState(false)
 
   const reportsQuery = useQuery({
     queryKey: ['reports', 'all'],
     queryFn: () => getReports(),
+    retry: 1,
   })
 
   const alertsQuery = useQuery({
     queryKey: ['alerts', 'pcm'],
     queryFn: () => getAlerts({ lang: 'pcm' }),
+    retry: 1,
   })
 
   const totalReports = reportsQuery.data?.total ?? 0
@@ -108,18 +107,31 @@ function LandingScreen() {
 
           {!user && (
             <Button
-              type='button'
+              asChild
               size='lg'
               variant='outline'
-              className='h-12 text-base'
-              onClick={() => setAuthOpen(true)}
+              className='h-12 text-base font-semibold'
             >
-              <LogIn className='size-5' />
-              {t('Observer / Voter Login', 'Observer / Voter Login')}
+              <Link to='/sign-in'>
+                <LogIn className='size-5' />
+                {t('Sign in / Create account', 'Login / Open account')}
+              </Link>
             </Button>
           )}
         </div>
       </section>
+
+      {(reportsQuery.isError || alertsQuery.isError) && (
+        <div
+          role='status'
+          className='rounded-lg border border-amber-500/40 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200'
+        >
+          {t(
+            'Live backend server is not reachable yet. Start FastAPI on port 8000 to see live reports and alerts.',
+            'Backend server never start yet. Start FastAPI for port 8000 to see live reports and alerts.'
+          )}
+        </div>
+      )}
 
       {/* Live Summary Strip */}
       <section className='grid grid-cols-1 gap-4 sm:grid-cols-3'>
@@ -131,7 +143,7 @@ function LandingScreen() {
             <CardTitle className='text-3xl'>{totalReports}</CardTitle>
           </CardHeader>
           <CardContent className='text-xs text-muted-foreground'>
-            {t('Mock Abuja/FCT polling units', 'Demo Abuja/FCT polling units')}
+            {t('Abuja / FCT polling units', 'Abuja / FCT polling units')}
           </CardContent>
         </Card>
 
@@ -216,8 +228,6 @@ function LandingScreen() {
           </CardContent>
         </Card>
       </section>
-
-      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </div>
   )
 }

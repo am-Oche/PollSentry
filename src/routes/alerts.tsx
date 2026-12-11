@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { BellRing, Share2, Volume2 } from 'lucide-react'
-import { getAlerts, type AlertLang } from '@/mocks/api'
+import { getAlerts, mediaUrl, type AlertLang } from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -125,11 +125,22 @@ function AlertsScreen() {
       </div>
 
       {/* Alert cards */}
+      {alertsQuery.isError && (
+        <Card>
+          <CardContent className='py-6 text-center text-sm text-destructive'>
+            {t(
+              'Could not load alerts from the server right now.',
+              'Server no load alerts right now.'
+            )}
+          </CardContent>
+        </Card>
+      )}
       <div className='space-y-4'>
         {filteredAlerts.map((alert) => {
           const waHref = `https://wa.me/?text=${encodeURIComponent(
             `PollSentry Alert (${alert.polling_unit_name}): ${alert.text}`
           )}`
+          const resolvedAudio = mediaUrl(alert.audio_url)
           return (
             <Card key={alert.id} className='border-green-600/30'>
               <CardHeader className='pb-2'>
@@ -159,18 +170,20 @@ function AlertsScreen() {
 
                 <div className='flex flex-wrap items-center gap-2'>
                   {/* Speaker button hidden if human recording is missing */}
-                  {alert.audio_url && (
+                  {resolvedAudio && (
                     <Button
                       type='button'
+                      size='lg'
                       variant='outline'
-                      onClick={() => playAudio(alert.audio_url!)}
+                      className='h-11'
+                      onClick={() => playAudio(resolvedAudio)}
                     >
                       <Volume2 className='size-4' />
                       {t('Play Human Voice Alert', 'Play Voice Alert')}
                     </Button>
                   )}
 
-                  <Button asChild variant='secondary'>
+                  <Button asChild size='lg' variant='secondary' className='h-11'>
                     <a href={waHref} target='_blank' rel='noreferrer'>
                       <Share2 className='size-4' />
                       {t('Share on WhatsApp', 'Share for WhatsApp')}

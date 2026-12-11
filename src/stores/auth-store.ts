@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { User } from '@/mocks/api'
+import type { User } from '@/lib/api'
 
 const AUTH_STORAGE_KEY = 'pollsentry_auth_v1'
 

@@ -1,17 +1,30 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
+import {
+  type ColumnDef,
+  type SortingState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
 import { Download, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  getReportById,
-  getReports,
+  ApiError,
+  exportEvidencePack,
+  getAdminReports,
   type ReportStatus,
+  type ReportSummary,
   type Severity,
-} from '@/mocks/api'
+} from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { useLanguage } from '@/context/language-provider'
-import { AuthDialog } from '@/components/auth-dialog'
+import { DataTableColumnHeader, DataTablePagination } from '@/components/data-table'
+import { DataTableViewOptions } from '@/components/data-table/view-options'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,6 +41,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 
 export const Route = createFileRoute('/admin')({
   component: AdminScreen,
@@ -35,29 +56,37 @@ export const Route = createFileRoute('/admin')({
 
 function AdminScreen() {
   const { t } = useLanguage()
-  const { user } = useAuthStore()
-  const [authOpen, setAuthOpen] = useState(false)
+  const { user, accessToken } = useAuthStore()
+
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
   const [lgaFilter, setLgaFilter] = useState('all')
+  const [sorting, setSorting] = useState<SortingState>([])
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [exportingId, setExportingId] = useState<string | null>(null)
 
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = Boolean(user?.role === 'admin' && accessToken)
 
   const reportsQuery = useQuery({
-    queryKey: ['reports', 'admin', statusFilter, severityFilter, lgaFilter],
+    queryKey: ['admin', 'reports', statusFilter, severityFilter, lgaFilter],
     queryFn: () =>
-      getReports({
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        severity: severityFilter === 'all' ? undefined : severityFilter,
-        lga: lgaFilter === 'all' ? undefined : lgaFilter,
-      }),
+      getAdminReports(
+        {
+          status: statusFilter === 'all' ? undefined : statusFilter,
+          severity: severityFilter === 'all' ? undefined : severityFilter,
+          lga: lgaFilter === 'all' ? undefined : lgaFilter,
+        },
+        accessToken ?? ''
+      ),
     enabled: isAdmin,
   })
 
   async function handleExportEvidencePack(reportId: string) {
+    if (!accessToken) return
+    setExportingId(reportId)
     try {
-      const detail = await getReportById(reportId)
-      const blob = new Blob([JSON.stringify(detail, null, 2)], {
+      const pack = await exportEvidencePack(reportId, accessToken)
+      const blob = new Blob([JSON.stringify(pack, null, 2)], {
         type: 'application/json',
       })
       const url = URL.createObjectURL(blob)
@@ -67,10 +96,118 @@ function AdminScreen() {
       a.click()
       URL.revokeObjectURL(url)
       toast.success(t('Evidence pack exported.', 'Evidence pack don download.'))
-    } catch {
-      toast.error('Export failed')
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Export failed')
+    } finally {
+      setExportingId(null)
     }
   }
+
+  const reports = reportsQuery.data?.items ?? []
+  const statusCounts = reportsQuery.data?.status_counts ?? {}
+
+  const columns = useMemo<ColumnDef<ReportSummary>[]>(
+    () => [
+      {
+        accessorKey: 'polling_unit_name',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Polling Unit', 'Polling Unit')}
+          />
+        ),
+        cell: ({ row }) => (
+          <div className='max-w-52 truncate font-medium'>
+            <div>{row.original.polling_unit_name}</div>
+            <div className='text-xs text-muted-foreground'>
+              {row.original.polling_unit_code} · {row.original.lga}
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'category',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Category', 'Category')}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className='capitalize'>
+            {row.original.category.replace(/_/g, ' ')}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='Status' />
+        ),
+        cell: ({ row }) => (
+          <Badge
+            variant={
+              row.original.status === 'rejected' ? 'destructive' : 'secondary'
+            }
+          >
+            {row.original.status}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'severity',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='Severity' />
+        ),
+        cell: ({ row }) => (
+          <Badge variant='outline'>{row.original.severity}</Badge>
+        ),
+      },
+      {
+        accessorKey: 'photo_sha256',
+        header: 'Photo SHA-256',
+        cell: ({ row }) => (
+          <code className='text-xs text-muted-foreground'>
+            {row.original.photo_sha256
+              ? `${row.original.photo_sha256.slice(0, 12)}...`
+              : 'none'}
+          </code>
+        ),
+      },
+      {
+        id: 'actions',
+        header: t('Evidence Pack', 'Evidence Pack'),
+        cell: ({ row }) => (
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            disabled={exportingId === row.original.id}
+            onClick={() => handleExportEvidencePack(row.original.id)}
+          >
+            <Download className='size-4' />
+            {t('Export JSON', 'Export JSON')}
+          </Button>
+        ),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [exportingId, t]
+  )
+
+  const table = useReactTable({
+    data: reports,
+    columns,
+    state: {
+      sorting,
+      columnVisibility,
+    },
+    onSortingChange: setSorting,
+    onColumnVisibilityChange: setColumnVisibility,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  })
 
   if (!isAdmin) {
     return (
@@ -79,33 +216,38 @@ function AdminScreen() {
           <CardHeader>
             <CardTitle className='flex items-center gap-2'>
               <ShieldAlert className='size-5' />
-              {t('Admin View (PollSentry Team Only)', 'Admin View (PollSentry Team Only)')}
+              {t(
+                'Admin View (PollSentry Team Only)',
+                'Admin View (PollSentry Team Only)'
+              )}
             </CardTitle>
             <CardDescription>
               {t(
-                'Sign in with an admin account (e.g. admin@pollsentry.ng) to filter all reports and export evidence packs.',
-                'Login with admin account (admin@pollsentry.ng) to see all reports and export evidence pack.'
+                'Sign in with an admin account to filter all reports and export evidence packs.',
+                'Login with admin account to filter all reports and export evidence pack.'
               )}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Button type='button' onClick={() => setAuthOpen(true)}>
-              {t('Sign in as Admin', 'Login as Admin')}
+            <Button asChild size='lg' className='h-11'>
+              <Link to='/sign-in'>
+                {t('Sign in as Admin', 'Login as Admin')}
+              </Link>
             </Button>
           </CardContent>
         </Card>
-        <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
       </div>
     )
   }
 
-  const reports = reportsQuery.data?.items ?? []
-
   return (
-    <div className='mx-auto max-w-5xl space-y-6'>
+    <div className='mx-auto max-w-6xl space-y-6'>
       <div>
         <h1 className='text-2xl font-bold tracking-tight'>
-          {t('Admin Dashboard & Evidence Pack', 'Admin Dashboard & Evidence Pack')}
+          {t(
+            'Admin Dashboard & Evidence Pack',
+            'Admin Dashboard & Evidence Pack'
+          )}
         </h1>
         <p className='text-sm text-muted-foreground'>
           {t(
@@ -115,81 +257,122 @@ function AdminScreen() {
         </p>
       </div>
 
-      <div className='flex flex-wrap gap-3'>
-        <Select
-          value={statusFilter}
-          onValueChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
-        >
-          <SelectTrigger className='w-40'>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='all'>All statuses</SelectItem>
-            <SelectItem value='reported'>Reported</SelectItem>
-            <SelectItem value='confirmed'>Confirmed</SelectItem>
-            <SelectItem value='alerted'>Alerted</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select
-          value={severityFilter}
-          onValueChange={(v) => setSeverityFilter(v as 'all' | Severity)}
-        >
-          <SelectTrigger className='w-36'>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='all'>All severity</SelectItem>
-            <SelectItem value='low'>Low</SelectItem>
-            <SelectItem value='medium'>Medium</SelectItem>
-            <SelectItem value='high'>High</SelectItem>
-            <SelectItem value='critical'>Critical</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={lgaFilter} onValueChange={setLgaFilter}>
-          <SelectTrigger className='w-40'>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='all'>All LGAs</SelectItem>
-            <SelectItem value='AMAC'>AMAC</SelectItem>
-            <SelectItem value='Bwari'>Bwari</SelectItem>
-            <SelectItem value='Gwagwalada'>Gwagwalada</SelectItem>
-          </SelectContent>
-        </Select>
+      {/* Live status counts from GET /admin/reports */}
+      <div className='flex flex-wrap gap-2'>
+        {(['reported', 'confirmed', 'alerted', 'rejected'] as ReportStatus[]).map(
+          (st) => (
+            <Badge key={st} variant='outline' className='px-3 py-1 text-xs'>
+              {st}: {statusCounts[st] ?? 0}
+            </Badge>
+          )
+        )}
+        <Badge variant='secondary' className='px-3 py-1 text-xs'>
+          total: {reportsQuery.data?.total ?? 0}
+        </Badge>
       </div>
 
-      <div className='space-y-3'>
-        {reports.map((rep) => (
-          <Card key={rep.id}>
-            <CardContent className='flex flex-wrap items-center justify-between gap-4 pt-6'>
-              <div className='space-y-1'>
-                <div className='flex flex-wrap items-center gap-2'>
-                  <span className='font-semibold'>{rep.polling_unit_name}</span>
-                  <Badge>{rep.status}</Badge>
-                  <Badge variant='outline'>{rep.severity}</Badge>
-                </div>
-                <p className='text-sm text-muted-foreground'>
-                  {rep.what_happened}
-                </p>
-                <p className='text-xs text-muted-foreground'>
-                  {rep.polling_unit_code} · {rep.lga} · SHA-256:{' '}
-                  {rep.photo_sha256 ? rep.photo_sha256.slice(0, 16) + '...' : 'none'}
-                </p>
-              </div>
+      {/* Filters + Column visibility toolbar */}
+      <div className='flex flex-wrap items-center justify-between gap-3'>
+        <div className='flex flex-wrap gap-3'>
+          <Select
+            value={statusFilter}
+            onValueChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
+          >
+            <SelectTrigger className='h-10 w-40'>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='all'>All statuses</SelectItem>
+              <SelectItem value='reported'>Reported</SelectItem>
+              <SelectItem value='confirmed'>Confirmed</SelectItem>
+              <SelectItem value='alerted'>Alerted</SelectItem>
+              <SelectItem value='rejected'>Rejected</SelectItem>
+            </SelectContent>
+          </Select>
 
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => handleExportEvidencePack(rep.id)}
-              >
-                <Download className='size-4' />
-                {t('Export Evidence Pack', 'Export Evidence Pack')}
-              </Button>
-            </CardContent>
-          </Card>
-        ))}
+          <Select
+            value={severityFilter}
+            onValueChange={(v) => setSeverityFilter(v as 'all' | Severity)}
+          >
+            <SelectTrigger className='h-10 w-36'>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='all'>All severity</SelectItem>
+              <SelectItem value='low'>Low</SelectItem>
+              <SelectItem value='medium'>Medium</SelectItem>
+              <SelectItem value='high'>High</SelectItem>
+              <SelectItem value='critical'>Critical</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={lgaFilter} onValueChange={setLgaFilter}>
+            <SelectTrigger className='h-10 w-40'>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='all'>All LGAs</SelectItem>
+              <SelectItem value='AMAC'>AMAC</SelectItem>
+              <SelectItem value='Bwari'>Bwari</SelectItem>
+              <SelectItem value='Gwagwalada'>Gwagwalada</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <DataTableViewOptions table={table} />
+      </div>
+
+      {/* shadcn-admin Data Table */}
+      <div className='space-y-4'>
+        <div className='rounded-md border'>
+          <Table>
+            <TableHeader>
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => (
+                    <TableHead key={header.id}>
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext()
+                          )}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.length ? (
+                table.getRowModel().rows.map((row) => (
+                  <TableRow key={row.id}>
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell key={cell.id}>
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext()
+                        )}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              ) : (
+                <TableRow>
+                  <TableCell
+                    colSpan={columns.length}
+                    className='h-24 text-center text-muted-foreground'
+                  >
+                    {reportsQuery.isLoading
+                      ? t('Loading reports...', 'Loading reports...')
+                      : t('No matching reports.', 'No matching reports.')}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+
+        <DataTablePagination table={table} />
       </div>
     </div>
   )

@@ -4,10 +4,11 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowRight, MapPin } from 'lucide-react'
 import {
   getReports,
+  mediaUrl,
   type ReportStatus,
   type ReportSummary,
   type Severity,
-} from '@/mocks/api'
+} from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
 import { LeafletMap } from '@/components/leaflet-map'
 import { Badge } from '@/components/ui/badge'
@@ -35,6 +36,7 @@ const STATUS_BADGE: Record<ReportStatus, string> = {
   reported: 'bg-slate-500 text-white',
   confirmed: 'bg-yellow-500 text-slate-950',
   alerted: 'bg-green-600 text-white',
+  rejected: 'bg-red-600 text-white',
 }
 
 function MapScreen() {
@@ -84,6 +86,7 @@ function MapScreen() {
               <SelectItem value='reported'>{t('Unverified', 'Unverified')}</SelectItem>
               <SelectItem value='confirmed'>{t('Confirmed', 'Confirmed')}</SelectItem>
               <SelectItem value='alerted'>{t('Alert Sent', 'Alert Sent')}</SelectItem>
+              <SelectItem value='rejected'>{t('Rejected', 'Rejected')}</SelectItem>
             </SelectContent>
           </Select>
 
@@ -119,6 +122,10 @@ function MapScreen() {
           <span className='size-3 rounded-full bg-green-600' />
           {t('Green = Alert Sent', 'Green = Alert Sent')}
         </span>
+        <span className='inline-flex items-center gap-1.5'>
+          <span className='size-3 rounded-full bg-red-600' />
+          {t('Red = Rejected', 'Red = Rejected')}
+        </span>
       </div>
 
       <div className='grid gap-4 lg:grid-cols-3'>
@@ -150,13 +157,34 @@ function MapScreen() {
               </CardHeader>
               <CardContent className='space-y-3'>
                 <p className='text-sm'>{selectedReport.what_happened}</p>
+                {selectedReport.status === 'rejected' &&
+                  selectedReport.rejection_reason && (
+                    <p className='rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive'>
+                      {t('Rejected:', 'Dem reject am:')}{' '}
+                      {selectedReport.rejection_reason}
+                    </p>
+                  )}
+                {mediaUrl(selectedReport.photo_url) && (
+                  <img
+                    src={mediaUrl(selectedReport.photo_url)!}
+                    alt={selectedReport.polling_unit_name}
+                    className='max-h-40 w-full rounded-md border object-cover'
+                  />
+                )}
+                {mediaUrl(selectedReport.voice_url) && (
+                  <audio
+                    controls
+                    src={mediaUrl(selectedReport.voice_url)!}
+                    className='w-full'
+                  />
+                )}
                 <div className='text-xs text-muted-foreground'>
                   {t('Confirmations:', 'Confirmations:')}{' '}
                   {selectedReport.confirmation_count} ·{' '}
                   {t('Notice check:', 'Notice check:')}{' '}
                   {selectedReport.notice_check_status}
                 </div>
-                <Button asChild className='w-full'>
+                <Button asChild size='lg' className='h-11 w-full'>
                   <Link to='/confirm'>
                     {t('Open in Confirm Screen', 'Go Confirm Screen')}
                     <ArrowRight className='size-4' />

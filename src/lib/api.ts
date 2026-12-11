@@ -1,0 +1,514 @@
+/**
+ * Real PollSentry API client matching openapi.yaml.
+ * Calls the FastAPI backend at VITE_API_URL (default http://127.0.0.1:8000).
+ */
+
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+).replace(/\/$/, '')
+
+export function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  if (path.startsWith('http://') || path.startsWith('https://')) return path
+  return `${API_BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`
+}
+
+export type Role = 'voter' | 'observer' | 'admin'
+
+export type ProblemCategory =
+  | 'vote_buying'
+  | 'violence_intimidation'
+  | 'missing_materials'
+  | 'late_start'
+  | 'fake_inec_notice'
+  | 'other'
+
+export type Severity = 'low' | 'medium' | 'high' | 'critical'
+
+export type ReportStatus = 'reported' | 'confirmed' | 'alerted' | 'rejected'
+
+export type AlertLang = 'pcm' | 'ha' | 'yo' | 'ig' | 'en'
+
+export type NoticeCheckResult = 'matched' | 'unverified'
+
+export type AuditAction =
+  | 'REPORT_CREATED'
+  | 'REPORT_CONFIRMED'
+  | 'REPORT_REJECTED'
+  | 'NOTICE_CHECKED'
+  | 'ALERT_SENT'
+  | 'EVIDENCE_EXPORTED'
+
+export interface ErrorResponse {
+  code: string
+  message: string
+  details?: Record<string, unknown> | null
+}
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  details: Record<string, unknown> | null
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details: Record<string, unknown> | null = null
+  ) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.details = details
+  }
+}
+
+export interface HealthResponse {
+  ok: boolean
+}
+
+export interface User {
+  id: string
+  email: string
+  role: Role
+  polling_unit_code: string | null
+  created_at: string
+}
+
+export interface SignupRequest {
+  email: string
+  password: string
+  role?: Role
+  polling_unit_code?: string | null
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+export interface AuthResponse {
+  access_token: string
+  token_type: 'bearer'
+  user: User
+}
+
+export interface PollingUnit {
+  id: string
+  name: string
+  code: string
+  lga: string
+  state: string
+  latitude: number
+  longitude: number
+  distance_km?: number | null
+}
+
+export interface PollingUnitListResponse {
+  items: PollingUnit[]
+  total: number
+}
+
+export interface MapPin {
+  latitude: number
+  longitude: number
+  status: ReportStatus
+  severity: Severity
+}
+
+export interface ReportMedia {
+  id: string
+  file_type: 'photo' | 'video' | 'voice'
+  playback_url: string
+  sha256: string | null
+  created_at: string
+}
+
+export interface ReportSummary {
+  id: string
+  reporter_id: string
+  polling_unit_name: string
+  polling_unit_code: string
+  lga: string
+  state: string
+  latitude: number
+  longitude: number
+  what_happened: string
+  category: ProblemCategory
+  severity: Severity
+  status: ReportStatus
+  rejection_reason?: string | null
+  photo_sha256: string | null
+  photo_url: string | null
+  video_url: string | null
+  voice_url: string | null
+  confirmation_count: number
+  notice_check_status: 'not_run' | NoticeCheckResult
+  created_at: string
+}
+
+export interface CreateReportRequest {
+  polling_unit_name: string
+  polling_unit_code: string
+  latitude: number
+  longitude: number
+  what_happened: string
+  category: ProblemCategory
+  severity: Severity
+  photo?: File | Blob | null
+  video?: File | Blob | null
+  voice?: File | Blob | null
+}
+
+export interface CreateReportResponse {
+  report: ReportSummary
+  pin: MapPin
+}
+
+export interface ReportListResponse {
+  items: ReportSummary[]
+  total: number
+}
+
+export interface AdminReportListResponse {
+  items: ReportSummary[]
+  total: number
+  status_counts: Record<string, number>
+}
+
+export interface Confirmation {
+  id: string
+  report_id: string
+  confirmer_id: string
+  note: string | null
+  created_at: string
+}
+
+export interface ConfirmReportRequest {
+  note?: string | null
+}
+
+export interface ConfirmReportResponse {
+  report_id: string
+  status: ReportStatus
+  confirmation: Confirmation
+  audit_hash: string
+}
+
+export interface RejectReportRequest {
+  reason: string
+}
+
+export interface RejectReportResponse {
+  report_id: string
+  status: 'rejected'
+  reason: string
+  rejected_by: string
+  audit_hash: string
+}
+
+export interface NoticeCheckRequest {
+  text_override?: string | null
+}
+
+export interface NoticeCheckResponse {
+  id: string
+  report_id: string
+  result: NoticeCheckResult
+  notice_id: string | null
+  notice_title: string | null
+  source_url: string | null
+  checked_at: string
+}
+
+export interface CreateAlertRequest {
+  action_guidance?: string | null
+}
+
+export interface AlertTranslations {
+  pcm: string
+  ha: string
+  yo: string
+  ig: string
+  en: string
+}
+
+export interface AlertAudioUrls {
+  pcm: string | null
+  ha: string | null
+  yo: string | null
+  ig: string | null
+  en: string | null
+}
+
+export interface AlertRecord {
+  id: string
+  report_id: string
+  status: ReportStatus
+  translations: AlertTranslations
+  audio_urls: AlertAudioUrls
+  created_at: string
+}
+
+export interface PublicAlert {
+  id: string
+  report_id: string
+  polling_unit_name: string
+  polling_unit_code: string
+  lga: string
+  state: string
+  category: ProblemCategory
+  severity: Severity
+  lang: AlertLang
+  text: string
+  audio_url: string | null
+  created_at: string
+}
+
+export interface AlertListResponse {
+  items: PublicAlert[]
+  total: number
+  lang: AlertLang
+}
+
+export interface AuditLogEntry {
+  id: string
+  report_id: string
+  actor_id: string
+  action: AuditAction
+  previous_hash: string
+  hash: string
+  created_at: string
+}
+
+export interface ReportDetail {
+  report: ReportSummary
+  confirmations: Confirmation[]
+  notice_check: NoticeCheckResponse | null
+  alert: AlertRecord | null
+  media: ReportMedia[]
+  audit_log: AuditLogEntry[]
+}
+
+export interface AuditIntegrityOut {
+  status: 'VALID' | 'COMPROMISED'
+  checked_count: number
+  head_hash: string | null
+  broken_entry_id: string | null
+}
+
+export interface EvidencePackOut {
+  exported_at: string
+  exported_by: string
+  report: ReportSummary
+  confirmations: Confirmation[]
+  notice_check: NoticeCheckResponse | null
+  alert: AlertRecord | null
+  media: ReportMedia[]
+  audit_log: AuditLogEntry[]
+  audit_chain_integrity: AuditIntegrityOut
+}
+
+function buildQuery(
+  params?: Record<string, string | number | undefined | null>
+): string {
+  if (!params) return ''
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      qs.set(k, String(v))
+    }
+  }
+  const encoded = qs.toString()
+  return encoded ? `?${encoded}` : ''
+}
+
+async function request<T>(
+  path: string,
+  options: {
+    method?: string
+    token?: string | null
+    json?: unknown
+    formData?: FormData
+  } = {}
+): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`
+  }
+
+  let body: BodyInit | undefined
+  if (options.formData) {
+    body = options.formData
+  } else if (options.json !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(options.json)
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: options.method ?? 'GET',
+    headers,
+    body,
+  })
+
+  if (!res.ok) {
+    let errData: Partial<ErrorResponse> = {}
+    try {
+      errData = (await res.json()) as Partial<ErrorResponse>
+    } catch {
+      // non-JSON error body
+    }
+    throw new ApiError(
+      res.status,
+      errData.code || 'HTTP_ERROR',
+      errData.message || `Request failed (${res.status})`,
+      errData.details ?? null
+    )
+  }
+
+  return (await res.json()) as T
+}
+
+export async function healthCheck(): Promise<HealthResponse> {
+  return request<HealthResponse>('/health')
+}
+
+export async function signup(body: SignupRequest): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/signup', { method: 'POST', json: body })
+}
+
+export async function login(body: LoginRequest): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/login', { method: 'POST', json: body })
+}
+
+export async function getMe(token: string): Promise<User> {
+  return request<User>('/auth/me', { token })
+}
+
+export async function getPollingUnits(params?: {
+  q?: string
+  lat?: number
+  lng?: number
+  limit?: number
+}): Promise<PollingUnitListResponse> {
+  return request<PollingUnitListResponse>(
+    `/polling-units${buildQuery(params)}`
+  )
+}
+
+export async function createReport(
+  body: CreateReportRequest,
+  token: string
+): Promise<CreateReportResponse> {
+  const fd = new FormData()
+  fd.set('polling_unit_name', body.polling_unit_name)
+  fd.set('polling_unit_code', body.polling_unit_code)
+  fd.set('latitude', String(body.latitude))
+  fd.set('longitude', String(body.longitude))
+  fd.set('what_happened', body.what_happened)
+  fd.set('category', body.category)
+  fd.set('severity', body.severity)
+  if (body.photo) fd.set('photo', body.photo, 'photo.jpg')
+  if (body.video) fd.set('video', body.video, 'video.mp4')
+  if (body.voice) fd.set('voice', body.voice, 'voice.webm')
+
+  return request<CreateReportResponse>('/reports', {
+    method: 'POST',
+    token,
+    formData: fd,
+  })
+}
+
+export async function getReports(params?: {
+  status?: ReportStatus
+  severity?: Severity
+  category?: ProblemCategory
+  lga?: string
+  polling_unit_code?: string
+}): Promise<ReportListResponse> {
+  return request<ReportListResponse>(`/reports${buildQuery(params)}`)
+}
+
+export async function getReportById(id: string): Promise<ReportDetail> {
+  return request<ReportDetail>(`/reports/${encodeURIComponent(id)}`)
+}
+
+export async function confirmReport(
+  id: string,
+  body: ConfirmReportRequest | undefined,
+  token: string
+): Promise<ConfirmReportResponse> {
+  return request<ConfirmReportResponse>(
+    `/reports/${encodeURIComponent(id)}/confirm`,
+    { method: 'POST', token, json: body ?? {} }
+  )
+}
+
+export async function rejectReport(
+  id: string,
+  body: RejectReportRequest,
+  token: string
+): Promise<RejectReportResponse> {
+  return request<RejectReportResponse>(
+    `/reports/${encodeURIComponent(id)}/reject`,
+    { method: 'POST', token, json: body }
+  )
+}
+
+export async function runNoticeCheck(
+  id: string,
+  body: NoticeCheckRequest | undefined,
+  token: string
+): Promise<NoticeCheckResponse> {
+  return request<NoticeCheckResponse>(
+    `/reports/${encodeURIComponent(id)}/notice-check`,
+    { method: 'POST', token, json: body ?? {} }
+  )
+}
+
+export async function createAlert(
+  id: string,
+  body: CreateAlertRequest | undefined,
+  token: string
+): Promise<AlertRecord> {
+  return request<AlertRecord>(`/reports/${encodeURIComponent(id)}/alert`, {
+    method: 'POST',
+    token,
+    json: body ?? {},
+  })
+}
+
+export async function getAlerts(params?: {
+  lang?: AlertLang | string
+  lga?: string
+  polling_unit_code?: string
+}): Promise<AlertListResponse> {
+  return request<AlertListResponse>(`/alerts${buildQuery(params)}`)
+}
+
+export async function getAdminReports(
+  params: {
+    status?: ReportStatus
+    severity?: Severity
+    category?: ProblemCategory
+    lga?: string
+    polling_unit_code?: string
+  },
+  token: string
+): Promise<AdminReportListResponse> {
+  return request<AdminReportListResponse>(
+    `/admin/reports${buildQuery(params)}`,
+    { token }
+  )
+}
+
+export async function exportEvidencePack(
+  id: string,
+  token: string
+): Promise<EvidencePackOut> {
+  return request<EvidencePackOut>(
+    `/reports/${encodeURIComponent(id)}/evidence-pack`,
+    { token }
+  )
+}

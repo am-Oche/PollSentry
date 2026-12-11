@@ -1,13 +1,18 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from '@tanstack/react-router'
 import {
   AlertTriangle,
   BellRing,
   CheckCircle2,
   Home,
+  LogIn,
   MapPin,
   ShieldAlert,
   ShieldCheck,
+  UserPlus,
 } from 'lucide-react'
+import { healthCheck } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import { useLanguage } from '@/context/language-provider'
 import { useLayout } from '@/context/layout-provider'
 import {
@@ -30,6 +35,13 @@ export function AppSidebar() {
   const { setOpenMobile } = useSidebar()
   const { pathname } = useLocation()
   const { t } = useLanguage()
+  const { user } = useAuthStore()
+  const healthQuery = useQuery({
+    queryKey: ['health'],
+    queryFn: healthCheck,
+    retry: 1,
+    staleTime: 30_000,
+  })
 
   const primaryScreens = [
     {
@@ -125,11 +137,58 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {!user && (
+          <SidebarGroup>
+            <SidebarGroupLabel>{t('Account', 'Account')}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname === '/sign-in'}
+                    tooltip={t('Sign in', 'Login')}
+                  >
+                    <Link to='/sign-in' onClick={() => setOpenMobile(false)}>
+                      <LogIn />
+                      <span>{t('Sign in', 'Login')}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname === '/sign-up'}
+                    tooltip={t('Create account', 'Open account')}
+                  >
+                    <Link to='/sign-up' onClick={() => setOpenMobile(false)}>
+                      <UserPlus />
+                      <span>{t('Sign up', 'Register')}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       <SidebarFooter>
-        <div className='px-2 py-1 text-xs text-muted-foreground'>
-          {t('Mock API Mode (No live backend)', 'Mock API Mode (Test data)')}
+        <div className='flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground'>
+          <span
+            className={
+              healthQuery.data?.ok
+                ? 'size-2 rounded-full bg-emerald-600'
+                : 'size-2 rounded-full bg-amber-500'
+            }
+          />
+          <span>
+            {healthQuery.data?.ok
+              ? t('Live API connected', 'Live API dey online')
+              : healthQuery.isLoading
+                ? t('Checking API...', 'Dey check API...')
+                : t('API unreachable', 'API no reach')}
+          </span>
         </div>
       </SidebarFooter>
       <SidebarRail />

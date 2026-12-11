@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { ReportStatus, ReportSummary, Severity } from '@/mocks/api'
+import type { ReportStatus, ReportSummary, Severity } from '@/lib/api'
 
 interface LeafletMapProps {
   center?: [number, number]
@@ -23,6 +23,7 @@ const STATUS_COLOR: Record<ReportStatus, string> = {
   reported: '#64748b', // grey = Unverified / reported
   confirmed: '#eab308', // yellow = Confirmed
   alerted: '#16a34a', // green = Alert sent
+  rejected: '#dc2626', // red = Rejected
 }
 
 const SEVERITY_RING: Record<Severity, number> = {
@@ -56,7 +57,6 @@ export function LeafletMap({
     onSelectReportRef.current = onSelectReport
   }, [onSelectReport])
 
-  // Initialize Leaflet map once
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
@@ -76,7 +76,6 @@ export function LeafletMap({
     mapRef.current = map
     layerGroupRef.current = layerGroup
 
-    // Clicking the map moves the draggable pin if active
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (onPinChangeRef.current) {
         onPinChangeRef.current(
@@ -95,14 +94,12 @@ export function LeafletMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Keep map centered when center changes significantly
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     map.setView(center, map.getZoom())
   }, [center[0], center[1]])
 
-  // Draggable pin marker for Screen 1 Report
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -147,7 +144,6 @@ export function LeafletMap({
     }
   }, [draggablePin?.latitude, draggablePin?.longitude, Boolean(draggablePin)])
 
-  // Report pins for Screen 2 Map
   useEffect(() => {
     const group = layerGroupRef.current
     if (!group) return

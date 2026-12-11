@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import {
+  type ColumnDef,
+  type SortingState,
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import {
+  Ban,
   BellRing,
   CheckCircle2,
   ExternalLink,
@@ -15,13 +24,15 @@ import {
   createAlert,
   getReportById,
   getReports,
+  mediaUrl,
+  rejectReport,
   runNoticeCheck,
   type ProblemCategory,
   type ReportStatus,
-} from '@/mocks/api'
+} from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { useLanguage } from '@/context/language-provider'
-import { AuthDialog } from '@/components/auth-dialog'
+import { DataTableColumnHeader } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,8 +42,16 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Textarea } from '@/components/ui/textarea'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 
 export const Route = createFileRoute('/confirm')({
   component: ConfirmScreen,
@@ -45,6 +64,15 @@ const CATEGORY_LABEL: Record<ProblemCategory, string> = {
   late_start: 'Late start',
   fake_inec_notice: 'Fake INEC notice',
   other: 'Other',
+}
+
+interface GroupedRow {
+  id: string
+  category: ProblemCategory
+  lga: string
+  totalReports: number
+  confirmedReports: number
+  unitCount: number
 }
 
 function getDangerLevel(confirmedCount: number): {
@@ -68,9 +96,12 @@ function ConfirmScreen() {
   const { user, accessToken } = useAuthStore()
   const queryClient = useQueryClient()
 
-  const [authOpen, setAuthOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [confirmNote, setConfirmNote] = useState('')
+  const [rejectReason, setRejectReason] = useState('')
+  const [sorting, setSorting] = useState<SortingState>([
+    { id: 'confirmedReports', desc: true },
+  ])
 
   const reportsQuery = useQuery({
     queryKey: ['reports', 'confirm-screen'],
@@ -91,13 +122,20 @@ function ConfirmScreen() {
 
   const confirmMutation = useMutation({
     mutationFn: () =>
-      confirmReport(activeId!, { note: confirmNote }, accessToken),
+      confirmReport(
+        activeId!,
+        { note: confirmNote.trim() || undefined },
+        accessToken ?? ''
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       setConfirmNote('')
       toast.success(
-        t('Report confirmed by second observer.', 'Second observer don confirm report.')
+        t(
+          'Report confirmed by second observer.',
+          'Second observer don confirm report.'
+        )
       )
     },
     onError: (err) => {
@@ -105,15 +143,41 @@ function ConfirmScreen() {
     },
   })
 
+  const rejectMutation = useMutation({
+    mutationFn: () =>
+      rejectReport(activeId!, { reason: rejectReason.trim() }, accessToken ?? ''),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['report', activeId] })
+      setRejectReason('')
+      toast.success(
+        t('Report marked as rejected.', 'Dem don reject dis report.')
+      )
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'Reject failed')
+    },
+  })
+
   const noticeMutation = useMutation({
-    mutationFn: () => runNoticeCheck(activeId!, {}, accessToken),
+    mutationFn: () => runNoticeCheck(activeId!, {}, accessToken ?? ''),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       if (res.result === 'matched') {
-        toast.success(t(`Notice matched: ${res.notice_title}`, `Notice match: ${res.notice_title}`))
+        toast.success(
+          t(
+            `Notice matched: ${res.notice_title}`,
+            `Notice match: ${res.notice_title}`
+          )
+        )
       } else {
-        toast.info(t('Notice Checker: Unverified (no matching INEC notice).', 'Notice Checker: Unverified (no match).'))
+        toast.info(
+          t(
+            'Notice Checker: Unverified (no matching official notice).',
+            'Notice Checker: Unverified (no match).'
+          )
+        )
       }
     },
     onError: (err) => {
@@ -122,13 +186,16 @@ function ConfirmScreen() {
   })
 
   const alertMutation = useMutation({
-    mutationFn: () => createAlert(activeId!, {}, accessToken),
+    mutationFn: () => createAlert(activeId!, {}, accessToken ?? ''),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
       toast.success(
-        t('Calm alert published to public Alerts screen.', 'Calm alert don go out for public Alerts screen.')
+        t(
+          'Calm alert published to public Alerts screen.',
+          'Calm alert don go out for public Alerts screen.'
+        )
       )
     },
     onError: (err) => {
@@ -137,10 +204,11 @@ function ConfirmScreen() {
   })
 
   // Observer Dashboard GROUP BY category + lga
-  const groupedSummary = useMemo(() => {
+  const groupedSummary = useMemo<GroupedRow[]>(() => {
     const groups = new Map<
       string,
       {
+        id: string
         category: ProblemCategory
         lga: string
         totalReports: number
@@ -152,6 +220,7 @@ function ConfirmScreen() {
     for (const r of reports) {
       const key = `${r.category}::${r.lga}`
       const existing = groups.get(key) ?? {
+        id: key,
         category: r.category,
         lga: r.lga,
         totalReports: 0,
@@ -166,52 +235,151 @@ function ConfirmScreen() {
       groups.set(key, existing)
     }
 
-    return Array.from(groups.values()).sort(
-      (a, b) => b.confirmedReports - a.confirmedReports
-    )
+    return Array.from(groups.values()).map((g) => ({
+      id: g.id,
+      category: g.category,
+      lga: g.lga,
+      totalReports: g.totalReports,
+      confirmedReports: g.confirmedReports,
+      unitCount: g.pollingUnits.size,
+    }))
   }, [reports])
 
+  const groupColumns = useMemo<ColumnDef<GroupedRow>[]>(
+    () => [
+      {
+        accessorKey: 'category',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Problem Type', 'Problem Type')}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className='font-medium'>
+            {CATEGORY_LABEL[row.original.category]}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'lga',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='LGA' />
+        ),
+      },
+      {
+        accessorKey: 'unitCount',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Polling Units', 'Polling Units')}
+          />
+        ),
+      },
+      {
+        accessorKey: 'totalReports',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t('Total', 'Total')} />
+        ),
+      },
+      {
+        accessorKey: 'confirmedReports',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Confirmed', 'Confirmed')}
+          />
+        ),
+      },
+      {
+        id: 'danger',
+        accessorFn: (row) => row.confirmedReports,
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Danger Level', 'Danger Level')}
+          />
+        ),
+        cell: ({ row }) => {
+          const danger = getDangerLevel(row.original.confirmedReports)
+          return <Badge className={danger.className}>{danger.label}</Badge>
+        },
+      },
+    ],
+    [t]
+  )
+
+  const dashboardTable = useReactTable({
+    data: groupedSummary,
+    columns: groupColumns,
+    state: { sorting },
+    onSortingChange: setSorting,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+  })
+
   const isObserver = user?.role === 'observer'
+  const canModerate = Boolean(
+    user && (user.role === 'observer' || user.role === 'admin')
+  )
   const isOwnReport = Boolean(
     user && activeReport && user.id === activeReport.reporter_id
   )
-  const canConfirm = Boolean(
+  const canConfirmOrReject = Boolean(
     isObserver &&
       activeReport &&
       !isOwnReport &&
-      activeReport.status !== 'alerted'
+      activeReport.status !== 'alerted' &&
+      activeReport.status !== 'rejected'
   )
+
+  const fakeNoticeBlocked = Boolean(
+    activeReport?.category === 'fake_inec_notice' &&
+      detail?.notice_check?.result !== 'matched'
+  )
+
   const canSendAlert = Boolean(
     isObserver &&
       activeReport &&
       activeReport.status === 'confirmed' &&
-      detail?.notice_check !== null
+      detail?.notice_check !== null &&
+      !fakeNoticeBlocked
   )
 
   const statusStepLabel: Record<ReportStatus, string> = {
     reported: t('1. Unverified', '1. Unverified'),
     confirmed: t('2. Confirmed', '2. Confirmed'),
     alerted: t('3. Alert Sent', '3. Alert Sent'),
+    rejected: t('Rejected', 'Rejected'),
   }
+
+  const photoHref = mediaUrl(activeReport?.photo_url)
+  const videoHref = mediaUrl(activeReport?.video_url)
+  const voiceHref = mediaUrl(activeReport?.voice_url)
 
   return (
     <div className='mx-auto max-w-6xl space-y-6'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <div>
           <h1 className='text-2xl font-bold tracking-tight'>
-            {t('Screen 3 — Confirm & Notice Checker', 'Screen 3 — Confirm & Notice Checker')}
+            {t(
+              'Screen 3 — Confirm & Notice Checker',
+              'Screen 3 — Confirm & Notice Checker'
+            )}
           </h1>
           <p className='text-sm text-muted-foreground'>
             {t(
-              'Only a second, different observer can confirm. Alert button stays disabled until confirmed + notice check runs.',
-              'Only another observer fit confirm. Alert button no go open until dem confirm + run Notice Checker.'
+              'Only a second, different observer can confirm or reject. Alert button stays disabled until confirmed + notice check runs.',
+              'Only another observer fit confirm or reject. Alert button no go open until dem confirm + run Notice Checker.'
             )}
           </p>
         </div>
 
         {!isObserver && (
-          <Button type='button' onClick={() => setAuthOpen(true)}>
-            {t('Sign in as Observer', 'Login as Observer')}
+          <Button asChild size='lg' className='h-11'>
+            <Link to='/sign-in'>
+              {t('Sign in as Observer', 'Login as Observer')}
+            </Link>
           </Button>
         )}
       </div>
@@ -245,7 +413,13 @@ function ConfirmScreen() {
                     <span className='text-sm font-semibold'>
                       {rep.polling_unit_name}
                     </span>
-                    <Badge variant='outline'>{rep.status}</Badge>
+                    <Badge
+                      variant={
+                        rep.status === 'rejected' ? 'destructive' : 'outline'
+                      }
+                    >
+                      {rep.status}
+                    </Badge>
                   </div>
                   <p className='mt-1 text-xs text-muted-foreground'>
                     {CATEGORY_LABEL[rep.category]} · {rep.severity}
@@ -261,7 +435,15 @@ function ConfirmScreen() {
                   <CardHeader>
                     <div className='flex flex-wrap items-center justify-between gap-2'>
                       <div className='flex flex-wrap gap-2'>
-                        <Badge>{statusStepLabel[activeReport.status]}</Badge>
+                        <Badge
+                          variant={
+                            activeReport.status === 'rejected'
+                              ? 'destructive'
+                              : 'default'
+                          }
+                        >
+                          {statusStepLabel[activeReport.status]}
+                        </Badge>
                         <Badge variant='outline'>
                           {CATEGORY_LABEL[activeReport.category]}
                         </Badge>
@@ -285,10 +467,33 @@ function ConfirmScreen() {
                       {activeReport.what_happened}
                     </div>
 
+                    {activeReport.status === 'rejected' &&
+                      activeReport.rejection_reason && (
+                        <div className='rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'>
+                          <span className='font-semibold'>
+                            {t('Rejection reason:', 'Why dem reject am:')}
+                          </span>{' '}
+                          {activeReport.rejection_reason}
+                        </div>
+                      )}
+
+                    {photoHref && (
+                      <div className='space-y-2 rounded-lg border p-3'>
+                        <img
+                          src={photoHref}
+                          alt={activeReport.polling_unit_name}
+                          className='max-h-60 w-full rounded-md object-cover'
+                        />
+                      </div>
+                    )}
+
                     {activeReport.photo_sha256 && (
                       <div className='rounded-lg border p-3 text-xs'>
                         <span className='font-semibold'>
-                          {t('Photo SHA-256 (stored silently):', 'Photo SHA-256 lock:')}
+                          {t(
+                            'Photo SHA-256 (stored silently):',
+                            'Photo SHA-256 lock:'
+                          )}
                         </span>{' '}
                         <code className='break-all text-muted-foreground'>
                           {activeReport.photo_sha256}
@@ -296,21 +501,30 @@ function ConfirmScreen() {
                       </div>
                     )}
 
-                    {activeReport.voice_url && (
+                    {videoHref && (
+                      <div className='rounded-lg border p-3'>
+                        <video controls src={videoHref} className='max-h-60 w-full rounded' />
+                      </div>
+                    )}
+
+                    {voiceHref && (
                       <div className='space-y-1 rounded-lg border p-3'>
                         <p className='text-xs font-medium'>
                           {t('Voice note playback:', 'Voice note playback:')}
                         </p>
-                        <audio controls src={activeReport.voice_url} className='w-full' />
+                        <audio controls src={voiceHref} className='w-full' />
                       </div>
                     )}
 
-                    {/* Step 2A: Confirm */}
-                    <div className='space-y-3 rounded-xl border p-4'>
+                    {/* Step 2A: Confirm or Reject */}
+                    <div className='space-y-4 rounded-xl border p-4'>
                       <div className='flex items-center justify-between'>
                         <h3 className='flex items-center gap-2 font-semibold'>
                           <CheckCircle2 className='size-4 text-yellow-600' />
-                          {t('1. Second Observer Confirmation', '1. Second Observer Confirm')}
+                          {t(
+                            '1. Second Observer Decision',
+                            '1. Second Observer Decision'
+                          )}
                         </h3>
                         <span className='text-xs text-muted-foreground'>
                           {detail.confirmations.length}{' '}
@@ -321,8 +535,8 @@ function ConfirmScreen() {
                       {isOwnReport && (
                         <p className='text-xs font-medium text-destructive'>
                           {t(
-                            'You submitted this report. A DIFFERENT observer must confirm it.',
-                            'Na you send dis report. Another observer must confirm am.'
+                            'You submitted this report. A DIFFERENT observer must confirm or reject it.',
+                            'Na you send dis report. Another observer must confirm or reject am.'
                           )}
                         </p>
                       )}
@@ -340,13 +554,46 @@ function ConfirmScreen() {
                       <Button
                         type='button'
                         size='lg'
-                        className='w-full sm:w-auto'
-                        disabled={!canConfirm || confirmMutation.isPending}
+                        className='h-11 w-full sm:w-auto'
+                        disabled={!canConfirmOrReject || confirmMutation.isPending}
                         onClick={() => confirmMutation.mutate()}
                       >
                         <CheckCircle2 className='size-4' />
                         {t('I confirm, this is true', 'I confirm, na true')}
                       </Button>
+
+                      <div className='space-y-2 border-t pt-4'>
+                        <p className='text-xs font-medium text-muted-foreground'>
+                          {t(
+                            'Or reject a false / duplicate report with a reason (min 3 chars):',
+                            'Or reject false report with reason (min 3 letters):'
+                          )}
+                        </p>
+                        <Textarea
+                          rows={2}
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          placeholder={t(
+                            'Reason for rejecting this report...',
+                            'Why you dey reject dis report...'
+                          )}
+                        />
+                        <Button
+                          type='button'
+                          size='lg'
+                          variant='destructive'
+                          className='h-11 w-full sm:w-auto'
+                          disabled={
+                            !canConfirmOrReject ||
+                            rejectReason.trim().length < 3 ||
+                            rejectMutation.isPending
+                          }
+                          onClick={() => rejectMutation.mutate()}
+                        >
+                          <Ban className='size-4' />
+                          {t('Reject Report', 'Reject Report')}
+                        </Button>
+                      </div>
                     </div>
 
                     {/* Step 2B: Notice Checker */}
@@ -359,11 +606,9 @@ function ConfirmScreen() {
                         <Button
                           type='button'
                           variant='outline'
-                          size='sm'
-                          disabled={
-                            (!isObserver && user?.role !== 'admin') ||
-                            noticeMutation.isPending
-                          }
+                          size='lg'
+                          className='h-11'
+                          disabled={!canModerate || noticeMutation.isPending}
                           onClick={() => noticeMutation.mutate()}
                         >
                           {t('Run Notice Check', 'Check Notice')}
@@ -391,13 +636,19 @@ function ConfirmScreen() {
                         ) : (
                           <div className='rounded-lg border bg-muted p-3 text-sm'>
                             <p className='font-semibold'>
-                              {t('Unverified — no matching INEC notice found.', 'Unverified — no INEC notice match am.')}
+                              {t(
+                                'Unverified — no matching official INEC notice found.',
+                                'Unverified — no INEC notice match am.'
+                              )}
                             </p>
                           </div>
                         )
                       ) : (
                         <p className='text-xs text-muted-foreground'>
-                          {t('Notice check has not run yet.', 'Dem never run Notice Check.')}
+                          {t(
+                            'Notice check has not run yet.',
+                            'Dem never run Notice Check.'
+                          )}
                         </p>
                       )}
                     </div>
@@ -409,15 +660,20 @@ function ConfirmScreen() {
                         {t('3. Publish Calm Alert', '3. Send Calm Alert')}
                       </h3>
                       <p className='text-xs text-muted-foreground'>
-                        {t(
-                          'Button stays disabled until status is Confirmed AND Notice Check has run.',
-                          'Button no go open until report don Confirm AND Notice Check don run.'
-                        )}
+                        {fakeNoticeBlocked
+                          ? t(
+                              'Fake INEC notice alerts require a MATCHED Notice Check result before publishing.',
+                              'Fake INEC notice must get MATCHED Notice Check before alert fit comot.'
+                            )
+                          : t(
+                              'Button stays disabled until status is Confirmed AND Notice Check has run.',
+                              'Button no go open until report don Confirm AND Notice Check don run.'
+                            )}
                       </p>
                       <Button
                         type='button'
                         size='lg'
-                        variant='default'
+                        className='h-12 w-full sm:w-auto'
                         disabled={!canSendAlert || alertMutation.isPending}
                         onClick={() => alertMutation.mutate()}
                       >
@@ -440,7 +696,7 @@ function ConfirmScreen() {
           </div>
         </TabsContent>
 
-        {/* Tab 2: Observer Dashboard (grouping + plain danger level) */}
+        {/* Tab 2: Observer Dashboard (grouping + plain danger level in shadcn-admin Table) */}
         <TabsContent value='observer-dashboard' className='mt-4'>
           <Card>
             <CardHeader>
@@ -458,36 +714,56 @@ function ConfirmScreen() {
                 )}
               </CardDescription>
             </CardHeader>
-            <CardContent className='space-y-3'>
-              {groupedSummary.map((group) => {
-                const danger = getDangerLevel(group.confirmedReports)
-                return (
-                  <div
-                    key={`${group.category}-${group.lga}`}
-                    className='flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4'
-                  >
-                    <div>
-                      <p className='font-semibold'>
-                        {CATEGORY_LABEL[group.category]} — {group.lga}
-                      </p>
-                      <p className='text-xs text-muted-foreground'>
-                        {group.totalReports} report(s) across{' '}
-                        {group.pollingUnits.size} polling unit(s) ·{' '}
-                        {group.confirmedReports} confirmed
-                      </p>
-                    </div>
-                    <Badge className={danger.className}>
-                      {t('Danger:', 'Danger:')} {danger.label}
-                    </Badge>
-                  </div>
-                )
-              })}
+            <CardContent>
+              <div className='rounded-md border'>
+                <Table>
+                  <TableHeader>
+                    {dashboardTable.getHeaderGroups().map((headerGroup) => (
+                      <TableRow key={headerGroup.id}>
+                        {headerGroup.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder
+                              ? null
+                              : flexRender(
+                                  header.column.columnDef.header,
+                                  header.getContext()
+                                )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {dashboardTable.getRowModel().rows.length ? (
+                      dashboardTable.getRowModel().rows.map((row) => (
+                        <TableRow key={row.id}>
+                          {row.getVisibleCells().map((cell) => (
+                            <TableCell key={cell.id}>
+                              {flexRender(
+                                cell.column.columnDef.cell,
+                                cell.getContext()
+                              )}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell
+                          colSpan={groupColumns.length}
+                          className='h-24 text-center text-muted-foreground'
+                        >
+                          {t('No reports yet.', 'No reports yet.')}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
-
-      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </div>
   )
 }

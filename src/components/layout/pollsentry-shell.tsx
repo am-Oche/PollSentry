@@ -1,12 +1,10 @@
-import { useState } from 'react'
-import { Outlet } from '@tanstack/react-router'
-import { Languages, LogIn, LogOut, UserCheck } from 'lucide-react'
+import { Link, Outlet, useLocation } from '@tanstack/react-router'
+import { Languages, LogIn, LogOut, UserCheck, UserPlus } from 'lucide-react'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { useLanguage } from '@/context/language-provider'
 import { LayoutProvider } from '@/context/layout-provider'
-import { AuthDialog } from '@/components/auth-dialog'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
@@ -17,10 +15,24 @@ import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 
 export function PollSentryShell({ children }: { children?: React.ReactNode }) {
+  const { pathname } = useLocation()
   const defaultOpen = getCookie('sidebar_state') !== 'false'
   const { lang, setLang, t } = useLanguage()
   const { user, reset } = useAuthStore()
-  const [authOpen, setAuthOpen] = useState(false)
+
+  if (pathname === '/sign-in' || pathname === '/sign-up') {
+    return (
+      <div className='min-h-svh bg-muted/30 p-4'>
+        <div className='mx-auto flex max-w-md items-center justify-between pt-2'>
+          <Button asChild variant='ghost' size='sm'>
+            <Link to='/'>{t('← Back to PollSentry', '← Go back PollSentry')}</Link>
+          </Button>
+          <ThemeSwitch />
+        </div>
+        {children ?? <Outlet />}
+      </div>
+    )
+  }
 
   return (
     <LayoutProvider>
@@ -94,14 +106,25 @@ export function PollSentryShell({ children }: { children?: React.ReactNode }) {
                     </Button>
                   </div>
                 ) : (
-                  <Button
-                    type='button'
-                    size='sm'
-                    onClick={() => setAuthOpen(true)}
-                  >
-                    <LogIn className='size-4' />
-                    <span>{t('Sign in', 'Login')}</span>
-                  </Button>
+                  <div className='flex items-center gap-1.5'>
+                    <Button asChild size='sm'>
+                      <Link to='/sign-in'>
+                        <LogIn className='size-4' />
+                        <span>{t('Sign in', 'Login')}</span>
+                      </Link>
+                    </Button>
+                    <Button
+                      asChild
+                      size='sm'
+                      variant='outline'
+                      className='hidden sm:inline-flex'
+                    >
+                      <Link to='/sign-up'>
+                        <UserPlus className='size-4' />
+                        <span>{t('Sign up', 'Register')}</span>
+                      </Link>
+                    </Button>
+                  </div>
                 )}
 
                 <ThemeSwitch />
@@ -111,8 +134,6 @@ export function PollSentryShell({ children }: { children?: React.ReactNode }) {
 
           <Main id='content'>{children ?? <Outlet />}</Main>
         </SidebarInset>
-
-        <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
       </SidebarProvider>
     </LayoutProvider>
   )
