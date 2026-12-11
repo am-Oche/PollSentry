@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import {
   ApiError,
   exportEvidencePack,
+  getAdminObserverCheckins,
   getAdminReports,
   type ReportStatus,
   type ReportSummary,
@@ -80,6 +81,12 @@ function AdminScreen() {
         },
         accessToken ?? ''
       ),
+    enabled: isAdmin,
+  })
+
+  const checkinsQuery = useQuery({
+    queryKey: ['admin', 'observer-checkins'],
+    queryFn: () => getAdminObserverCheckins(accessToken ?? ''),
     enabled: isAdmin,
   })
 
@@ -400,6 +407,84 @@ function AdminScreen() {
 
         <DataTablePagination table={table} />
       </div>
+
+      {/* Admin-only Observer Check-In History (shows which observer checked in) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className='text-lg'>
+            {t('Observer Check-Ins (Admin Only)', 'Observer Check-Ins (Admin Only)')}
+          </CardTitle>
+          <CardDescription>
+            {t(
+              'Full observer check-in and check-out history (never exposed to voters).',
+              'Full observer check-in and check-out history (voters no fit see am).'
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className='rounded-md border'>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('Observer', 'Observer')}</TableHead>
+                  <TableHead>{t('Polling Unit', 'Polling Unit')}</TableHead>
+                  <TableHead>{t('Checked In', 'Checked In')}</TableHead>
+                  <TableHead>{t('Status / Out', 'Status / Out')}</TableHead>
+                  <TableHead>GPS</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {checkinsQuery.data?.items.length ? (
+                  checkinsQuery.data.items.map((ci) => (
+                    <TableRow key={ci.id}>
+                      <TableCell className='font-medium'>
+                        {ci.observer_email}
+                      </TableCell>
+                      <TableCell>
+                        <div>{ci.polling_unit_name}</div>
+                        <div className='text-xs text-muted-foreground'>
+                          {ci.polling_unit_code}
+                        </div>
+                      </TableCell>
+                      <TableCell className='text-xs'>
+                        {new Date(ci.checked_in_at).toLocaleString()}
+                      </TableCell>
+                      <TableCell>
+                        {ci.is_active ? (
+                          <Badge className='bg-emerald-600 text-white'>
+                            Active
+                          </Badge>
+                        ) : (
+                          <span className='text-xs text-muted-foreground'>
+                            Out:{' '}
+                            {ci.checked_out_at
+                              ? new Date(ci.checked_out_at).toLocaleString()
+                              : '—'}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className='text-xs text-muted-foreground'>
+                        {ci.latitude !== null && ci.longitude !== null
+                          ? `${ci.latitude}, ${ci.longitude}`
+                          : 'None'}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      className='h-16 text-center text-muted-foreground'
+                    >
+                      {t('No observer check-ins yet.', 'No observer check-ins yet.')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

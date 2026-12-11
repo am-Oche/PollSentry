@@ -305,6 +305,23 @@ function ReportScreen() {
                         ? ` · ${pu.distance_km} km`
                         : ''}
                     </span>
+                    <span
+                      className={`mt-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                        pu.observer_present
+                          ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {pu.observer_present
+                        ? t(
+                            `Observer present · ${pu.observer_checked_in_at ? new Date(pu.observer_checked_in_at).toLocaleTimeString() : ''}`,
+                            `Observer dey there · ${pu.observer_checked_in_at ? new Date(pu.observer_checked_in_at).toLocaleTimeString() : ''}`
+                          )
+                        : t(
+                            'No observer checked in yet',
+                            'No observer check in yet'
+                          )}
+                    </span>
                   </button>
                 )
               })}

@@ -13,6 +13,7 @@ import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as ReportRouteImport } from './routes/report'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as HelpRouteImport } from './routes/help'
 import { Route as ConfirmRouteImport } from './routes/confirm'
 import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as AdminRouteImport } from './routes/admin'
@@ -36,6 +37,11 @@ const ReportRoute = ReportRouteImport.update({
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfirmRoute = ConfirmRouteImport.update({
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
   '/confirm': typeof ConfirmRoute
+  '/help': typeof HelpRoute
   '/map': typeof MapRoute
   '/report': typeof ReportRoute
   '/sign-in': typeof SignInRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
   '/confirm': typeof ConfirmRoute
+  '/help': typeof HelpRoute
   '/map': typeof MapRoute
   '/report': typeof ReportRoute
   '/sign-in': typeof SignInRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
   '/confirm': typeof ConfirmRoute
+  '/help': typeof HelpRoute
   '/map': typeof MapRoute
   '/report': typeof ReportRoute
   '/sign-in': typeof SignInRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/alerts'
     | '/confirm'
+    | '/help'
     | '/map'
     | '/report'
     | '/sign-in'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/alerts'
     | '/confirm'
+    | '/help'
     | '/map'
     | '/report'
     | '/sign-in'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/alerts'
     | '/confirm'
+    | '/help'
     | '/map'
     | '/report'
     | '/sign-in'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AlertsRoute: typeof AlertsRoute
   ConfirmRoute: typeof ConfirmRoute
+  HelpRoute: typeof HelpRoute
   MapRoute: typeof MapRoute
   ReportRoute: typeof ReportRoute
   SignInRoute: typeof SignInRoute
@@ -162,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/confirm': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   AlertsRoute: AlertsRoute,
   ConfirmRoute: ConfirmRoute,
+  HelpRoute: HelpRoute,
   MapRoute: MapRoute,
   ReportRoute: ReportRoute,
   SignInRoute: SignInRoute,

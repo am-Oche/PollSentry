@@ -193,6 +193,33 @@ class AllClear(SQLModel, table=True):
     )
 
 
+class ObserverCheckIn(SQLModel, table=True):
+    """12. observer_checkins — accredited observer arrival & departure at polling units."""
+
+    __tablename__ = "observer_checkins"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    observer_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    polling_unit_code: str = Field(index=True, max_length=64)
+    polling_unit_name: str = Field(max_length=255)
+    latitude: float | None = Field(default=None)
+    longitude: float | None = Field(default=None)
+    checked_in_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    checked_out_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True, index=True),
+    )
+    is_demo: bool = Field(default=False, index=True)
+    demo_cleared_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+
+
 class AuditLog(SQLModel, table=True):
     """7. audit_log — append-only hash-chained audit trail."""
 

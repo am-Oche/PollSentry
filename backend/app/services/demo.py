@@ -4,7 +4,13 @@ from uuid import UUID, uuid4
 from sqlmodel import Session, col, select
 
 from app.db.seed import SEED_NOTICES, seed_database
-from app.models.tables import Alert, Confirmation, NoticeCheck, Report
+from app.models.tables import (
+    Alert,
+    Confirmation,
+    NoticeCheck,
+    ObserverCheckIn,
+    Report,
+)
 from app.schemas.auth import UserOut
 from app.services.alerts import build_alert_translations
 from app.services.audit import append_audit_entry
@@ -53,6 +59,18 @@ def reset_demo_data(session: Session) -> dict[str, int]:
     for rep in active_demo:
         rep.demo_cleared_at = now
         session.add(rep)
+
+    active_demo_checkins = session.exec(
+        select(ObserverCheckIn).where(
+            col(ObserverCheckIn.is_demo).is_(True),
+            col(ObserverCheckIn.demo_cleared_at).is_(None),
+        )
+    ).all()
+    for ci in active_demo_checkins:
+        if ci.checked_out_at is None:
+            ci.checked_out_at = now
+        ci.demo_cleared_at = now
+        session.add(ci)
     session.flush()
 
     r1_id = uuid4()

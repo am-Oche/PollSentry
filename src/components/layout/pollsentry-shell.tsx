@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation } from '@tanstack/react-router'
 import {
   FlaskConical,
+  HelpCircle,
   Languages,
   LogIn,
   LogOut,
@@ -110,6 +111,18 @@ export function PollSentryShell({ children }: { children?: React.ReactNode }) {
               </div>
 
               <div className='flex shrink-0 items-center gap-1 sm:gap-2'>
+                <Button
+                  asChild
+                  size='sm'
+                  variant='ghost'
+                  className='hidden h-8 px-2 text-xs font-semibold sm:inline-flex'
+                >
+                  <Link to='/help'>
+                    <HelpCircle className='size-3.5' />
+                    <span>{t('Help', 'Help')}</span>
+                  </Link>
+                </Button>
+
                 {/* Clear Demo Mode Toggle (no login needed) */}
                 <Button
                   type='button'

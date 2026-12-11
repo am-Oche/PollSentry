@@ -1,10 +1,16 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from app.api.deps import SessionDep
 from app.api.routes.alerts import build_public_alert_feed
+from app.api.routes.observer_checkins import (
+    check_in_observer_record,
+    check_out_observer_record,
+    get_observer_checkin_status,
+)
+from app.api.routes.polling_units import query_polling_units_with_presence
 from app.api.routes.reports import (
     build_report_detail,
     confirm_report_record,
@@ -14,6 +20,12 @@ from app.api.routes.reports import (
     query_filtered_reports,
     reject_report_record,
     run_notice_check_record,
+)
+from app.schemas.polling_units import (
+    ObserverCheckInRecordOut,
+    ObserverCheckInRequest,
+    ObserverCheckInStatusResponse,
+    PollingUnitListResponse,
 )
 from app.schemas.reports import (
     AlertListResponse,
@@ -226,4 +238,58 @@ async def list_demo_alerts(
         lga=lga,
         polling_unit_code=polling_unit_code,
         is_demo=True,
+    )
+
+
+@router.get("/polling-units", response_model=PollingUnitListResponse)
+async def list_demo_polling_units(
+    session: SessionDep,
+    q: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> PollingUnitListResponse:
+    """List seeded polling units with demo observer presence only."""
+    ensure_demo_seeded(session)
+    return query_polling_units_with_presence(
+        session, q=q, lat=lat, lng=lng, limit=limit, is_demo=True
+    )
+
+
+@router.post(
+    "/observer-checkins/check-in",
+    status_code=201,
+    response_model=ObserverCheckInRecordOut,
+)
+async def demo_observer_check_in(
+    payload: ObserverCheckInRequest,
+    session: SessionDep,
+) -> ObserverCheckInRecordOut:
+    """Check in as the seeded demo observer (no login required)."""
+    ensure_demo_seeded(session)
+    ensure_demo_users(session)
+    return check_in_observer_record(
+        session, current_user=DEMO_OBSERVER_USER, payload=payload, is_demo=True
+    )
+
+
+@router.post("/observer-checkins/check-out", response_model=ObserverCheckInRecordOut)
+async def demo_observer_check_out(session: SessionDep) -> ObserverCheckInRecordOut:
+    """Check out the seeded demo observer (history kept)."""
+    ensure_demo_seeded(session)
+    ensure_demo_users(session)
+    return check_out_observer_record(
+        session, current_user=DEMO_OBSERVER_USER, is_demo=True
+    )
+
+
+@router.get("/observer-checkins/me", response_model=ObserverCheckInStatusResponse)
+async def demo_observer_checkin_me(
+    session: SessionDep,
+) -> ObserverCheckInStatusResponse:
+    """Get seeded demo observer's active check-in and history."""
+    ensure_demo_seeded(session)
+    ensure_demo_users(session)
+    return get_observer_checkin_status(
+        session, current_user=DEMO_OBSERVER_USER, is_demo=True
     )

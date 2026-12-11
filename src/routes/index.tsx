@@ -6,6 +6,7 @@ import {
   BellRing,
   CheckCircle2,
   FlaskConical,
+  HelpCircle,
   LogIn,
   MapPin,
   ShieldCheck,
@@ -118,6 +119,13 @@ function LandingScreen() {
             <Link to='/map'>
               <MapPin className='size-5' />
               {t('Open Threat Map', 'Open Map')}
+            </Link>
+          </Button>
+
+          <Button asChild size='lg' variant='outline' className='h-12 text-base'>
+            <Link to='/help'>
+              <HelpCircle className='size-5' />
+              {t('Voter Help (Q&A)', 'Voter Help (Q&A)')}
             </Link>
           </Button>
 

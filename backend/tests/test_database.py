@@ -13,6 +13,7 @@ from app.models import (  # noqa: F401
     Confirmation,
     Notice,
     NoticeCheck,
+    ObserverCheckIn,
     PollingUnit,
     RejectionReview,
     Report,
@@ -26,6 +27,7 @@ EXPECTED_TABLES = {
     "confirmations",
     "notices",
     "notice_checks",
+    "observer_checkins",
     "alerts",
     "all_clears",
     "audit_log",
@@ -88,6 +90,7 @@ def test_supabase_sql_migration_complete() -> None:
             (migrations_dir / "0003_steps14_15.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0004_demo_mode.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0005_all_clear.sql").read_text(encoding="utf-8"),
+            (migrations_dir / "0006_observer_checkins.sql").read_text(encoding="utf-8"),
         ]
     )
     for tbl in EXPECTED_TABLES:

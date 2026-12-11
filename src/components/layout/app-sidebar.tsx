@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BellRing,
   CheckCircle2,
+  HelpCircle,
   Home,
   LogIn,
   MapPin,
@@ -116,6 +117,32 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>
+            {t('Voter Help', 'Voter Help')}
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={pathname === '/help'}
+                  tooltip={t('Voter Help (Q&A)', 'Voter Help (Q&A)')}
+                >
+                  <Link
+                    to='/help'
+                    data-testid='nav-help-link'
+                    onClick={() => setOpenMobile(false)}
+                  >
+                    <HelpCircle />
+                    <span>{t('Help (5 Languages)', 'Help (5 Languages)')}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

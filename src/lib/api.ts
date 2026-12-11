@@ -48,6 +48,8 @@ export type AuditAction =
   | 'NOTICE_CHECKED'
   | 'ALERT_SENT'
   | 'ALL_CLEAR_SENT'
+  | 'OBSERVER_CHECKED_IN'
+  | 'OBSERVER_CHECKED_OUT'
   | 'EVIDENCE_EXPORTED'
 
 export interface ErrorResponse {
@@ -114,10 +116,45 @@ export interface PollingUnit {
   latitude: number
   longitude: number
   distance_km?: number | null
+  observer_present?: boolean
+  observer_checked_in_at?: string | null
 }
 
 export interface PollingUnitListResponse {
   items: PollingUnit[]
+  total: number
+}
+
+export interface ObserverCheckInRequest {
+  polling_unit_code: string
+  latitude?: number | null
+  longitude?: number | null
+}
+
+export interface ObserverCheckInRecord {
+  id: string
+  polling_unit_code: string
+  polling_unit_name: string
+  latitude: number | null
+  longitude: number | null
+  checked_in_at: string
+  checked_out_at: string | null
+  is_active: boolean
+  audit_hash?: string | null
+}
+
+export interface ObserverCheckInStatusResponse {
+  active: ObserverCheckInRecord | null
+  history: ObserverCheckInRecord[]
+}
+
+export interface AdminObserverCheckInRecord extends ObserverCheckInRecord {
+  observer_id: string
+  observer_email: string
+}
+
+export interface AdminObserverCheckInListResponse {
+  items: AdminObserverCheckInRecord[]
   total: number
 }
 
@@ -477,12 +514,16 @@ export async function getPollingUnits(params?: {
   lng?: number
   limit?: number
 }): Promise<PollingUnitListResponse> {
-  const callBackend = () =>
-    request<PollingUnitListResponse>(`/polling-units${buildQuery(params)}`)
   if (isDemoActive()) {
-    return withDemoFallback(callBackend, () => mockApi.getPollingUnits(params))
+    return withDemoFallback(
+      () =>
+        request<PollingUnitListResponse>(
+          `/demo/polling-units${buildQuery(params)}`
+        ),
+      () => mockApi.getPollingUnits(params)
+    )
   }
-  return callBackend()
+  return request<PollingUnitListResponse>(`/polling-units${buildQuery(params)}`)
 }
 
 export async function createReport(
@@ -721,4 +762,76 @@ export async function exportEvidencePack(
     `/reports/${encodeURIComponent(id)}/evidence-pack`,
     { token }
   )
+}
+
+export async function checkInObserver(
+  body: ObserverCheckInRequest,
+  token?: string | null
+): Promise<ObserverCheckInRecord> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<ObserverCheckInRecord>('/demo/observer-checkins/check-in', {
+          method: 'POST',
+          json: body,
+        }),
+      () =>
+        mockApi.checkInObserver(
+          body,
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<ObserverCheckInRecord>
+    )
+  }
+  return request<ObserverCheckInRecord>('/observer-checkins/check-in', {
+    method: 'POST',
+    token,
+    json: body,
+  })
+}
+
+export async function checkOutObserver(
+  token?: string | null
+): Promise<ObserverCheckInRecord> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<ObserverCheckInRecord>('/demo/observer-checkins/check-out', {
+          method: 'POST',
+        }),
+      () =>
+        mockApi.checkOutObserver(
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<ObserverCheckInRecord>
+    )
+  }
+  return request<ObserverCheckInRecord>('/observer-checkins/check-out', {
+    method: 'POST',
+    token,
+  })
+}
+
+export async function getMyObserverCheckIn(
+  token?: string | null
+): Promise<ObserverCheckInStatusResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<ObserverCheckInStatusResponse>('/demo/observer-checkins/me'),
+      () =>
+        mockApi.getMyObserverCheckIn(
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<ObserverCheckInStatusResponse>
+    )
+  }
+  return request<ObserverCheckInStatusResponse>('/observer-checkins/me', {
+    token,
+  })
+}
+
+export async function getAdminObserverCheckins(
+  token: string
+): Promise<AdminObserverCheckInListResponse> {
+  return request<AdminObserverCheckInListResponse>('/admin/observer-checkins', {
+    token,
+  })
 }

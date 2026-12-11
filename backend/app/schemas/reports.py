@@ -34,6 +34,8 @@ AuditAction = Literal[
     "NOTICE_CHECKED",
     "ALERT_SENT",
     "ALL_CLEAR_SENT",
+    "OBSERVER_CHECKED_IN",
+    "OBSERVER_CHECKED_OUT",
     "EVIDENCE_EXPORTED",
 ]
 

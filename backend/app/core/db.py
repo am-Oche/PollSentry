@@ -13,6 +13,7 @@ from app.models import (  # noqa: F401
     Confirmation,
     Notice,
     NoticeCheck,
+    ObserverCheckIn,
     PollingUnit,
     RejectionReview,
     Report,

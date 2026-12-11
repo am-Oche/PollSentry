@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowRight, MapPin } from 'lucide-react'
+import { ArrowRight, MapPin, UserCheck } from 'lucide-react'
 import {
+  getPollingUnits,
   getReports,
   mediaUrl,
   type ReportStatus,
@@ -63,7 +64,13 @@ function MapScreen() {
       }),
   })
 
+  const pollingUnitsQuery = useQuery({
+    queryKey: ['polling-units-map-presence', demoEnabled],
+    queryFn: () => getPollingUnits(),
+  })
+
   const reports = reportsQuery.data?.items ?? []
+  const pollingUnits = pollingUnitsQuery.data?.items ?? []
 
   return (
     <div className='mx-auto max-w-6xl space-y-4'>
@@ -240,6 +247,60 @@ function MapScreen() {
           </div>
         </div>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            <UserCheck className='size-4' />
+            {t(
+              'Polling Unit Observer Presence',
+              'Observer Presence for Polling Units'
+            )}
+          </CardTitle>
+          <CardDescription>
+            {t(
+              'Shows whether an accredited observer is currently checked in at each unit. Observer name, phone, and email are never shown to voters.',
+              'E dey show whether observer dey ground for each polling unit. Nobody fit see observer name, phone, or email.'
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className='grid gap-2 sm:grid-cols-2 lg:grid-cols-3'>
+            {pollingUnits.map((unit) => (
+              <div
+                key={unit.id}
+                className='flex items-start justify-between gap-2 rounded-lg border p-3'
+              >
+                <div className='min-w-0'>
+                  <div className='text-sm font-medium'>{unit.name}</div>
+                  <div className='text-xs text-muted-foreground'>
+                    {unit.lga}, {unit.state}
+                  </div>
+                </div>
+                {unit.observer_present ? (
+                  <div className='shrink-0 text-right'>
+                    <Badge className='bg-emerald-600 text-white'>
+                      {t('Observer present', 'Observer present')}
+                    </Badge>
+                    {unit.observer_checked_in_at && (
+                      <div className='mt-1 text-[11px] text-muted-foreground'>
+                        {new Date(unit.observer_checked_in_at).toLocaleTimeString(
+                          [],
+                          { hour: '2-digit', minute: '2-digit' }
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <Badge variant='secondary' className='shrink-0'>
+                    {t('No observer checked in yet', 'No observer checked in yet')}
+                  </Badge>
+                )}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

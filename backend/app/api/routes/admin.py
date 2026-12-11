@@ -1,12 +1,17 @@
 from uuid import UUID
 
 from fastapi import APIRouter
+from sqlmodel import col, select
 
 from app.api.deps import AdminUser, SessionDep
 from app.api.routes.reports import query_filtered_reports
 from app.core.auth import SupabaseClientDep, extract_user_out
 from app.core.errors import ApiError
-from app.models.tables import UserAccount
+from app.models.tables import ObserverCheckIn, UserAccount
+from app.schemas.polling_units import (
+    AdminObserverCheckInListResponse,
+    AdminObserverCheckInRecordOut,
+)
 from app.schemas.reports import (
     AdminReportListResponse,
     ProblemCategory,
@@ -104,3 +109,34 @@ async def set_observer_second_review(
         can_second_review=target.can_second_review,
         audit_hash=audit_entry.hash,
     )
+
+
+@router.get("/observer-checkins", response_model=AdminObserverCheckInListResponse)
+async def admin_list_observer_checkins(
+    session: SessionDep,
+    current_user: AdminUser,  # noqa: ARG001
+) -> AdminObserverCheckInListResponse:
+    """Admin-only list of real observer check-ins with observer identity."""
+    rows = session.exec(
+        select(ObserverCheckIn, UserAccount)
+        .join(UserAccount, col(ObserverCheckIn.observer_id) == col(UserAccount.id))
+        .where(col(ObserverCheckIn.is_demo).is_(False))
+        .order_by(col(ObserverCheckIn.checked_in_at).desc())
+    ).all()
+
+    items = [
+        AdminObserverCheckInRecordOut(
+            id=ci.id,
+            observer_id=ci.observer_id,
+            observer_email=user.email,
+            polling_unit_code=ci.polling_unit_code,
+            polling_unit_name=ci.polling_unit_name,
+            latitude=ci.latitude,
+            longitude=ci.longitude,
+            checked_in_at=ci.checked_in_at,
+            checked_out_at=ci.checked_out_at,
+            is_active=ci.checked_out_at is None,
+        )
+        for ci, user in rows
+    ]
+    return AdminObserverCheckInListResponse(items=items, total=len(items))

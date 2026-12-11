@@ -88,6 +88,9 @@ components:
         - SELF_ALL_CLEAR_FORBIDDEN
         - ALL_CLEAR_BEFORE_ALERT
         - ALL_CLEAR_ALREADY_EXISTS
+        - POLLING_UNIT_NOT_FOUND
+        - ALREADY_CHECKED_IN
+        - NOT_CHECKED_IN
         - UNSUPPORTED_LANGUAGE
         - SECOND_REVIEW_FORBIDDEN
         - SELF_REVIEW_FORBIDDEN
@@ -218,6 +221,15 @@ components:
           format: double
           nullable: true
           description: Present when lat and lng query parameters are supplied.
+        observer_present:
+          type: boolean
+          default: false
+          description: True when at least one accredited observer is currently checked in at this unit (never exposes observer PII).
+        observer_checked_in_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Latest active check-in timestamp for this polling unit.
 
     PollingUnitListResponse:
       type: object
@@ -844,7 +856,7 @@ components:
           format: uuid
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED]
         previous_hash:
           type: string
         hash:
@@ -971,6 +983,91 @@ components:
           $ref: "#/components/schemas/User"
         demo_observer:
           $ref: "#/components/schemas/User"
+
+    ObserverCheckInRequest:
+      type: object
+      required: [polling_unit_code]
+      properties:
+        polling_unit_code:
+          type: string
+          example: FCT/AMAC/01/001
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+
+    ObserverCheckInRecord:
+      type: object
+      description: Observer check-in record without observer PII.
+      required: [id, polling_unit_code, polling_unit_name, checked_in_at, is_active]
+      properties:
+        id:
+          type: string
+          format: uuid
+        polling_unit_code:
+          type: string
+        polling_unit_name:
+          type: string
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        checked_in_at:
+          type: string
+          format: date-time
+        checked_out_at:
+          type: string
+          format: date-time
+          nullable: true
+        is_active:
+          type: boolean
+        audit_hash:
+          type: string
+          nullable: true
+
+    ObserverCheckInStatusResponse:
+      type: object
+      required: [active, history]
+      properties:
+        active:
+          $ref: "#/components/schemas/ObserverCheckInRecord"
+          nullable: true
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObserverCheckInRecord"
+
+    AdminObserverCheckInRecord:
+      allOf:
+        - $ref: "#/components/schemas/ObserverCheckInRecord"
+        - type: object
+          required: [observer_id, observer_email]
+          properties:
+            observer_id:
+              type: string
+              format: uuid
+            observer_email:
+              type: string
+              format: email
+
+    AdminObserverCheckInListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminObserverCheckInRecord"
+        total:
+          type: integer
 
 paths:
   /health:
@@ -1764,6 +1861,122 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /observer-checkins/check-in:
+    post:
+      tags: [Observer Check-In]
+      summary: Check in at a polling unit (observer only; auto-checks out of any previous active unit)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObserverCheckInRequest"
+      responses:
+        "201":
+          description: Observer checked in and audit row appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverCheckInRecord"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Only observer accounts can check in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Polling unit not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Already checked in at this polling unit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /observer-checkins/check-out:
+    post:
+      tags: [Observer Check-In]
+      summary: Check out from current active polling unit (observer only; history is kept)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Observer checked out and audit row appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverCheckInRecord"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Only observer accounts can check out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Not currently checked in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /observer-checkins/me:
+    get:
+      tags: [Observer Check-In]
+      summary: Get current observer's active check-in and check-in history
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Active check-in and history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverCheckInStatusResponse"
+
+  /admin/observer-checkins:
+    get:
+      tags: [Admin]
+      summary: List all real observer check-ins with observer identity (admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Observer check-in list for admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminObserverCheckInListResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /admin/observers/{user_id}/second-review:
     patch:
       tags: [Admin]
@@ -2138,3 +2351,83 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AlertListResponse"
+
+  /demo/polling-units:
+    get:
+      tags: [Demo Mode]
+      summary: List seeded polling units with demo observer presence only (never mixed with real check-ins)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: lat
+          in: query
+          required: false
+          schema:
+            type: number
+            format: double
+        - name: lng
+          in: query
+          required: false
+          schema:
+            type: number
+            format: double
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Matching polling units with demo observer presence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PollingUnitListResponse"
+
+  /demo/observer-checkins/check-in:
+    post:
+      tags: [Demo Mode]
+      summary: Check in as the seeded demo observer (no login required)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObserverCheckInRequest"
+      responses:
+        "201":
+          description: Demo observer checked in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverCheckInRecord"
+
+  /demo/observer-checkins/check-out:
+    post:
+      tags: [Demo Mode]
+      summary: Check out the seeded demo observer (history kept)
+      responses:
+        "200":
+          description: Demo observer checked out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverCheckInRecord"
+
+  /demo/observer-checkins/me:
+    get:
+      tags: [Demo Mode]
+      summary: Get seeded demo observer's active check-in and history
+      responses:
+        "200":
+          description: Demo check-in status and history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverCheckInStatusResponse"

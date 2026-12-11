@@ -13,15 +13,22 @@ import {
   Ban,
   BellRing,
   CheckCircle2,
+  Crosshair,
   ExternalLink,
   FileSearch,
+  LogOut,
+  MapPinCheck,
   ShieldAlert,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   ApiError,
+  checkInObserver,
+  checkOutObserver,
   confirmReport,
   createAlert,
+  getMyObserverCheckIn,
+  getPollingUnits,
   getReportById,
   getReports,
   mediaUrl,
@@ -44,6 +51,13 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -100,10 +114,17 @@ function ConfirmScreen() {
   const queryClient = useQueryClient()
 
   const effectiveUser = demoEnabled ? DEMO_OBSERVER_USER : user
+  const isObserver = effectiveUser?.role === 'observer'
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [confirmNote, setConfirmNote] = useState('')
   const [rejectReason, setRejectReason] = useState('')
+  const [checkInPuCode, setCheckInPuCode] = useState(
+    effectiveUser?.polling_unit_code || 'FCT/AMAC/01/001'
+  )
+  const [checkInGps, setCheckInGps] = useState<{ lat: number; lng: number } | null>(
+    null
+  )
   const [sorting, setSorting] = useState<SortingState>([
     { id: 'confirmedReports', desc: true },
   ])
@@ -111,6 +132,80 @@ function ConfirmScreen() {
   useEffect(() => {
     setSelectedId(null)
   }, [demoEnabled])
+
+  const pollingUnitsQuery = useQuery({
+    queryKey: ['polling-units', 'checkin-list', demoEnabled],
+    queryFn: () => getPollingUnits({ limit: 20 }),
+  })
+
+  const checkInStatusQuery = useQuery({
+    queryKey: ['observer-checkin', 'me', demoEnabled, effectiveUser?.id],
+    queryFn: () => getMyObserverCheckIn(accessToken),
+    enabled: isObserver && (demoEnabled || Boolean(accessToken)),
+  })
+
+  const checkInMutation = useMutation({
+    mutationFn: () =>
+      checkInObserver(
+        {
+          polling_unit_code: checkInPuCode,
+          latitude: checkInGps?.lat ?? null,
+          longitude: checkInGps?.lng ?? null,
+        },
+        accessToken
+      ),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['observer-checkin'] })
+      queryClient.invalidateQueries({ queryKey: ['polling-units'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', 'observer-checkins'] })
+      toast.success(
+        t(
+          `Checked in at ${res.polling_unit_name}.`,
+          `You don check in for ${res.polling_unit_name}.`
+        )
+      )
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'Check-in failed')
+    },
+  })
+
+  const checkOutMutation = useMutation({
+    mutationFn: () => checkOutObserver(accessToken),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['observer-checkin'] })
+      queryClient.invalidateQueries({ queryKey: ['polling-units'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', 'observer-checkins'] })
+      toast.success(
+        t(
+          `Checked out of ${res.polling_unit_name}. History kept.`,
+          `You don check out from ${res.polling_unit_name}. History dey intact.`
+        )
+      )
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'Check-out failed')
+    },
+  })
+
+  function handleOptionalGps() {
+    if (!navigator.geolocation) {
+      toast.error(t('GPS unavailable; checking in without GPS.', 'GPS no dey; check in still go work.'))
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCheckInGps({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+        toast.success(t('GPS coordinates attached (optional).', 'GPS location don attach.'))
+      },
+      () => {
+        toast.info(t('GPS skipped — GPS is optional for check-in.', 'GPS no compulsory for check-in.'))
+      }
+    )
+  }
 
   const reportsQuery = useQuery({
     queryKey: ['reports', 'confirm-screen', demoEnabled],
@@ -345,7 +440,6 @@ function ConfirmScreen() {
     getSortedRowModel: getSortedRowModel(),
   })
 
-  const isObserver = effectiveUser?.role === 'observer'
   const canModerate = Boolean(
     effectiveUser &&
       (effectiveUser.role === 'observer' || effectiveUser.role === 'admin')
@@ -435,6 +529,135 @@ function ConfirmScreen() {
           )
         )}
       </div>
+
+      {/* Observer Check-In (Observer only; GPS optional; history preserved) */}
+      {isObserver && (
+        <Card data-testid='observer-checkin-card'>
+          <CardHeader className='pb-3'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <div>
+                <CardTitle className='flex items-center gap-2 text-lg'>
+                  <MapPinCheck className='size-5 text-emerald-600' />
+                  {t('Observer Check-In', 'Observer Check-In')}
+                </CardTitle>
+                <CardDescription>
+                  {t(
+                    'Accredited observers tap Check In on arrival (GPS optional). Checking in at a new unit automatically checks you out of the old one.',
+                    'Observers go tap Check In when dem reach polling unit (GPS optional). If you check in for new unit, e go check you out from old one.'
+                  )}
+                </CardDescription>
+              </div>
+              {checkInStatusQuery.data?.active ? (
+                <Badge
+                  data-testid='active-checkin-badge'
+                  className='bg-emerald-600 text-white hover:bg-emerald-600'
+                >
+                  {t(
+                    `Checked in: ${checkInStatusQuery.data.active.polling_unit_name}`,
+                    `Checked in: ${checkInStatusQuery.data.active.polling_unit_name}`
+                  )}
+                </Badge>
+              ) : (
+                <Badge variant='outline'>
+                  {t('Not checked in', 'Never check in')}
+                </Badge>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className='space-y-4'>
+            <div className='flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center'>
+              <Select value={checkInPuCode} onValueChange={setCheckInPuCode}>
+                <SelectTrigger
+                  aria-label='Check-in polling unit'
+                  className='h-11 w-full min-w-0 sm:flex-1 [&>span]:truncate'
+                >
+                  <SelectValue placeholder='Select polling unit' />
+                </SelectTrigger>
+                <SelectContent>
+                  {(pollingUnitsQuery.data?.items ?? []).map((pu) => (
+                    <SelectItem key={pu.id} value={pu.code}>
+                      {pu.name} ({pu.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Button
+                type='button'
+                variant='outline'
+                size='lg'
+                className='h-11'
+                onClick={handleOptionalGps}
+              >
+                <Crosshair className='size-4' />
+                {checkInGps
+                  ? `${checkInGps.lat}, ${checkInGps.lng}`
+                  : t('Add GPS (Optional)', 'Add GPS (Optional)')}
+              </Button>
+            </div>
+
+            <div className='flex flex-wrap items-center gap-2'>
+              <Button
+                type='button'
+                size='lg'
+                data-testid='observer-checkin-button'
+                className='h-11 bg-emerald-600 text-white hover:bg-emerald-700'
+                disabled={
+                  checkInMutation.isPending ||
+                  checkInStatusQuery.data?.active?.polling_unit_code === checkInPuCode
+                }
+                onClick={() => checkInMutation.mutate()}
+              >
+                <MapPinCheck className='size-4' />
+                {checkInMutation.isPending
+                  ? t('Checking in...', 'Dey check in...')
+                  : t("I'm here — Check In", "I'm here — Check In")}
+              </Button>
+
+              {checkInStatusQuery.data?.active && (
+                <Button
+                  type='button'
+                  size='lg'
+                  variant='outline'
+                  data-testid='observer-checkout-button'
+                  className='h-11'
+                  disabled={checkOutMutation.isPending}
+                  onClick={() => checkOutMutation.mutate()}
+                >
+                  <LogOut className='size-4' />
+                  {checkOutMutation.isPending
+                    ? t('Checking out...', 'Dey check out...')
+                    : t('Check Out', 'Check Out')}
+                </Button>
+              )}
+            </div>
+
+            {Boolean(checkInStatusQuery.data?.history.length) && (
+              <div className='space-y-1.5 border-t pt-3'>
+                <p className='text-xs font-semibold text-muted-foreground'>
+                  {t('Check-In History (kept, never deleted):', 'Check-In History:')}
+                </p>
+                <div className='space-y-1 text-xs'>
+                  {checkInStatusQuery.data!.history.slice(0, 4).map((entry) => (
+                    <div
+                      key={entry.id}
+                      className='flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 px-2.5 py-1.5'
+                    >
+                      <span className='font-medium'>{entry.polling_unit_name}</span>
+                      <span className='text-muted-foreground'>
+                        In: {new Date(entry.checked_in_at).toLocaleTimeString()} ·{' '}
+                        {entry.checked_out_at
+                          ? `Out: ${new Date(entry.checked_out_at).toLocaleTimeString()}`
+                          : t('Active now', 'Dey there now')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs defaultValue='confirm-queue'>
         <TabsList>

@@ -43,6 +43,9 @@ export type ErrorCode =
   | "SELF_ALL_CLEAR_FORBIDDEN"
   | "ALL_CLEAR_BEFORE_ALERT"
   | "ALL_CLEAR_ALREADY_EXISTS"
+  | "POLLING_UNIT_NOT_FOUND"
+  | "ALREADY_CHECKED_IN"
+  | "NOT_CHECKED_IN"
   | "UNSUPPORTED_LANGUAGE"
   | "VALIDATION_ERROR";
 
@@ -110,6 +113,31 @@ export interface PollingUnit {
   latitude: number;
   longitude: number;
   distance_km?: number | null;
+  observer_present?: boolean;
+  observer_checked_in_at?: string | null;
+}
+
+export interface ObserverCheckInRequest {
+  polling_unit_code: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface ObserverCheckInRecord {
+  id: string;
+  polling_unit_code: string;
+  polling_unit_name: string;
+  latitude: number | null;
+  longitude: number | null;
+  checked_in_at: string;
+  checked_out_at: string | null;
+  is_active: boolean;
+  audit_hash?: string | null;
+}
+
+export interface ObserverCheckInStatusResponse {
+  active: ObserverCheckInRecord | null;
+  history: ObserverCheckInRecord[];
 }
 
 export interface PollingUnitListResponse {
@@ -280,6 +308,8 @@ export type AuditAction =
   | "NOTICE_CHECKED"
   | "ALERT_SENT"
   | "ALL_CLEAR_SENT"
+  | "OBSERVER_CHECKED_IN"
+  | "OBSERVER_CHECKED_OUT"
   | "EVIDENCE_EXPORTED";
 
 export interface AuditLogEntry {
@@ -457,6 +487,10 @@ interface StoredUser extends User {
   password: string;
 }
 
+interface StoredCheckIn extends ObserverCheckInRecord {
+  observer_id: string;
+}
+
 interface MockStore {
   users: StoredUser[];
   reports: ReportSummary[];
@@ -464,6 +498,7 @@ interface MockStore {
   noticeChecks: NoticeCheckResponse[];
   alerts: AlertRecord[];
   allClears: AllClearRecord[];
+  checkIns: StoredCheckIn[];
   media: Map<string, ReportMedia[]>;
   auditLogs: AuditLogEntry[];
   seq: number;
@@ -847,6 +882,7 @@ function createInitialStore(): MockStore {
     noticeChecks,
     alerts,
     allClears: [],
+    checkIns: [],
     media,
     auditLogs,
     seq: 100,
@@ -868,6 +904,7 @@ function loadPersistedStore(): MockStore {
     return {
       ...parsed,
       allClears: parsed.allClears ?? [],
+      checkIns: parsed.checkIns ?? [],
       media: new Map(parsed.media ?? []),
     };
   } catch {
@@ -1032,6 +1069,13 @@ export async function getPollingUnits(params?: {
     );
   }
 
+  const activeCheckInByCode = new Map<string, string>();
+  for (const ci of store.checkIns) {
+    if (ci.is_active && !activeCheckInByCode.has(ci.polling_unit_code)) {
+      activeCheckInByCode.set(ci.polling_unit_code, ci.checked_in_at);
+    }
+  }
+
   const query = params?.q?.trim().toLowerCase() ?? "";
   let results: PollingUnit[] = SEED_POLLING_UNITS.filter((pu) => {
     if (!query) return true;
@@ -1040,7 +1084,14 @@ export async function getPollingUnits(params?: {
       pu.code.toLowerCase().includes(query) ||
       pu.lga.toLowerCase().includes(query)
     );
-  }).map((pu) => ({ ...pu }));
+  }).map((pu) => {
+    const checkedInAt = activeCheckInByCode.get(pu.code) ?? null;
+    return {
+      ...pu,
+      observer_present: checkedInAt !== null,
+      observer_checked_in_at: checkedInAt,
+    };
+  });
 
   if (hasLat && hasLng) {
     const lat = params!.lat!;
@@ -1651,4 +1702,144 @@ export async function getAlerts(params?: {
     total: publicAlerts.length,
     lang,
   };
+}
+
+function toPublicCheckIn(ci: StoredCheckIn): ObserverCheckInRecord {
+  return {
+    id: ci.id,
+    polling_unit_code: ci.polling_unit_code,
+    polling_unit_name: ci.polling_unit_name,
+    latitude: ci.latitude,
+    longitude: ci.longitude,
+    checked_in_at: ci.checked_in_at,
+    checked_out_at: ci.checked_out_at,
+    is_active: ci.is_active,
+    audit_hash: ci.audit_hash ?? null,
+  };
+}
+
+export async function checkInObserver(
+  body: ObserverCheckInRequest,
+  token: string,
+): Promise<ObserverCheckInRecord> {
+  const user = requireAuth(token);
+  if (user.role !== "observer") {
+    throw new ApiError(
+      403,
+      "ROLE_NOT_ALLOWED",
+      "Only an observer account can check in at a polling unit.",
+    );
+  }
+  const hasLat = body.latitude !== undefined && body.latitude !== null;
+  const hasLng = body.longitude !== undefined && body.longitude !== null;
+  if (hasLat !== hasLng) {
+    throw new ApiError(
+      422,
+      "VALIDATION_ERROR",
+      "Both latitude and longitude must be provided together when sharing GPS.",
+    );
+  }
+  const pu = SEED_POLLING_UNITS.find(
+    (item) => item.code === body.polling_unit_code.trim(),
+  );
+  if (!pu) {
+    throw new ApiError(404, "POLLING_UNIT_NOT_FOUND", "Polling unit not found.");
+  }
+
+  const now = new Date().toISOString();
+  const active = store.checkIns.find(
+    (ci) => ci.observer_id === user.id && ci.is_active,
+  );
+  if (active) {
+    if (active.polling_unit_code === pu.code) {
+      throw new ApiError(
+        409,
+        "ALREADY_CHECKED_IN",
+        `You are already checked in at ${pu.name}.`,
+      );
+    }
+    active.is_active = false;
+    active.checked_out_at = now;
+    await appendAuditLog(
+      active.id,
+      user.id,
+      "OBSERVER_CHECKED_OUT",
+      `unit=${active.polling_unit_code}|auto_checkout=true`,
+    );
+  }
+
+  const ciId = nextUuid();
+  const audit = await appendAuditLog(
+    ciId,
+    user.id,
+    "OBSERVER_CHECKED_IN",
+    `unit=${pu.code}`,
+  );
+  const created: StoredCheckIn = {
+    id: ciId,
+    observer_id: user.id,
+    polling_unit_code: pu.code,
+    polling_unit_name: pu.name,
+    latitude: body.latitude ?? null,
+    longitude: body.longitude ?? null,
+    checked_in_at: now,
+    checked_out_at: null,
+    is_active: true,
+    audit_hash: audit.hash,
+  };
+  store.checkIns.unshift(created);
+  persistStore();
+  return toPublicCheckIn(created);
+}
+
+export async function checkOutObserver(
+  token: string,
+): Promise<ObserverCheckInRecord> {
+  const user = requireAuth(token);
+  if (user.role !== "observer") {
+    throw new ApiError(
+      403,
+      "ROLE_NOT_ALLOWED",
+      "Only an observer account can check out.",
+    );
+  }
+  const active = store.checkIns.find(
+    (ci) => ci.observer_id === user.id && ci.is_active,
+  );
+  if (!active) {
+    throw new ApiError(
+      409,
+      "NOT_CHECKED_IN",
+      "You are not currently checked in at any polling unit.",
+    );
+  }
+  active.is_active = false;
+  active.checked_out_at = new Date().toISOString();
+  const audit = await appendAuditLog(
+    active.id,
+    user.id,
+    "OBSERVER_CHECKED_OUT",
+    `unit=${active.polling_unit_code}|auto_checkout=false`,
+  );
+  active.audit_hash = audit.hash;
+  persistStore();
+  return toPublicCheckIn(active);
+}
+
+export async function getMyObserverCheckIn(
+  token: string,
+): Promise<ObserverCheckInStatusResponse> {
+  const user = requireAuth(token);
+  if (user.role !== "observer") {
+    throw new ApiError(
+      403,
+      "ROLE_NOT_ALLOWED",
+      "Only an observer account has check-in status.",
+    );
+  }
+  const history = store.checkIns
+    .filter((ci) => ci.observer_id === user.id)
+    .map(toPublicCheckIn);
+  const active = history.find((ci) => ci.is_active) ?? null;
+  return { active, history };
 }
