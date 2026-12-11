@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { healthCheck } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { useLayout } from '@/context/layout-provider'
 import {
@@ -36,6 +37,7 @@ export function AppSidebar() {
   const { pathname } = useLocation()
   const { t } = useLanguage()
   const { user } = useAuthStore()
+  const { enabled: demoEnabled } = useDemoStore()
   const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: healthCheck,
@@ -138,7 +140,7 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {!user && (
+        {!user && !demoEnabled && (
           <SidebarGroup>
             <SidebarGroupLabel>{t('Account', 'Account')}</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -177,17 +179,21 @@ export function AppSidebar() {
         <div className='flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground'>
           <span
             className={
-              healthQuery.data?.ok
-                ? 'size-2 rounded-full bg-emerald-600'
-                : 'size-2 rounded-full bg-amber-500'
+              demoEnabled
+                ? 'size-2 rounded-full bg-amber-500'
+                : healthQuery.data?.ok
+                  ? 'size-2 rounded-full bg-emerald-600'
+                  : 'size-2 rounded-full bg-amber-500'
             }
           />
           <span>
-            {healthQuery.data?.ok
-              ? t('Live API connected', 'Live API dey online')
-              : healthQuery.isLoading
-                ? t('Checking API...', 'Dey check API...')
-                : t('API unreachable', 'API no reach')}
+            {demoEnabled
+              ? t('Demo Mode (Seeded Data)', 'Demo Mode (Seeded Data)')
+              : healthQuery.data?.ok
+                ? t('Live API connected', 'Live API dey online')
+                : healthQuery.isLoading
+                  ? t('Checking API...', 'Dey check API...')
+                  : t('API unreachable', 'API no reach')}
           </span>
         </div>
       </SidebarFooter>

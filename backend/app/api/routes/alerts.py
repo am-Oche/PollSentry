@@ -48,6 +48,7 @@ async def list_public_alerts(
     stmt = (
         select(Alert, Report)
         .join(Report, col(Alert.report_id) == col(Report.id))
+        .where(col(Report.is_demo).is_(False))
         .order_by(col(Alert.created_at).desc())
     )
     if lga:

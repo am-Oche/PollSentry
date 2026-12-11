@@ -116,6 +116,7 @@ def _to_summary(
         suspect_label="alleged" if report.unblurred_face_index is not None else None,
         video_url=report.video_url,
         voice_url=report.voice_url,
+        is_demo=report.is_demo,
         confirmation_count=confirmation_count,
         notice_check_status=notice_check_status,
         created_at=report.created_at,
@@ -139,25 +140,24 @@ def _to_rejection_review_out(review: RejectionReview) -> RejectionReviewOut:
     )
 
 
-@router.post("", status_code=201, response_model=CreateReportResponse)
-@limiter.limit("10/minute")
-async def create_report(
-    request: Request,  # noqa: ARG001
+async def create_report_record(
     session: SessionDep,
-    current_user: ReporterUser,
+    *,
+    current_user: UserOut,
     storage: StorageDep,
-    polling_unit_name: Annotated[str, Form()],
-    polling_unit_code: Annotated[str, Form()],
-    latitude: Annotated[float, Form()],
-    longitude: Annotated[float, Form()],
-    what_happened: Annotated[str, Form(min_length=5)],
-    category: Annotated[ProblemCategory, Form()],
-    severity: Annotated[Severity, Form()],
-    photo: Annotated[UploadFile | None, File()] = None,
-    video: Annotated[UploadFile | None, File()] = None,
-    voice: Annotated[UploadFile | None, File()] = None,
+    polling_unit_name: str,
+    polling_unit_code: str,
+    latitude: float,
+    longitude: float,
+    what_happened: str,
+    category: ProblemCategory,
+    severity: Severity,
+    photo: UploadFile | None = None,
+    video: UploadFile | None = None,
+    voice: UploadFile | None = None,
+    is_demo: bool = False,
 ) -> CreateReportResponse:
-    """Create a report as a logged-in voter or observer, hashing uploaded photos via SHA-256."""
+    """Create a report record with silent photo SHA-256, face blur, EXIF strip, and audit entry."""
     reporter_uuid = ensure_user_row(session, current_user)
     pu = session.exec(
         select(PollingUnit).where(PollingUnit.code == polling_unit_code)
@@ -258,6 +258,7 @@ async def create_report(
         photo_size_kb_before=photo_size_kb_before,
         photo_size_kb_after=photo_size_kb_after,
         status="reported",
+        is_demo=is_demo,
         created_at=created_at,
     )
     session.add(report)
@@ -289,6 +290,43 @@ async def create_report(
     return CreateReportResponse(report=summary, pin=pin)
 
 
+@router.post("", status_code=201, response_model=CreateReportResponse)
+@limiter.limit("10/minute")
+async def create_report(
+    request: Request,  # noqa: ARG001
+    session: SessionDep,
+    current_user: ReporterUser,
+    storage: StorageDep,
+    polling_unit_name: Annotated[str, Form()],
+    polling_unit_code: Annotated[str, Form()],
+    latitude: Annotated[float, Form()],
+    longitude: Annotated[float, Form()],
+    what_happened: Annotated[str, Form(min_length=5)],
+    category: Annotated[ProblemCategory, Form()],
+    severity: Annotated[Severity, Form()],
+    photo: Annotated[UploadFile | None, File()] = None,
+    video: Annotated[UploadFile | None, File()] = None,
+    voice: Annotated[UploadFile | None, File()] = None,
+) -> CreateReportResponse:
+    """Create a report as a logged-in voter or observer, hashing uploaded photos via SHA-256."""
+    return await create_report_record(
+        session,
+        current_user=current_user,
+        storage=storage,
+        polling_unit_name=polling_unit_name,
+        polling_unit_code=polling_unit_code,
+        latitude=latitude,
+        longitude=longitude,
+        what_happened=what_happened,
+        category=category,
+        severity=severity,
+        photo=photo,
+        video=video,
+        voice=voice,
+        is_demo=False,
+    )
+
+
 def query_filtered_reports(
     session: SessionDep,
     *,
@@ -298,9 +336,16 @@ def query_filtered_reports(
     lga: str | None = None,
     polling_unit_code: str | None = None,
     include_original: bool = False,
+    is_demo: bool = False,
 ) -> list[ReportSummary]:
     """Query filtered reports with batch confirmation/notice counts (no reporter PII)."""
-    stmt = select(Report).order_by(col(Report.created_at).desc())
+    stmt = (
+        select(Report)
+        .where(col(Report.is_demo).is_(is_demo))
+        .order_by(col(Report.created_at).desc())
+    )
+    if is_demo:
+        stmt = stmt.where(col(Report.demo_cleared_at).is_(None))
     if status:
         stmt = stmt.where(Report.status == status)
     if severity:
@@ -391,7 +436,10 @@ async def list_rejected_pending_review(
 
     pending_reports = session.exec(
         select(Report)
-        .where(Report.status == "rejection_pending_review")
+        .where(
+            Report.status == "rejection_pending_review",
+            col(Report.is_demo).is_(False),
+        )
         .order_by(col(Report.created_at).desc())
     ).all()
 
@@ -423,11 +471,19 @@ async def list_rejected_pending_review(
 
 
 def build_report_detail(
-    id: UUID, session: SessionDep, *, include_original: bool = False
+    id: UUID,
+    session: SessionDep,
+    *,
+    include_original: bool = False,
+    require_demo: bool | None = None,
 ) -> ReportDetail:
     """Load full ReportDetail for a single report ID."""
     report = session.get(Report, id)
     if not report:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+    if require_demo is False and report.is_demo:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+    if require_demo is True and (not report.is_demo or report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
     confirmations = session.exec(
@@ -545,7 +601,9 @@ async def get_report(
     include_original = bool(
         current_user and current_user.role in ("observer", "admin")
     )
-    return build_report_detail(id, session, include_original=include_original)
+    return build_report_detail(
+        id, session, include_original=include_original, require_demo=False
+    )
 
 
 @router.get("/{id}/evidence-pack", tags=["Admin"], response_model=EvidencePackOut)
@@ -557,7 +615,7 @@ async def export_evidence_pack(
 ) -> EvidencePackOut:
     """Admin-only downloadable evidence pack (report + SHA-256 + confirmations + notice check + audit log)."""
     report = session.get(Report, id)
-    if not report:
+    if not report or report.is_demo:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
     admin_uuid = ensure_user_row(session, current_user)
@@ -594,20 +652,17 @@ async def export_evidence_pack(
     )
 
 
-@router.post(
-    "/{id}/confirm",
-    tags=["Confirm & Notice Check"],
-    response_model=ConfirmReportResponse,
-)
-async def confirm_report(
+def confirm_report_record(
     id: UUID,
     session: SessionDep,
-    current_user: ObserverUser,
+    *,
+    current_user: UserOut,
     payload: ConfirmReportRequest | None = None,
+    require_demo: bool = False,
 ) -> ConfirmReportResponse:
     """Confirm a report as a second, different observer (never the original reporter)."""
     report = session.get(Report, id)
-    if not report:
+    if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
     confirmer_uuid = ensure_user_row(session, current_user)
@@ -688,19 +743,33 @@ async def confirm_report(
 
 
 @router.post(
-    "/{id}/notice-check",
+    "/{id}/confirm",
     tags=["Confirm & Notice Check"],
-    response_model=NoticeCheckOut,
+    response_model=ConfirmReportResponse,
 )
-async def run_notice_check(
+async def confirm_report(
     id: UUID,
     session: SessionDep,
-    current_user: ObserverOrAdminUser,
+    current_user: ObserverUser,
+    payload: ConfirmReportRequest | None = None,
+) -> ConfirmReportResponse:
+    """Confirm a report as a second, different observer (never the original reporter)."""
+    return confirm_report_record(
+        id, session, current_user=current_user, payload=payload, require_demo=False
+    )
+
+
+def run_notice_check_record(
+    id: UUID,
+    session: SessionDep,
+    *,
+    current_user: UserOut,
     payload: NoticeCheckRequest | None = None,
+    require_demo: bool = False,
 ) -> NoticeCheckOut:
     """Compare report text against seeded INEC notices; never invent a match."""
     report = session.get(Report, id)
-    if not report:
+    if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
     actor_uuid = ensure_user_row(session, current_user)
@@ -751,19 +820,33 @@ async def run_notice_check(
 
 
 @router.post(
-    "/{id}/reject",
+    "/{id}/notice-check",
     tags=["Confirm & Notice Check"],
-    response_model=RejectReportResponse,
+    response_model=NoticeCheckOut,
 )
-async def reject_report(
+async def run_notice_check(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,
+    payload: NoticeCheckRequest | None = None,
+) -> NoticeCheckOut:
+    """Compare report text against seeded INEC notices; never invent a match."""
+    return run_notice_check_record(
+        id, session, current_user=current_user, payload=payload, require_demo=False
+    )
+
+
+def reject_report_record(
     id: UUID,
     payload: RejectReportRequest,
     session: SessionDep,
-    current_user: ObserverUser,
+    *,
+    current_user: UserOut,
+    require_demo: bool = False,
 ) -> RejectReportResponse:
     """Reject a fake or invalid report as a different observer with a reason."""
     report = session.get(Report, id)
-    if not report:
+    if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
     rejector_uuid = ensure_user_row(session, current_user)
@@ -811,6 +894,23 @@ async def reject_report(
         reason=reason,
         rejected_by=rejector_uuid,
         audit_hash=audit_entry.hash,
+    )
+
+
+@router.post(
+    "/{id}/reject",
+    tags=["Confirm & Notice Check"],
+    response_model=RejectReportResponse,
+)
+async def reject_report(
+    id: UUID,
+    payload: RejectReportRequest,
+    session: SessionDep,
+    current_user: ObserverUser,
+) -> RejectReportResponse:
+    """Reject a fake or invalid report as a different observer with a reason."""
+    return reject_report_record(
+        id, payload, session, current_user=current_user, require_demo=False
     )
 
 
@@ -1019,21 +1119,17 @@ async def unblur_suspect(
     )
 
 
-@router.post(
-    "/{id}/alert",
-    tags=["Alerts"],
-    status_code=201,
-    response_model=AlertRecordOut,
-)
-async def create_alert(
+def create_alert_record(
     id: UUID,
     session: SessionDep,
-    current_user: ObserverOrAdminUser,
+    *,
+    current_user: UserOut,
     payload: CreateAlertRequest | None = None,
+    require_demo: bool = False,
 ) -> AlertRecordOut:
     """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
     report = session.get(Report, id)
-    if not report:
+    if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
     existing_alert = session.exec(
@@ -1126,4 +1222,22 @@ async def create_alert(
         translations=translations,
         audio_urls=AlertAudioUrls(**audio_urls),
         created_at=alert_row.created_at,
+    )
+
+
+@router.post(
+    "/{id}/alert",
+    tags=["Alerts"],
+    status_code=201,
+    response_model=AlertRecordOut,
+)
+async def create_alert(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,
+    payload: CreateAlertRequest | None = None,
+) -> AlertRecordOut:
+    """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
+    return create_alert_record(
+        id, session, current_user=current_user, payload=payload, require_demo=False
     )

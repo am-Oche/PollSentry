@@ -22,6 +22,7 @@ import {
   type Severity,
 } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { DataTableColumnHeader, DataTablePagination } from '@/components/data-table'
 import { DataTableViewOptions } from '@/components/data-table/view-options'
@@ -57,6 +58,7 @@ export const Route = createFileRoute('/admin')({
 function AdminScreen() {
   const { t } = useLanguage()
   const { user, accessToken } = useAuthStore()
+  const { enabled: demoEnabled } = useDemoStore()
 
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
@@ -65,7 +67,7 @@ function AdminScreen() {
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [exportingId, setExportingId] = useState<string | null>(null)
 
-  const isAdmin = Boolean(user?.role === 'admin' && accessToken)
+  const isAdmin = Boolean(!demoEnabled && user?.role === 'admin' && accessToken)
 
   const reportsQuery = useQuery({
     queryKey: ['admin', 'reports', statusFilter, severityFilter, lgaFilter],
@@ -208,6 +210,30 @@ function AdminScreen() {
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
   })
+
+  if (demoEnabled) {
+    return (
+      <div className='mx-auto max-w-xl py-8'>
+        <Card>
+          <CardHeader>
+            <CardTitle className='flex items-center gap-2'>
+              <ShieldAlert className='size-5' />
+              {t(
+                'Admin View Disabled in Demo Mode',
+                'Admin View No Dey Work for Demo Mode'
+              )}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'Demo data never mixes with real Admin data. Exit Demo Mode and sign in as an admin to view real team reports and export evidence packs.',
+                'Demo data no dey mix with real Admin data. Comot Demo Mode and login as admin to see real reports.'
+              )}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+    )
+  }
 
   if (!isAdmin) {
     return (

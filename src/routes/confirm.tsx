@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
@@ -31,6 +31,7 @@ import {
   type ReportStatus,
 } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import { DEMO_OBSERVER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { DataTableColumnHeader } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
@@ -94,7 +95,10 @@ function getDangerLevel(confirmedCount: number): {
 function ConfirmScreen() {
   const { t } = useLanguage()
   const { user, accessToken } = useAuthStore()
+  const { enabled: demoEnabled } = useDemoStore()
   const queryClient = useQueryClient()
+
+  const effectiveUser = demoEnabled ? DEMO_OBSERVER_USER : user
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [confirmNote, setConfirmNote] = useState('')
@@ -103,8 +107,12 @@ function ConfirmScreen() {
     { id: 'confirmedReports', desc: true },
   ])
 
+  useEffect(() => {
+    setSelectedId(null)
+  }, [demoEnabled])
+
   const reportsQuery = useQuery({
-    queryKey: ['reports', 'confirm-screen'],
+    queryKey: ['reports', 'confirm-screen', demoEnabled],
     queryFn: () => getReports(),
   })
 
@@ -112,7 +120,7 @@ function ConfirmScreen() {
   const activeId = selectedId ?? reports[0]?.id ?? null
 
   const detailQuery = useQuery({
-    queryKey: ['report', activeId],
+    queryKey: ['report', activeId, demoEnabled],
     queryFn: () => getReportById(activeId!),
     enabled: Boolean(activeId),
   })
@@ -318,19 +326,21 @@ function ConfirmScreen() {
     getSortedRowModel: getSortedRowModel(),
   })
 
-  const isObserver = user?.role === 'observer'
+  const isObserver = effectiveUser?.role === 'observer'
   const canModerate = Boolean(
-    user && (user.role === 'observer' || user.role === 'admin')
+    effectiveUser &&
+      (effectiveUser.role === 'observer' || effectiveUser.role === 'admin')
   )
   const isOwnReport = Boolean(
-    user && activeReport && user.id === activeReport.reporter_id
+    effectiveUser && activeReport && effectiveUser.id === activeReport.reporter_id
   )
   const canConfirmOrReject = Boolean(
     isObserver &&
       activeReport &&
       !isOwnReport &&
       activeReport.status !== 'alerted' &&
-      activeReport.status !== 'rejected'
+      activeReport.status !== 'rejected' &&
+      activeReport.status !== 'rejection_pending_review'
   )
 
   const fakeNoticeBlocked = Boolean(
@@ -350,6 +360,7 @@ function ConfirmScreen() {
     reported: t('1. Unverified', '1. Unverified'),
     confirmed: t('2. Confirmed', '2. Confirmed'),
     alerted: t('3. Alert Sent', '3. Alert Sent'),
+    rejection_pending_review: t('Pending 2nd Review', 'Pending 2nd Review'),
     rejected: t('Rejected', 'Rejected'),
   }
 
@@ -375,12 +386,21 @@ function ConfirmScreen() {
           </p>
         </div>
 
-        {!isObserver && (
-          <Button asChild size='lg' className='h-11'>
-            <Link to='/sign-in'>
-              {t('Sign in as Observer', 'Login as Observer')}
-            </Link>
-          </Button>
+        {demoEnabled ? (
+          <Badge variant='secondary' className='text-xs'>
+            {t(
+              `Demo Observer (${DEMO_OBSERVER_USER.email})`,
+              `Demo Observer (${DEMO_OBSERVER_USER.email})`
+            )}
+          </Badge>
+        ) : (
+          !isObserver && (
+            <Button asChild size='lg' className='h-11'>
+              <Link to='/sign-in'>
+                {t('Sign in as Observer', 'Login as Observer')}
+              </Link>
+            </Button>
+          )
         )}
       </div>
 

@@ -84,11 +84,13 @@ def test_supabase_sql_migration_complete() -> None:
         [
             (migrations_dir / "0001_init_pollsentry.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0003_steps14_15.sql").read_text(encoding="utf-8"),
+            (migrations_dir / "0004_demo_mode.sql").read_text(encoding="utf-8"),
         ]
     )
     for tbl in EXPECTED_TABLES:
         assert f"create table if not exists public.{tbl}" in sql
         assert f"alter table public.{tbl} enable row level security;" in sql
+    assert "add column if not exists is_demo" in sql
     assert "trg_prevent_self_confirmation" in sql
     assert "trg_audit_log_no_update" in sql
     assert "FCT/AMAC/01/001" in sql

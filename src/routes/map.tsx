@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowRight, MapPin } from 'lucide-react'
@@ -9,6 +9,7 @@ import {
   type ReportSummary,
   type Severity,
 } from '@/lib/api'
+import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { LeafletMap } from '@/components/leaflet-map'
 import { Badge } from '@/components/ui/badge'
@@ -36,19 +37,25 @@ const STATUS_BADGE: Record<ReportStatus, string> = {
   reported: 'bg-slate-500 text-white',
   confirmed: 'bg-yellow-500 text-slate-950',
   alerted: 'bg-green-600 text-white',
+  rejection_pending_review: 'bg-orange-500 text-white',
   rejected: 'bg-red-600 text-white',
 }
 
 function MapScreen() {
   const { t } = useLanguage()
+  const { enabled: demoEnabled } = useDemoStore()
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
   const [selectedReport, setSelectedReport] = useState<ReportSummary | null>(
     null
   )
 
+  useEffect(() => {
+    setSelectedReport(null)
+  }, [demoEnabled])
+
   const reportsQuery = useQuery({
-    queryKey: ['reports', statusFilter, severityFilter],
+    queryKey: ['reports', statusFilter, severityFilter, demoEnabled],
     queryFn: () =>
       getReports({
         status: statusFilter === 'all' ? undefined : statusFilter,

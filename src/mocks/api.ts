@@ -15,7 +15,12 @@ export type ProblemCategory =
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
-export type ReportStatus = "reported" | "confirmed" | "alerted";
+export type ReportStatus =
+  | "reported"
+  | "confirmed"
+  | "alerted"
+  | "rejection_pending_review"
+  | "rejected";
 
 export type AlertLang = "pcm" | "ha" | "yo" | "ig" | "en";
 
@@ -33,6 +38,7 @@ export type ErrorCode =
   | "NO_NOTICE_CONTENT"
   | "ALERT_BEFORE_CONFIRM"
   | "NOTICE_CHECK_REQUIRED"
+  | "FAKE_NOTICE_UNVERIFIED"
   | "ALERT_ALREADY_EXISTS"
   | "UNSUPPORTED_LANGUAGE"
   | "VALIDATION_ERROR";
@@ -136,10 +142,12 @@ export interface ReportSummary {
   category: ProblemCategory;
   severity: Severity;
   status: ReportStatus;
+  rejection_reason?: string | null;
   photo_sha256: string | null;
   photo_url: string | null;
   video_url: string | null;
   voice_url: string | null;
+  is_demo?: boolean;
   confirmation_count: number;
   notice_check_status: "not_run" | NoticeCheckResult;
   created_at: string;
@@ -254,6 +262,7 @@ export interface AlertListResponse {
 export type AuditAction =
   | "REPORT_CREATED"
   | "REPORT_CONFIRMED"
+  | "REPORT_REJECTED"
   | "NOTICE_CHECKED"
   | "ALERT_SENT"
   | "EVIDENCE_EXPORTED";
@@ -382,47 +391,48 @@ interface SeedNotice {
 export const SEED_NOTICES: SeedNotice[] = [
   {
     id: "99999999-0000-4000-8000-000000000001",
-    title: "INEC Official Notice on Voting Hours (8:30 AM - 2:30 PM)",
+    title: "[Demo Sample] INEC Voter Education: Voting Hours (8:30 AM - 2:30 PM)",
     body_text:
-      "Accreditation and voting run from 8:30 AM to 2:30 PM. All voters in the queue by 2:30 PM must be allowed to vote.",
+      "Demo sample based on INEC voter education: accreditation and voting run from 8:30 AM to 2:30 PM. All voters in the queue by 2:30 PM may vote.",
     keywords: ["8:30", "2:30", "voting hours", "close at 12", "closing time"],
-    source_url: "https://inecnigeria.org/notices/voting-hours-2026",
+    source_url: "https://www.inecnigeria.org/voters/education",
     issued_at: "2026-11-25T09:00:00Z",
   },
   {
     id: "99999999-0000-4000-8000-000000000002",
-    title: "INEC Guidelines on BVAS Accreditation & PVC Requirement",
+    title: "[Demo Sample] INEC PVC & BVAS Accreditation Guidelines",
     body_text:
-      "Only voters with a valid Permanent Voter Card (PVC) verified by BVAS may cast a ballot. No manual accreditation without commission approval.",
+      "Demo sample based on INEC PVC/BVAS policy: only voters with a valid Permanent Voter Card (PVC) verified by BVAS may cast a ballot. No manual accreditation without commission approval.",
     keywords: ["bvas", "pvc", "manual accreditation", "permanent voter card"],
-    source_url: "https://inecnigeria.org/notices/bvas-pvc-guidelines",
+    source_url:
+      "https://www.inecnigeria.org/press/devolution-of-permanent-voter-card-pvc-collection-to-registration-areas-wards-na",
     issued_at: "2026-11-26T10:00:00Z",
   },
   {
     id: "99999999-0000-4000-8000-000000000003",
-    title: "INEC Notice on FCT Polling Unit Relocations",
+    title: "[Demo Sample] INEC Polling Unit Locator & Relocations",
     body_text:
-      "Official polling unit relocations are published exclusively on inecnigeria.org 48 hours before election day. Flyers claiming unannounced shifts are unauthorized.",
+      "Demo sample referencing INEC's polling unit locator: verify official polling unit locations and any approved shifts on cvr.inecnigeria.org/locator.",
     keywords: ["relocat", "moved polling unit", "shifted", "flyer"],
-    source_url: "https://inecnigeria.org/notices/fct-pu-relocations",
+    source_url: "https://cvr.inecnigeria.org/locator",
     issued_at: "2026-11-28T12:00:00Z",
   },
   {
     id: "99999999-0000-4000-8000-000000000004",
-    title: "INEC Directive on Form EC8A Display at Polling Units",
+    title: "[Demo Sample] INEC IReV Portal & Form EC8A Display",
     body_text:
-      "Presiding officers must sign, stamp, and paste a copy of Form EC8A in a visible spot at the polling unit immediately after counting.",
+      "Demo sample referencing INEC IReV: presiding officers sign, stamp, and paste Form EC8A at the polling unit and transmit results to IReV.",
     keywords: ["ec8a", "result sheet", "paste", "presiding officer"],
-    source_url: "https://inecnigeria.org/notices/ec8a-display",
+    source_url: "https://inecelectionresults.ng/",
     issued_at: "2026-11-29T14:00:00Z",
   },
   {
     id: "99999999-0000-4000-8000-000000000005",
-    title: "INEC Advisory Against Cash Inducement Near Polling Booths",
+    title: "[Demo Sample] INEC Election Calendar & Anti-Vote-Buying Conduct",
     body_text:
-      "Buying or selling votes and displaying party cash within 300 metres of a polling unit is an electoral offence.",
+      "Demo sample referencing INEC election conduct rules: buying or selling votes and cash inducement near a polling unit is an electoral offence.",
     keywords: ["vote buying", "cash", "inducement", "sharing money"],
-    source_url: "https://inecnigeria.org/notices/anti-vote-buying",
+    source_url: "https://www.inecnigeria.org/elections/calendar",
     issued_at: "2026-11-30T08:00:00Z",
   },
 ];
@@ -563,7 +573,7 @@ function createInitialStore(): MockStore {
   const users: StoredUser[] = [
     {
       id: voterId,
-      email: "voter@pollsentry.ng",
+      email: "demo-voter@pollsentry.ng",
       password: "Password123!",
       role: "voter",
       polling_unit_code: "FCT/AMAC/01/001",
@@ -571,7 +581,7 @@ function createInitialStore(): MockStore {
     },
     {
       id: observer1Id,
-      email: "observer1@pollsentry.ng",
+      email: "demo-observer@pollsentry.ng",
       password: "Password123!",
       role: "observer",
       polling_unit_code: "FCT/AMAC/01/001",
@@ -617,9 +627,10 @@ function createInitialStore(): MockStore {
       status: "reported",
       photo_sha256:
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      photo_url: "https://mock-storage.pollsentry.ng/photos/wuse2-gate.jpg",
+      photo_url: null,
       video_url: null,
-      voice_url: "https://mock-storage.pollsentry.ng/voice/wuse2-note.webm",
+      voice_url: null,
+      is_demo: true,
       confirmation_count: 0,
       notice_check_status: "not_run",
       created_at: "2026-12-03T09:15:00Z",
@@ -640,9 +651,10 @@ function createInitialStore(): MockStore {
       status: "confirmed",
       photo_sha256:
         "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-      photo_url: "https://mock-storage.pollsentry.ng/photos/garki-queue.jpg",
+      photo_url: null,
       video_url: null,
       voice_url: null,
+      is_demo: true,
       confirmation_count: 1,
       notice_check_status: "matched",
       created_at: "2026-12-03T09:40:00Z",
@@ -663,9 +675,10 @@ function createInitialStore(): MockStore {
       status: "alerted",
       photo_sha256:
         "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
-      photo_url: "https://mock-storage.pollsentry.ng/photos/maitama-flyer.jpg",
+      photo_url: null,
       video_url: null,
       voice_url: null,
+      is_demo: true,
       confirmation_count: 2,
       notice_check_status: "matched",
       created_at: "2026-12-03T10:05:00Z",
@@ -688,6 +701,7 @@ function createInitialStore(): MockStore {
       photo_url: null,
       video_url: null,
       voice_url: null,
+      is_demo: true,
       confirmation_count: 0,
       notice_check_status: "not_run",
       created_at: "2026-12-03T11:10:00Z",
@@ -761,40 +775,6 @@ function createInitialStore(): MockStore {
   ];
 
   const media = new Map<string, ReportMedia[]>();
-  media.set(report1Id, [
-    {
-      id: "m1111111-0000-4000-8000-000000000001",
-      file_type: "photo",
-      playback_url: "https://mock-storage.pollsentry.ng/photos/wuse2-gate.jpg",
-      sha256: reports[0].photo_sha256,
-      created_at: "2026-12-03T09:15:00Z",
-    },
-    {
-      id: "m1111111-0000-4000-8000-000000000002",
-      file_type: "voice",
-      playback_url: "https://mock-storage.pollsentry.ng/voice/wuse2-note.webm",
-      sha256: null,
-      created_at: "2026-12-03T09:15:00Z",
-    },
-  ]);
-  media.set(report2Id, [
-    {
-      id: "m1111111-0000-4000-8000-000000000003",
-      file_type: "photo",
-      playback_url: "https://mock-storage.pollsentry.ng/photos/garki-queue.jpg",
-      sha256: reports[1].photo_sha256,
-      created_at: "2026-12-03T09:40:00Z",
-    },
-  ]);
-  media.set(report3Id, [
-    {
-      id: "m1111111-0000-4000-8000-000000000004",
-      file_type: "photo",
-      playback_url: "https://mock-storage.pollsentry.ng/photos/maitama-flyer.jpg",
-      sha256: reports[2].photo_sha256,
-      created_at: "2026-12-03T10:05:00Z",
-    },
-  ]);
 
   const auditLogs: AuditLogEntry[] = [
     {
@@ -840,10 +820,44 @@ function createInitialStore(): MockStore {
   };
 }
 
-let store: MockStore = createInitialStore();
+export const DEMO_VOTER_TOKEN = "mock-jwt-22222222-0000-4000-8000-000000000001";
+export const DEMO_OBSERVER_TOKEN = "mock-jwt-22222222-0000-4000-8000-000000000002";
+
+const MOCK_STORAGE_KEY = "pollsentry_demo_mock_v1";
+
+function loadPersistedStore(): MockStore {
+  try {
+    const raw = localStorage.getItem(MOCK_STORAGE_KEY);
+    if (!raw) return createInitialStore();
+    const parsed = JSON.parse(raw) as Omit<MockStore, "media"> & {
+      media?: [string, ReportMedia[]][];
+    };
+    return {
+      ...parsed,
+      media: new Map(parsed.media ?? []),
+    };
+  } catch {
+    return createInitialStore();
+  }
+}
+
+function persistStore(): void {
+  try {
+    const serializable = {
+      ...store,
+      media: Array.from(store.media.entries()),
+    };
+    localStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify(serializable));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let store: MockStore = loadPersistedStore();
 
 export function resetMockStore(): void {
   store = createInitialStore();
+  persistStore();
 }
 
 function nextUuid(): string {
@@ -1093,6 +1107,7 @@ export async function createReport(
     photo_url: photoUrl,
     video_url: videoUrl,
     voice_url: voiceUrl,
+    is_demo: true,
     confirmation_count: 0,
     notice_check_status: "not_run",
     created_at: createdAt,
@@ -1106,6 +1121,7 @@ export async function createReport(
     "REPORT_CREATED",
     photoSha256 ?? "no-photo",
   );
+  persistStore();
 
   return {
     report: { ...report },
@@ -1238,11 +1254,67 @@ export async function confirmReport(
     "REPORT_CONFIRMED",
     confirmation.id,
   );
+  persistStore();
 
   return {
     report_id: id,
     status: report.status,
     confirmation,
+    audit_hash: audit.hash,
+  };
+}
+
+export async function rejectReport(
+  id: string,
+  body: { reason: string },
+  token: string,
+): Promise<{
+  report_id: string;
+  status: ReportStatus;
+  reason: string;
+  rejected_by: string;
+  audit_hash: string;
+}> {
+  const user = requireAuth(token);
+  if (user.role !== "observer") {
+    throw new ApiError(
+      403,
+      "ROLE_NOT_ALLOWED",
+      "Only an observer account can reject a report.",
+    );
+  }
+  const report = store.reports.find((r) => r.id === id);
+  if (!report) {
+    throw new ApiError(404, "REPORT_NOT_FOUND", "Report not found.");
+  }
+  if (report.reporter_id === user.id) {
+    throw new ApiError(
+      403,
+      "SELF_CONFIRMATION_FORBIDDEN",
+      "A different observer must review this report. You cannot reject your own report.",
+    );
+  }
+  if (
+    report.status === "alerted" ||
+    report.status === "rejected" ||
+    report.status === "rejection_pending_review"
+  ) {
+    throw new ApiError(
+      409,
+      "INVALID_STATUS_TRANSITION",
+      `Cannot reject a report with status '${report.status}'.`,
+    );
+  }
+  const reason = body.reason.trim();
+  report.status = "rejection_pending_review";
+  report.rejection_reason = reason;
+  const audit = await appendAuditLog(id, user.id, "REPORT_REJECTED", reason);
+  persistStore();
+  return {
+    report_id: id,
+    status: "rejection_pending_review",
+    reason,
+    rejected_by: user.id,
     audit_hash: audit.hash,
   };
 }
@@ -1309,6 +1381,7 @@ export async function runNoticeCheck(
 
   report.notice_check_status = check.result;
   await appendAuditLog(id, user.id, "NOTICE_CHECKED", check.result);
+  persistStore();
 
   return { ...check };
 }
@@ -1357,6 +1430,17 @@ export async function createAlert(
     );
   }
 
+  if (
+    report.category === "fake_inec_notice" &&
+    noticeCheck.result !== "matched"
+  ) {
+    throw new ApiError(
+      409,
+      "FAKE_NOTICE_UNVERIFIED",
+      "A fake_inec_notice report requires a matched official notice check before sending an alert.",
+    );
+  }
+
   const alert: AlertRecord = {
     id: nextUuid(),
     report_id: id,
@@ -1379,6 +1463,7 @@ export async function createAlert(
   store.alerts.unshift(alert);
   report.status = "alerted";
   await appendAuditLog(id, user.id, "ALERT_SENT", alert.id);
+  persistStore();
 
   return { ...alert };
 }

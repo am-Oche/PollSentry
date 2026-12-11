@@ -69,6 +69,10 @@ class Report(SQLModel, table=True):
     rejection_reason: str | None = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    is_demo: bool = Field(default=False, index=True)
+    demo_cleared_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     created_at: datetime = Field(
         default_factory=utc_now,
         sa_column=Column(DateTime(timezone=True), nullable=False),

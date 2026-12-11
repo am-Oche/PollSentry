@@ -1,8 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { BellRing, Share2, Volume2 } from 'lucide-react'
-import { getAlerts, mediaUrl, type AlertLang } from '@/lib/api'
+import { BellRing, Copy, Share2, Volume2 } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  getAlerts,
+  mediaUrl,
+  type AlertLang,
+  type PublicAlert,
+} from '@/lib/api'
+import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,12 +43,13 @@ const ALERT_LANG_LABELS: Record<AlertLang, string> = {
 
 function AlertsScreen() {
   const { t } = useLanguage()
+  const { enabled: demoEnabled } = useDemoStore()
   const [alertLang, setAlertLang] = useState<AlertLang>('pcm')
   const [lgaFilter, setLgaFilter] = useState('all')
   const [puFilter, setPuFilter] = useState('')
 
   const alertsQuery = useQuery({
-    queryKey: ['alerts', alertLang, lgaFilter],
+    queryKey: ['alerts', alertLang, lgaFilter, demoEnabled],
     queryFn: () =>
       getAlerts({
         lang: alertLang,
@@ -63,6 +71,34 @@ function AlertsScreen() {
   function playAudio(url: string) {
     const audio = new Audio(url)
     void audio.play()
+  }
+
+  async function handleShareAlert(alert: PublicAlert) {
+    const shareText = `PollSentry Alert (${alert.polling_unit_name}): ${alert.text}`
+    const shareUrl = window.location.href
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `PollSentry Alert — ${alert.polling_unit_name}`,
+          text: shareText,
+          url: shareUrl,
+        })
+        return
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return
+        }
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`)
+      toast.success(
+        t('Alert copied to clipboard for sharing.', 'Alert don copy so you fit share am.')
+      )
+    } catch {
+      toast.info(shareText)
+    }
   }
 
   return (
@@ -137,9 +173,6 @@ function AlertsScreen() {
       )}
       <div className='space-y-4'>
         {filteredAlerts.map((alert) => {
-          const waHref = `https://wa.me/?text=${encodeURIComponent(
-            `PollSentry Alert (${alert.polling_unit_name}): ${alert.text}`
-          )}`
           const resolvedAudio = mediaUrl(alert.audio_url)
           return (
             <Card key={alert.id} className='border-green-600/30'>
@@ -183,11 +216,20 @@ function AlertsScreen() {
                     </Button>
                   )}
 
-                  <Button asChild size='lg' variant='secondary' className='h-11'>
-                    <a href={waHref} target='_blank' rel='noreferrer'>
+                  <Button
+                    type='button'
+                    size='lg'
+                    variant='secondary'
+                    className='h-11'
+                    onClick={() => handleShareAlert(alert)}
+                  >
+                    {typeof navigator !== 'undefined' &&
+                    typeof navigator.share === 'function' ? (
                       <Share2 className='size-4' />
-                      {t('Share on WhatsApp', 'Share for WhatsApp')}
-                    </a>
+                    ) : (
+                      <Copy className='size-4' />
+                    )}
+                    {t('Share Alert', 'Share Alert')}
                   </Button>
                 </div>
               </CardContent>

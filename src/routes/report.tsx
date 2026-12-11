@@ -19,6 +19,7 @@ import {
   type Severity,
 } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import { DEMO_VOTER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { AuthDialog } from '@/components/auth-dialog'
 import { LeafletMap } from '@/components/leaflet-map'
@@ -49,6 +50,7 @@ export const Route = createFileRoute('/report')({
 function ReportScreen() {
   const { t } = useLanguage()
   const { user, accessToken } = useAuthStore()
+  const { enabled: demoEnabled } = useDemoStore()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -74,7 +76,7 @@ function ReportScreen() {
   const chunksRef = useRef<Blob[]>([])
 
   const puQuery = useQuery({
-    queryKey: ['polling-units', puSearch, gpsCoords?.lat, gpsCoords?.lng],
+    queryKey: ['polling-units', puSearch, gpsCoords?.lat, gpsCoords?.lng, demoEnabled],
     queryFn: () =>
       getPollingUnits({
         q: puSearch,
@@ -202,7 +204,7 @@ function ReportScreen() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!user || !accessToken) {
+    if (!demoEnabled && (!user || !accessToken)) {
       setAuthOpen(true)
       return
     }
@@ -223,10 +225,19 @@ function ReportScreen() {
             )}
           </p>
         </div>
-        {!user && (
-          <Button type='button' onClick={() => setAuthOpen(true)}>
-            {t('Sign in to Report', 'Login to Report')}
-          </Button>
+        {demoEnabled ? (
+          <Badge variant='secondary' className='text-xs'>
+            {t(
+              `Demo Voter (${DEMO_VOTER_USER.email})`,
+              `Demo Voter (${DEMO_VOTER_USER.email})`
+            )}
+          </Badge>
+        ) : (
+          !user && (
+            <Button type='button' onClick={() => setAuthOpen(true)}>
+              {t('Sign in to Report', 'Login to Report')}
+            </Button>
+          )
         )}
       </div>
 

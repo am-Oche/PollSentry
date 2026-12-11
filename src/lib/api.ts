@@ -1,6 +1,11 @@
+import * as mockApi from '@/mocks/api'
+import { useDemoStore } from '@/stores/demo-store'
+
 /**
  * Real PollSentry API client matching openapi.yaml.
  * Calls the FastAPI backend at VITE_API_URL (default http://127.0.0.1:8000).
+ * When Demo Mode is ON, routes strictly to /demo/* endpoints (falling back to
+ * src/mocks/api.ts only when the backend server is unreachable).
  */
 
 export const API_BASE_URL = (
@@ -25,7 +30,12 @@ export type ProblemCategory =
 
 export type Severity = 'low' | 'medium' | 'high' | 'critical'
 
-export type ReportStatus = 'reported' | 'confirmed' | 'alerted' | 'rejected'
+export type ReportStatus =
+  | 'reported'
+  | 'confirmed'
+  | 'alerted'
+  | 'rejection_pending_review'
+  | 'rejected'
 
 export type AlertLang = 'pcm' | 'ha' | 'yo' | 'ig' | 'en'
 
@@ -143,6 +153,7 @@ export interface ReportSummary {
   photo_url: string | null
   video_url: string | null
   voice_url: string | null
+  is_demo?: boolean
   confirmation_count: number
   notice_check_status: 'not_run' | NoticeCheckResult
   created_at: string
@@ -310,6 +321,14 @@ export interface EvidencePackOut {
   audit_chain_integrity: AuditIntegrityOut
 }
 
+export interface DemoResetResponse {
+  ok: boolean
+  reports_seeded: number
+  alerts_seeded: number
+  demo_voter: User
+  demo_observer: User
+}
+
 function buildQuery(
   params?: Record<string, string | number | undefined | null>
 ): string {
@@ -386,20 +405,75 @@ export async function getMe(token: string): Promise<User> {
   return request<User>('/auth/me', { token })
 }
 
+function isDemoActive(): boolean {
+  return useDemoStore.getState().enabled
+}
+
+async function withDemoFallback<T>(
+  backendFn: () => Promise<T>,
+  mockFn: () => Promise<T>
+): Promise<T> {
+  try {
+    const res = await backendFn()
+    useDemoStore.getState().setUsingLocalFallback(false)
+    return res
+  } catch (err) {
+    // Preserve real domain/validation errors from backend; fall back only when unreachable
+    if (err instanceof ApiError && err.status !== 404 && err.status < 500) {
+      throw err
+    }
+    useDemoStore.getState().setUsingLocalFallback(true)
+    return mockFn()
+  }
+}
+
+export async function resetDemo(): Promise<DemoResetResponse> {
+  return withDemoFallback(
+    () => request<DemoResetResponse>('/demo/reset', { method: 'POST' }),
+    async () => {
+      mockApi.resetMockStore()
+      const reports = await mockApi.getReports()
+      const alerts = await mockApi.getAlerts({ lang: 'pcm' })
+      return {
+        ok: true,
+        reports_seeded: reports.total,
+        alerts_seeded: alerts.total,
+        demo_voter: {
+          id: '22222222-0000-4000-8000-000000000001',
+          email: 'demo-voter@pollsentry.ng',
+          role: 'voter',
+          polling_unit_code: 'FCT/AMAC/01/001',
+          created_at: '2026-12-03T07:30:00Z',
+        },
+        demo_observer: {
+          id: '22222222-0000-4000-8000-000000000002',
+          email: 'demo-observer@pollsentry.ng',
+          role: 'observer',
+          polling_unit_code: 'FCT/AMAC/02/004',
+          created_at: '2026-12-03T07:35:00Z',
+        },
+      }
+    }
+  )
+}
+
 export async function getPollingUnits(params?: {
   q?: string
   lat?: number
   lng?: number
   limit?: number
 }): Promise<PollingUnitListResponse> {
-  return request<PollingUnitListResponse>(
-    `/polling-units${buildQuery(params)}`
-  )
+  const callBackend = () =>
+    request<PollingUnitListResponse>(`/polling-units${buildQuery(params)}`)
+  if (isDemoActive()) {
+    return withDemoFallback(callBackend, () => mockApi.getPollingUnits(params))
+  }
+  return callBackend()
 }
 
 export async function createReport(
   body: CreateReportRequest,
-  token: string
+  token?: string | null
 ): Promise<CreateReportResponse> {
   const fd = new FormData()
   fd.set('polling_unit_name', body.polling_unit_name)
@@ -412,6 +486,21 @@ export async function createReport(
   if (body.photo) fd.set('photo', body.photo, 'photo.jpg')
   if (body.video) fd.set('video', body.video, 'video.mp4')
   if (body.voice) fd.set('voice', body.voice, 'voice.webm')
+
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<CreateReportResponse>('/demo/reports', {
+          method: 'POST',
+          formData: fd,
+        }),
+      () =>
+        mockApi.createReport(
+          body as mockApi.CreateReportRequest,
+          mockApi.DEMO_VOTER_TOKEN
+        ) as unknown as Promise<CreateReportResponse>
+    )
+  }
 
   return request<CreateReportResponse>('/reports', {
     method: 'POST',
@@ -427,18 +516,49 @@ export async function getReports(params?: {
   lga?: string
   polling_unit_code?: string
 }): Promise<ReportListResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () => request<ReportListResponse>(`/demo/reports${buildQuery(params)}`),
+      () =>
+        mockApi.getReports(
+          params as Parameters<typeof mockApi.getReports>[0]
+        ) as unknown as Promise<ReportListResponse>
+    )
+  }
   return request<ReportListResponse>(`/reports${buildQuery(params)}`)
 }
 
 export async function getReportById(id: string): Promise<ReportDetail> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () => request<ReportDetail>(`/demo/reports/${encodeURIComponent(id)}`),
+      () =>
+        mockApi.getReportById(id) as unknown as Promise<ReportDetail>
+    )
+  }
   return request<ReportDetail>(`/reports/${encodeURIComponent(id)}`)
 }
 
 export async function confirmReport(
   id: string,
   body: ConfirmReportRequest | undefined,
-  token: string
+  token?: string | null
 ): Promise<ConfirmReportResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<ConfirmReportResponse>(
+          `/demo/reports/${encodeURIComponent(id)}/confirm`,
+          { method: 'POST', json: body ?? {} }
+        ),
+      () =>
+        mockApi.confirmReport(
+          id,
+          body,
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<ConfirmReportResponse>
+    )
+  }
   return request<ConfirmReportResponse>(
     `/reports/${encodeURIComponent(id)}/confirm`,
     { method: 'POST', token, json: body ?? {} }
@@ -448,8 +568,23 @@ export async function confirmReport(
 export async function rejectReport(
   id: string,
   body: RejectReportRequest,
-  token: string
+  token?: string | null
 ): Promise<RejectReportResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<RejectReportResponse>(
+          `/demo/reports/${encodeURIComponent(id)}/reject`,
+          { method: 'POST', json: body }
+        ),
+      () =>
+        mockApi.rejectReport(
+          id,
+          body,
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<RejectReportResponse>
+    )
+  }
   return request<RejectReportResponse>(
     `/reports/${encodeURIComponent(id)}/reject`,
     { method: 'POST', token, json: body }
@@ -459,8 +594,23 @@ export async function rejectReport(
 export async function runNoticeCheck(
   id: string,
   body: NoticeCheckRequest | undefined,
-  token: string
+  token?: string | null
 ): Promise<NoticeCheckResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<NoticeCheckResponse>(
+          `/demo/reports/${encodeURIComponent(id)}/notice-check`,
+          { method: 'POST', json: body ?? {} }
+        ),
+      () =>
+        mockApi.runNoticeCheck(
+          id,
+          body,
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<NoticeCheckResponse>
+    )
+  }
   return request<NoticeCheckResponse>(
     `/reports/${encodeURIComponent(id)}/notice-check`,
     { method: 'POST', token, json: body ?? {} }
@@ -470,8 +620,23 @@ export async function runNoticeCheck(
 export async function createAlert(
   id: string,
   body: CreateAlertRequest | undefined,
-  token: string
+  token?: string | null
 ): Promise<AlertRecord> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<AlertRecord>(`/demo/reports/${encodeURIComponent(id)}/alert`, {
+          method: 'POST',
+          json: body ?? {},
+        }),
+      () =>
+        mockApi.createAlert(
+          id,
+          body,
+          mockApi.DEMO_OBSERVER_TOKEN
+        ) as unknown as Promise<AlertRecord>
+    )
+  }
   return request<AlertRecord>(`/reports/${encodeURIComponent(id)}/alert`, {
     method: 'POST',
     token,
@@ -484,6 +649,13 @@ export async function getAlerts(params?: {
   lga?: string
   polling_unit_code?: string
 }): Promise<AlertListResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () => request<AlertListResponse>(`/demo/alerts${buildQuery(params)}`),
+      () =>
+        mockApi.getAlerts(params) as unknown as Promise<AlertListResponse>
+    )
+  }
   return request<AlertListResponse>(`/alerts${buildQuery(params)}`)
 }
 

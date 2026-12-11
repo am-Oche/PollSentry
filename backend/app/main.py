@@ -28,7 +28,7 @@ def _pollsentry_audit_action(request: Request) -> dict[str, Any] | None:
     """Map PollSentry API routes onto audit action names without logging media bytes."""
     path = request.url.path
     method = request.method.upper()
-    if method == "POST" and path == "/reports":
+    if method == "POST" and path in ("/reports", "/demo/reports"):
         return {"type": "CREATE", "name": "REPORT_CREATED"}
     if method == "POST" and path.endswith("/confirm"):
         return {"type": "UPDATE", "name": "REPORT_CONFIRMED"}

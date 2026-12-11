@@ -23,6 +23,7 @@ const STATUS_COLOR: Record<ReportStatus, string> = {
   reported: '#64748b', // grey = Unverified / reported
   confirmed: '#eab308', // yellow = Confirmed
   alerted: '#16a34a', // green = Alert sent
+  rejection_pending_review: '#f97316', // orange = Pending 2nd review
   rejected: '#dc2626', // red = Rejected
 }
 

@@ -1,16 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
   ArrowRight,
   BellRing,
   CheckCircle2,
+  FlaskConical,
   LogIn,
   MapPin,
   ShieldCheck,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { getAlerts, getReports } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,18 +32,31 @@ export const Route = createFileRoute('/')({
 function LandingScreen() {
   const { t } = useLanguage()
   const { user } = useAuthStore()
+  const { enabled: demoEnabled, setEnabled: setDemoEnabled } = useDemoStore()
+  const queryClient = useQueryClient()
 
   const reportsQuery = useQuery({
-    queryKey: ['reports', 'all'],
+    queryKey: ['reports', 'all', demoEnabled],
     queryFn: () => getReports(),
     retry: 1,
   })
 
   const alertsQuery = useQuery({
-    queryKey: ['alerts', 'pcm'],
+    queryKey: ['alerts', 'pcm', demoEnabled],
     queryFn: () => getAlerts({ lang: 'pcm' }),
     retry: 1,
   })
+
+  async function handleStartDemo() {
+    setDemoEnabled(true)
+    await queryClient.invalidateQueries()
+    toast.success(
+      t(
+        'Demo Mode ON — try reporting, confirming, and viewing alerts with no login.',
+        'Demo Mode ON — try report, confirm, and alerts without login.'
+      )
+    )
+  }
 
   const totalReports = reportsQuery.data?.total ?? 0
   const confirmedCount =
@@ -105,7 +121,21 @@ function LandingScreen() {
             </Link>
           </Button>
 
-          {!user && (
+          {!demoEnabled && (
+            <Button
+              type='button'
+              size='lg'
+              variant='outline'
+              data-testid='landing-demo-button'
+              onClick={handleStartDemo}
+              className='h-12 border-amber-500/60 bg-amber-50 text-base font-semibold text-amber-950 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-100'
+            >
+              <FlaskConical className='size-5' />
+              {t('Try Demo Mode (No Login)', 'Try Demo Mode (No Login)')}
+            </Button>
+          )}
+
+          {!user && !demoEnabled && (
             <Button
               asChild
               size='lg'
@@ -121,7 +151,7 @@ function LandingScreen() {
         </div>
       </section>
 
-      {(reportsQuery.isError || alertsQuery.isError) && (
+      {!demoEnabled && (reportsQuery.isError || alertsQuery.isError) && (
         <div
           role='status'
           className='rounded-lg border border-amber-500/40 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200'
@@ -222,7 +252,7 @@ function LandingScreen() {
           </CardHeader>
           <CardContent className='text-sm text-muted-foreground'>
             {t(
-              'Only after confirmation, voters see a short, calm Pidgin alert on the Alert screen — with reporter identity hidden and optional WhatsApp share link.',
+              'Only after confirmation, voters see a short, calm Pidgin alert on the Alert screen — with reporter identity hidden and easy share options.',
               'Only after confirmation, voters go see short calm Pidgin alert — nobody go see reporter name.'
             )}
           </CardContent>

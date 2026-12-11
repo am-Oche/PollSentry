@@ -366,6 +366,10 @@ components:
           type: string
           format: uri
           nullable: true
+        is_demo:
+          type: boolean
+          default: false
+          description: True for isolated demo-mode reports; never mixed with real reports.
         confirmation_count:
           type: integer
         notice_check_status:
@@ -914,6 +918,21 @@ components:
             $ref: "#/components/schemas/AuditLogEntry"
         audit_chain_integrity:
           $ref: "#/components/schemas/AuditIntegrityOut"
+
+    DemoResetResponse:
+      type: object
+      required: [ok, reports_seeded, alerts_seeded, demo_voter, demo_observer]
+      properties:
+        ok:
+          type: boolean
+        reports_seeded:
+          type: integer
+        alerts_seeded:
+          type: integer
+        demo_voter:
+          $ref: "#/components/schemas/User"
+        demo_observer:
+          $ref: "#/components/schemas/User"
 
 paths:
   /health:
@@ -1745,3 +1764,263 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /demo/reset:
+    post:
+      tags: [Demo Mode]
+      summary: Clear active demo reports and restore seeded demo data (no login required)
+      responses:
+        "200":
+          description: Demo data reset and seeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoResetResponse"
+
+  /demo/reports:
+    get:
+      tags: [Demo Mode]
+      summary: List active demo-only reports (never mixed with real reports)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReportStatus"
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProblemCategory"
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Demo report list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportListResponse"
+    post:
+      tags: [Demo Mode]
+      summary: Create a demo report marked is_demo=true (no login required)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - polling_unit_name
+                - polling_unit_code
+                - latitude
+                - longitude
+                - what_happened
+                - category
+                - severity
+              properties:
+                polling_unit_name:
+                  type: string
+                polling_unit_code:
+                  type: string
+                latitude:
+                  type: number
+                  format: double
+                longitude:
+                  type: number
+                  format: double
+                what_happened:
+                  type: string
+                  minLength: 5
+                category:
+                  $ref: "#/components/schemas/ProblemCategory"
+                severity:
+                  $ref: "#/components/schemas/Severity"
+                photo:
+                  type: string
+                  format: binary
+                video:
+                  type: string
+                  format: binary
+                voice:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Demo report created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateReportResponse"
+
+  /demo/reports/{id}:
+    get:
+      tags: [Demo Mode]
+      summary: Get one active demo report detail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Demo report details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDetail"
+        "404":
+          description: Demo report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /demo/reports/{id}/confirm:
+    post:
+      tags: [Demo Mode]
+      summary: Confirm a demo report as the seeded demo observer (enforces confirmer != reporter)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmReportRequest"
+      responses:
+        "200":
+          description: Demo report confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmReportResponse"
+        "403":
+          description: Self-confirmation forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /demo/reports/{id}/reject:
+    post:
+      tags: [Demo Mode]
+      summary: Reject a demo report as the seeded demo observer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectReportRequest"
+      responses:
+        "200":
+          description: Demo report rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RejectReportResponse"
+
+  /demo/reports/{id}/notice-check:
+    post:
+      tags: [Demo Mode]
+      summary: Run Notice Checker on a demo report as the seeded demo observer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoticeCheckRequest"
+      responses:
+        "200":
+          description: Notice check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoticeCheckResponse"
+
+  /demo/reports/{id}/alert:
+    post:
+      tags: [Demo Mode]
+      summary: Publish a calm alert on a confirmed + notice-checked demo report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAlertRequest"
+      responses:
+        "201":
+          description: Demo alert created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRecord"
+
+  /demo/alerts:
+    get:
+      tags: [Demo Mode]
+      summary: Public demo alerts in requested language (never mixed with real alerts)
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertLang"
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Demo alerts list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertListResponse"

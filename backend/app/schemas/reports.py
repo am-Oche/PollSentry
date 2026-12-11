@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.schemas.auth import UserOut
+
 ProblemCategory = Literal[
     "vote_buying",
     "violence_intimidation",
@@ -84,6 +86,7 @@ class ReportSummary(BaseModel):
     suspect_label: Literal["alleged"] | None = None
     video_url: str | None = None
     voice_url: str | None = None
+    is_demo: bool = False
     confirmation_count: int = 0
     notice_check_status: NoticeCheckStatus = "not_run"
     created_at: datetime
@@ -344,3 +347,13 @@ class EvidencePackOut(BaseModel):
     media: list[ReportMediaOut]
     audit_log: list[AuditLogOut]
     audit_chain_integrity: AuditIntegrityOut
+
+
+class DemoResetResponse(BaseModel):
+    """Response from POST /demo/reset."""
+
+    ok: bool = True
+    reports_seeded: int
+    alerts_seeded: int
+    demo_voter: UserOut
+    demo_observer: UserOut
