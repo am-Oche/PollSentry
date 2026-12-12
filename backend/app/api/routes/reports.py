@@ -1272,7 +1272,7 @@ async def unblur_suspect(
             "This report does not have a photo with blurred faces.",
         )
 
-    raw_bytes = storage.read_local_url_bytes(report.photo_url)
+    raw_bytes = await storage.read_media_bytes(report.photo_url)
     if raw_bytes is None:
         raise ApiError(
             409,

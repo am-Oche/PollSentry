@@ -130,6 +130,70 @@ def test_voice_upload_playback_and_private_buckets(step8_env: dict[str, object])
     assert all(opts == {"public": False} for _, opts in created_buckets)
 
 
+def test_supabase_media_urls_do_not_expire(
+    step8_env: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stored URLs are stable app paths; each view gets a freshly signed link."""
+    client: TestClient = step8_env["client"]  # type: ignore[assignment]
+    storage: StorageService = step8_env["storage"]  # type: ignore[assignment]
+    objects: dict[str, bytes] = {}
+    signed_count = 0
+
+    class _FakeBucket:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        async def upload(
+            self, path: str, content: bytes, file_options: dict[str, str]
+        ) -> None:
+            objects[f"{self.name}/{path}"] = content
+
+        async def download(self, path: str) -> bytes:
+            return objects[f"{self.name}/{path}"]
+
+        async def create_signed_url(self, path: str, ttl: int) -> dict[str, str]:
+            nonlocal signed_count
+            if f"{self.name}/{path}" not in objects:
+                raise RuntimeError("not found")
+            signed_count += 1
+            return {
+                "signedURL": f"https://sb.test/{self.name}/{path}?token={signed_count}"
+            }
+
+    async def _fake_create_client(url: str, key: str) -> object:  # noqa: ARG001
+        return SimpleNamespace(storage=SimpleNamespace(from_=_FakeBucket))
+
+    monkeypatch.setattr(storage, "_is_supabase_configured", lambda: True)
+    monkeypatch.setattr("supabase._async.client.create_client", _fake_create_client)
+
+    report_id = "33333333-0000-4000-8000-000000000001"
+
+    def _save() -> str:
+        return asyncio.run(
+            storage.save_media_bytes(
+                report_id=report_id,
+                file_type="photo",
+                filename="p.jpg",
+                content_type="image/jpeg",
+                content=b"raw",
+            )
+        ).storage_url
+
+    url = _save()
+    assert url.startswith(f"/media/photos/{report_id}/photo-")
+    assert _save() != url  # original names are not derivable from the photo hash
+    assert asyncio.run(storage.read_media_bytes(url)) == b"raw"
+
+    first = client.get(url, follow_redirects=False)
+    second = client.get(url, follow_redirects=False)
+    assert first.status_code == second.status_code == 307
+    assert first.headers["location"].startswith("https://sb.test/photos/")
+    assert first.headers["location"] != second.headers["location"]
+
+    missing = client.get(f"/media/photos/{report_id}/nope.jpg", follow_redirects=False)
+    assert missing.status_code == 404
+
+
 def test_supabase_storage_buckets_sql_migration() -> None:
     sql_path = (
         Path(__file__).resolve().parents[1]

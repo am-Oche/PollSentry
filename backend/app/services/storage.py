@@ -1,5 +1,6 @@
 import hashlib
 import mimetypes
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
@@ -109,14 +110,8 @@ class StorageService:
                 content,
                 file_options={"content-type": content_type},
             )
-            signed = await client.storage.from_(bucket).create_signed_url(
-                object_path, 3600
-            )
-            return (
-                signed.get("signedURL")
-                or signed.get("signedUrl")
-                or f"/media/{bucket}/{object_path}"
-            )
+            # Signed links expire, so store the app path; GET /media signs on demand.
+            return f"/media/{bucket}/{object_path}"
 
         dest = self.local_root / bucket / object_path
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -135,7 +130,8 @@ class StorageService:
         digest = compute_sha256_bytes(content)
         bucket = BUCKET_BY_TYPE[file_type]
         ext = Path(filename or f"{file_type}.bin").suffix or ".bin"
-        object_name = f"{file_type}-{digest[:12]}{ext}"
+        # Random part: an original must not be guessable from its blurred copy's URL.
+        object_name = f"{file_type}-{digest[:12]}-{secrets.token_hex(16)}{ext}"
         url = await self.save_bytes(
             report_id=report_id,
             file_type=file_type,
@@ -168,14 +164,47 @@ class StorageService:
             content=content,
         )
 
-    def read_local_url_bytes(self, storage_url: str) -> bytes | None:
-        """Read bytes for a stored /media/<bucket>/<report_id>/<filename> local path."""
+    async def create_signed_media_url(
+        self, bucket: str, report_id: str, filename: str
+    ) -> str | None:
+        """Return a fresh 1-hour Supabase link, or None when using the local store."""
+        if bucket not in PRIVATE_BUCKETS:
+            raise ApiError(404, "MEDIA_NOT_FOUND", "Unknown media bucket.")
+        if not self._is_supabase_configured():
+            return None
+
+        from supabase._async.client import create_client
+
+        client = await create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+        try:
+            signed = await client.storage.from_(bucket).create_signed_url(
+                f"{report_id}/{filename}", 3600
+            )
+        except Exception as exc:
+            raise ApiError(404, "MEDIA_NOT_FOUND", "Media file not found.") from exc
+        url = signed.get("signedURL")
+        if not url:
+            raise ApiError(404, "MEDIA_NOT_FOUND", "Media file not found.")
+        return url
+
+    async def read_media_bytes(self, storage_url: str) -> bytes | None:
+        """Read bytes for a stored /media/<bucket>/<report_id>/<filename> path."""
         prefix = "/media/"
         if not storage_url.startswith(prefix):
             return None
         parts = storage_url[len(prefix) :].split("/", 2)
         if len(parts) != 3:
             return None
+        if self._is_supabase_configured():
+            from supabase._async.client import create_client
+
+            client = await create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+            try:
+                return await client.storage.from_(parts[0]).download(
+                    f"{parts[1]}/{parts[2]}"
+                )
+            except Exception:
+                return None
         path = self.resolve_local_file(parts[0], parts[1], parts[2])
         return path.read_bytes()
 
