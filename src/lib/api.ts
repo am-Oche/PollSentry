@@ -378,6 +378,62 @@ export interface IncidentListResponse {
   total: number
 }
 
+export type FollowStatus =
+  | 'waiting_confirmation'
+  | 'confirmed'
+  | 'alert_sent'
+  | 'all_clear'
+  | 'rejected'
+
+export type FollowStepKey =
+  | 'received'
+  | 'waiting_confirmation'
+  | 'confirmed'
+  | 'alert_sent'
+  | 'all_clear'
+
+export type FollowStepState = 'done' | 'current' | 'todo'
+
+export interface FollowLabels {
+  en: string
+  pcm: string
+  ha: string
+  yo: string
+  ig: string
+}
+
+export interface FollowStep {
+  key: FollowStepKey
+  state: FollowStepState
+  labels: FollowLabels
+}
+
+export interface MyReportStatus {
+  report_id: string
+  polling_unit_name: string
+  polling_unit_code: string
+  status: FollowStatus
+  status_label: FollowLabels
+  steps: FollowStep[]
+  labels_draft: boolean
+  share_text: string
+  is_demo: boolean
+  created_at: string
+}
+
+/** Server-owned step order; the client only renders what the API returns. */
+export const FOLLOW_STEP_ORDER: FollowStepKey[] = [
+  'received',
+  'waiting_confirmation',
+  'confirmed',
+  'alert_sent',
+  'all_clear',
+]
+
+export function followLabel(labels: FollowLabels, lang: 'en' | 'pcm'): string {
+  return lang === 'pcm' ? labels.pcm : labels.en
+}
+
 export interface AlertListResponse {
   items: PublicAlert[]
   total: number
@@ -962,4 +1018,29 @@ export async function getIncidents(
     )
   }
   return request<IncidentListResponse>(`/incidents${buildQuery(params)}`, { token })
+}
+
+export async function getMyReportStatus(
+  id: string,
+  lang?: AlertLang,
+  token?: string | null
+): Promise<MyReportStatus> {
+  const qs = lang ? `?lang=${lang}` : ''
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<MyReportStatus>(
+          `/demo/reports/${encodeURIComponent(id)}/status${qs}`
+        ),
+      () =>
+        mockApi.getMyReportStatus(
+          id,
+          lang
+        ) as unknown as Promise<MyReportStatus>
+    )
+  }
+  return request<MyReportStatus>(
+    `/reports/${encodeURIComponent(id)}/status${qs}`,
+    { token }
+  )
 }

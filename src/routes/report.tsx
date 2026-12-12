@@ -225,7 +225,7 @@ function ReportScreen() {
           `Report don enter (${res.report.polling_unit_name}). Another observer go confirm am.`
         )
       )
-      navigate({ to: '/map' })
+      navigate({ to: '/my-report/$id', params: { id: res.report.id } })
     },
     onError: (err) => {
       const msg =

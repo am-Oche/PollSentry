@@ -1346,6 +1346,181 @@ export async function getReportById(id: string): Promise<ReportDetail> {
   };
 }
 
+/* --- My Report follow view (mirrors backend/app/services/follow.py) --- */
+
+export type FollowStatus =
+  | "waiting_confirmation"
+  | "confirmed"
+  | "alert_sent"
+  | "all_clear"
+  | "rejected";
+
+export type FollowStepKey =
+  | "received"
+  | "waiting_confirmation"
+  | "confirmed"
+  | "alert_sent"
+  | "all_clear";
+
+export type FollowStepState = "done" | "current" | "todo";
+
+export interface FollowLabels {
+  en: string;
+  pcm: string;
+  ha: string;
+  yo: string;
+  ig: string;
+}
+
+export interface FollowStep {
+  key: FollowStepKey;
+  state: FollowStepState;
+  labels: FollowLabels;
+}
+
+export interface MyReportStatus {
+  report_id: string;
+  polling_unit_name: string;
+  polling_unit_code: string;
+  status: FollowStatus;
+  status_label: FollowLabels;
+  steps: FollowStep[];
+  labels_draft: boolean;
+  share_text: string;
+  is_demo: boolean;
+  created_at: string;
+}
+
+const FOLLOW_STEP_ORDER: FollowStepKey[] = [
+  "received",
+  "waiting_confirmation",
+  "confirmed",
+  "alert_sent",
+  "all_clear",
+];
+
+const FOLLOW_STEP_LABELS: Record<FollowStepKey, FollowLabels> = {
+  received: {
+    en: "Report received",
+    pcm: "We don receive your report",
+    ha: "An ya karɓar rahotarka",
+    yo: "A ti gba ìròyìn rẹ",
+    ig: "Anyị nwetara ngosi gị",
+  },
+  waiting_confirmation: {
+    en: "Waiting for a different observer to confirm",
+    pcm: "We dey wait for another observer to confirm am",
+    ha: "Ana nan jiran mai kallon na ba ya don ya tabbatar da shi",
+    yo: "A ń dúró láti pé alábọ́ mìíràn yóò jẹ́rìí rẹ",
+    ig: "Na-achọ ka onyebuli ọzọ chọpụta ya",
+  },
+  confirmed: {
+    en: "Confirmed by a different observer",
+    pcm: "Another observer don confirm am",
+    ha: "Mai kallon na ba ya ya tabbatar da shi",
+    yo: "Alábọ́ mìíràn ti ję́rìí rẹ",
+    ig: "Onyebuli ọzọ achọpụtara ya",
+  },
+  alert_sent: {
+    en: "Alert sent to voters",
+    pcm: "Alert don comot go voters",
+    ha: "An aika faɗakarwa wa masu sa'u",
+    yo: "A ti fi ìkìlọ̀ ránṣẹ́ sí àwọn olùdìbò",
+    ig: "Anyị ezigara ndị nwebuli ngosi",
+  },
+  all_clear: {
+    en: "All-Clear sent",
+    pcm: "All-Clear don comot",
+    ha: "An aika All-Clear",
+    yo: "A ti fi All-Clear ránṣẹ́",
+    ig: "Anyị ezigara All-Clear",
+  },
+};
+
+const FOLLOW_STATUS_LABELS: Record<FollowStatus, FollowLabels> = {
+  waiting_confirmation: FOLLOW_STEP_LABELS.waiting_confirmation,
+  confirmed: FOLLOW_STEP_LABELS.confirmed,
+  alert_sent: FOLLOW_STEP_LABELS.alert_sent,
+  all_clear: FOLLOW_STEP_LABELS.all_clear,
+  rejected: {
+    en: "Report rejected by observers",
+    pcm: "Observers don reject your report",
+    ha: "Masu kallon sun ki rahotarka",
+    yo: "Àwọn alábọ́ ti fagile ìròyìn rẹ",
+    ig: "Ndị onyebuli asịghara ngosi gị",
+  },
+};
+
+const FOLLOW_SHARE_TEMPLATES: Record<string, string> = {
+  en: "PollSentry update for {unit}: {label}.",
+  pcm: "PollSentry update for {unit}: {label}.",
+  ha: "Sabbin PollSentry don zuwa {unit}: {label}.",
+  yo: "Àfẹyẹn PollSentry fún {unit}: {label}.",
+  ig: "Nkwanye uru PollSentry maka {unit}: {label}.",
+};
+
+export async function getMyReportStatus(
+  id: string,
+  lang?: AlertLang,
+): Promise<MyReportStatus> {
+  const report = store.reports.find((r) => r.id === id);
+  if (!report) {
+    throw new ApiError(404, "REPORT_NOT_FOUND", "Report not found.");
+  }
+
+  const hasAllClear = store.allClears.some((ac) => ac.report_id === id);
+  let status: FollowStatus;
+  if (
+    report.status === "rejected" ||
+    report.status === "rejection_pending_review"
+  ) {
+    status = "rejected";
+  } else if (hasAllClear) {
+    status = "all_clear";
+  } else if (report.status === "alerted") {
+    status = "alert_sent";
+  } else if (report.status === "confirmed") {
+    status = "confirmed";
+  } else {
+    status = "waiting_confirmation";
+  }
+
+  const currentKey: FollowStepKey =
+    status === "rejected" ? "waiting_confirmation" : status;
+  const currentIndex = FOLLOW_STEP_ORDER.indexOf(currentKey);
+  const steps: FollowStep[] = FOLLOW_STEP_ORDER.map((key, index) => {
+    const state: FollowStepState =
+      status === "all_clear"
+        ? "done"
+        : index < currentIndex
+          ? "done"
+          : index === currentIndex
+            ? "current"
+            : "todo";
+    return { key, state, labels: FOLLOW_STEP_LABELS[key] };
+  });
+
+  const resolvedLang =
+    lang && ["en", "pcm", "ha", "yo", "ig"].includes(lang) ? lang : "pcm";
+  const label = FOLLOW_STATUS_LABELS[status];
+  const shareText = FOLLOW_SHARE_TEMPLATES[resolvedLang]
+    .replace("{unit}", report.polling_unit_name)
+    .replace("{label}", label[resolvedLang]);
+
+  return {
+    report_id: report.id,
+    polling_unit_name: report.polling_unit_name,
+    polling_unit_code: report.polling_unit_code,
+    status,
+    status_label: label,
+    steps,
+    labels_draft: true,
+    share_text: shareText,
+    is_demo: report.is_demo ?? false,
+    created_at: report.created_at,
+  };
+}
+
 export async function confirmReport(
   id: string,
   body: ConfirmReportRequest | undefined,
