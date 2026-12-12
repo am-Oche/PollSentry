@@ -22,7 +22,9 @@ from app.api.routes.reports import (
     run_notice_check_record,
     toggle_report_witness_record,
 )
+from app.core.errors import ApiError
 from app.core.rate_limit import limiter
+from app.models.tables import Report
 from app.schemas.polling_units import (
     ObserverCheckInRecordOut,
     ObserverCheckInRequest,
@@ -39,6 +41,7 @@ from app.schemas.reports import (
     CreateReportResponse,
     DemoResetResponse,
     IncidentListResponse,
+    MyReportStatusOut,
     NoticeCheckOut,
     NoticeCheckRequest,
     ProblemCategory,
@@ -58,6 +61,7 @@ from app.services.demo import (
     ensure_demo_users,
     reset_demo_data,
 )
+from app.services.follow import build_status_view
 from app.services.incidents import group_reports_into_incidents
 from app.services.storage import StorageDep
 
@@ -149,6 +153,23 @@ async def get_demo_report(id: UUID, session: SessionDep) -> ReportDetail:
         require_demo=True,
         viewer_id=DEMO_VOTER_ID,
     )
+
+
+@router.get("/reports/{id}/status", response_model=MyReportStatusOut)
+async def get_demo_my_report_status(
+    id: UUID,
+    session: SessionDep,
+    lang: str = "pcm",
+) -> MyReportStatusOut:
+    """Follow an active demo report's status (demo rows only, no login required).
+
+    Isolated from real reports: cleared by POST /demo/reset.
+    """
+    ensure_demo_seeded(session)
+    report = session.get(Report, id)
+    if not report or not report.is_demo or report.demo_cleared_at is not None:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+    return build_status_view(session, report, lang)
 
 
 @router.post("/reports/{id}/witness", response_model=WitnessToggleResponse)

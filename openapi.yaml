@@ -542,6 +542,88 @@ components:
         total:
           type: integer
 
+    FollowLabels:
+      type: object
+      description: DRAFT plain words for one follow step in five languages (server-owned).
+      required: [en, pcm, ha, yo, ig]
+      properties:
+        en:
+          type: string
+          description: English label (DRAFT).
+        pcm:
+          type: string
+          description: Nigerian Pidgin label (DRAFT, default).
+        ha:
+          type: string
+          description: Hausa label (DRAFT).
+        yo:
+          type: string
+          description: Yoruba label (DRAFT).
+        ig:
+          type: string
+          description: Igbo label (DRAFT).
+
+    FollowStep:
+      type: object
+      description: One step of the reporter's own follow timeline (no PII).
+      required: [key, state, labels]
+      properties:
+        key:
+          type: string
+          enum: [received, waiting_confirmation, confirmed, alert_sent, all_clear]
+        state:
+          type: string
+          enum: [done, current, todo]
+        labels:
+          $ref: "#/components/schemas/FollowLabels"
+
+    MyReportStatusOut:
+      type: object
+      description: >
+        Reporter-only follow view of one report. Status words come from the API;
+        never includes reporter name/phone/email or observer identity.
+      required:
+        - report_id
+        - polling_unit_name
+        - polling_unit_code
+        - status
+        - status_label
+        - steps
+        - share_text
+        - is_demo
+        - created_at
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        polling_unit_name:
+          type: string
+          description: The unit assigned to this report (the voter's own unit only).
+        polling_unit_code:
+          type: string
+        status:
+          type: string
+          enum: [waiting_confirmation, confirmed, alert_sent, all_clear, rejected]
+        status_label:
+          $ref: "#/components/schemas/FollowLabels"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/FollowStep"
+        labels_draft:
+          type: boolean
+          default: true
+          description: Labels are DRAFT translations pending review.
+        share_text:
+          type: string
+          description: Generic share sentence (unit + status only, no name or phone).
+        is_demo:
+          type: boolean
+          default: false
+        created_at:
+          type: string
+          format: date-time
+
     Confirmation:
       type: object
       required: [id, report_id, confirmer_id, created_at]
@@ -1543,6 +1625,64 @@ paths:
                 code: REPORT_NOT_FOUND
                 message: Report not found.
 
+  /reports/{id}/status:
+    get:
+      tags: [Reports]
+      summary: Follow your own report (reporter only; server-owned status words)
+      description: >
+        Timeline for the caller's own report: Received -> Waiting for a different
+        observer to confirm -> Confirmed / Alert sent -> All-Clear. Returns the
+        assigned polling unit only, five-language DRAFT labels, and generic share
+        text. Never includes reporter name/phone/email or observer identity.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: lang
+          in: query
+          required: false
+          description: Language for share_text (en, pcm, ha, yo, ig; defaults to pcm)
+          schema:
+            type: string
+            enum: [en, pcm, ha, yo, ig]
+            default: pcm
+      responses:
+        "200":
+          description: Follow status for your own report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyReportStatusOut"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Report belongs to another reporter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: NOT_REPORT_OWNER
+                message: You can only follow your own report.
+        "404":
+          description: Report not found (demo rows are served under /demo)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: REPORT_NOT_FOUND
+                message: Report not found.
+
   /reports/{id}/reject:
     post:
       tags: [Confirm & Notice Check]
@@ -2451,6 +2591,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /demo/reports/{id}/status:
+    get:
+      tags: [Demo Mode]
+      summary: Follow a demo report's status (demo rows only, cleared by POST /demo/reset)
+      description: >
+        Same follow timeline as GET /reports/{id}/status but isolated to demo
+        data. Returns 404 for real reports.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: lang
+          in: query
+          required: false
+          description: Language for share_text (en, pcm, ha, yo, ig; defaults to pcm)
+          schema:
+            type: string
+            enum: [en, pcm, ha, yo, ig]
+            default: pcm
+      responses:
+        "200":
+          description: Follow status for the demo report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyReportStatusOut"
+        "404":
+          description: Demo report not found (or cleared by demo reset)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: REPORT_NOT_FOUND
+                message: Report not found.
 
   /demo/reports/{id}/confirm:
     post:

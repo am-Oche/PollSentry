@@ -431,3 +431,57 @@ class IncidentListResponse(BaseModel):
 
     items: list[IncidentSummary]
     total: int
+
+
+FollowStatus = Literal[
+    "waiting_confirmation",
+    "confirmed",
+    "alert_sent",
+    "all_clear",
+    "rejected",
+]
+FollowStepKey = Literal[
+    "received",
+    "waiting_confirmation",
+    "confirmed",
+    "alert_sent",
+    "all_clear",
+]
+StepState = Literal["done", "current", "todo"]
+
+
+class FollowLabels(BaseModel):
+    """DRAFT plain words for one follow step in five languages (server-owned)."""
+
+    en: str
+    pcm: str
+    ha: str
+    yo: str
+    ig: str
+
+
+class FollowStep(BaseModel):
+    """One step of the reporter's own follow timeline (no PII)."""
+
+    key: FollowStepKey
+    state: StepState
+    labels: FollowLabels
+
+
+class MyReportStatusOut(BaseModel):
+    """Reporter-only follow view of one report: status words come from the server.
+
+    Never includes reporter name/phone/email, observer identity, or any other
+    report's data.
+    """
+
+    report_id: UUID
+    polling_unit_name: str
+    polling_unit_code: str
+    status: FollowStatus
+    status_label: FollowLabels
+    steps: list[FollowStep]
+    labels_draft: bool = True
+    share_text: str
+    is_demo: bool
+    created_at: datetime

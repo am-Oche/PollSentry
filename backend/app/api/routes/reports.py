@@ -47,6 +47,7 @@ from app.schemas.reports import (
     EvidencePackOut,
     MapPin,
     MediaFileType,
+    MyReportStatusOut,
     NoticeCheckOut,
     NoticeCheckRequest,
     NoticeCheckStatus,
@@ -73,6 +74,7 @@ from app.services.alerts import (
     build_all_clear_translations,
 )
 from app.services.audit import append_audit_entry, verify_audit_chain
+from app.services.follow import build_status_view
 from app.services.notice_checker import match_official_notice
 from app.services.photo_processing import (
     process_uploaded_photo,
@@ -693,6 +695,33 @@ async def get_report(
         require_demo=False,
         viewer_id=viewer_id,
     )
+
+
+@router.get("/{id}/status", response_model=MyReportStatusOut)
+async def get_my_report_status(
+    id: UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    lang: str = "pcm",
+) -> MyReportStatusOut:
+    """Follow your own report: server-owned status words, timeline, and share text.
+
+    The reporter sees only their own report, only their assigned polling unit,
+    and never any reporter or observer identity. Demo rows are hidden here
+    (they are served by GET /demo/reports/{id}/status).
+    """
+    report = session.get(Report, id)
+    if not report or report.is_demo:
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    viewer_id = UUID(str(current_user.id))
+    if report.reporter_id != viewer_id and current_user.role != "admin":
+        raise ApiError(
+            403,
+            "NOT_REPORT_OWNER",
+            "You can only follow your own report.",
+        )
+    return build_status_view(session, report, lang)
 
 
 def toggle_report_witness_record(
