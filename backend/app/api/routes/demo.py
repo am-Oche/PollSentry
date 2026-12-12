@@ -38,6 +38,7 @@ from app.schemas.reports import (
     CreateAlertRequest,
     CreateReportResponse,
     DemoResetResponse,
+    IncidentListResponse,
     NoticeCheckOut,
     NoticeCheckRequest,
     ProblemCategory,
@@ -57,6 +58,7 @@ from app.services.demo import (
     ensure_demo_users,
     reset_demo_data,
 )
+from app.services.incidents import group_reports_into_incidents
 from app.services.storage import StorageDep
 
 router = APIRouter(prefix="/demo", tags=["Demo Mode"])
@@ -321,3 +323,28 @@ async def demo_observer_checkin_me(
     return get_observer_checkin_status(
         session, current_user=DEMO_OBSERVER_USER, is_demo=True
     )
+
+
+@router.get("/incidents", response_model=IncidentListResponse)
+async def list_demo_incidents(
+    session: SessionDep,
+    status: ReportStatus | None = None,
+    severity: Severity | None = None,
+    category: ProblemCategory | None = None,
+    lga: str | None = None,
+    polling_unit_code: str | None = None,
+) -> IncidentListResponse:
+    """List active demo reports grouped into incidents (never mixed with real incidents)."""
+    ensure_demo_seeded(session)
+    items, _ = group_reports_into_incidents(
+        session,
+        is_demo=True,
+        viewer_id=DEMO_VOTER_ID,
+        include_original=True,
+        status=status,
+        severity=severity,
+        category=category,
+        lga=lga,
+        polling_unit_code=polling_unit_code,
+    )
+    return IncidentListResponse(items=items, total=len(items))

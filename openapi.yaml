@@ -50,6 +50,11 @@ components:
       type: string
       enum: [low, medium, high, critical]
 
+    DangerLevel:
+      type: string
+      enum: [Unconfirmed, Low, Medium, High, Critical]
+      description: Plain confirmation-count danger word computed on the server (0=Unconfirmed, 1=Low, 2=Medium, 3=High, 4+=Critical). Witness count never changes danger_level.
+
     ReportStatus:
       type: string
       enum: [reported, confirmed, alerted, rejection_pending_review, rejected]
@@ -423,6 +428,117 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReportSummary"
+        total:
+          type: integer
+
+    IncidentSummary:
+      type: object
+      description: Duplicate reports at the same polling unit, category, and close time window grouped into one incident (never includes reporter PII).
+      required:
+        - incident_key
+        - primary_report_id
+        - report_ids
+        - polling_unit_name
+        - polling_unit_code
+        - lga
+        - state
+        - latitude
+        - longitude
+        - category
+        - severity
+        - status
+        - what_happened
+        - report_count
+        - confirmed_count
+        - danger_level
+        - witness_count
+        - witnessed_by_me
+        - notice_check_status
+        - has_all_clear
+        - first_reported_at
+        - last_reported_at
+      properties:
+        incident_key:
+          type: string
+        primary_report_id:
+          type: string
+          format: uuid
+        report_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        polling_unit_name:
+          type: string
+        polling_unit_code:
+          type: string
+        lga:
+          type: string
+        state:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        category:
+          $ref: "#/components/schemas/ProblemCategory"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        what_happened:
+          type: string
+        photo_url:
+          type: string
+          format: uri
+          nullable: true
+        voice_url:
+          type: string
+          format: uri
+          nullable: true
+        is_demo:
+          type: boolean
+          default: false
+        report_count:
+          type: integer
+          minimum: 1
+          description: Number of duplicate reports grouped into this incident.
+        confirmed_count:
+          type: integer
+          minimum: 0
+          description: Observer confirmations across reports in this incident (witness taps excluded).
+        danger_level:
+          $ref: "#/components/schemas/DangerLevel"
+        witness_count:
+          type: integer
+          minimum: 0
+          description: Distinct "I saw it too" witness count across this incident (kept separate from confirmations).
+        witnessed_by_me:
+          type: boolean
+          default: false
+        notice_check_status:
+          type: string
+          enum: [not_run, matched, unverified]
+        has_all_clear:
+          type: boolean
+          default: false
+        first_reported_at:
+          type: string
+          format: date-time
+        last_reported_at:
+          type: string
+          format: date-time
+
+    IncidentListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentSummary"
         total:
           type: integer
 
@@ -838,6 +954,16 @@ components:
         witnessed_by_me:
           type: boolean
           default: false
+        report_count:
+          type: integer
+          default: 1
+          description: Grouped report count for this incident.
+        confirmed_count:
+          type: integer
+          default: 0
+          description: Grouped observer confirmation count for this incident.
+        danger_level:
+          $ref: "#/components/schemas/DangerLevel"
         created_at:
           type: string
           format: date-time
@@ -1350,6 +1476,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReportListResponse"
+
+  /incidents:
+    get:
+      tags: [Reports]
+      summary: List grouped incidents (duplicate reports at the same polling unit, category, and close time window merged into one incident)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReportStatus"
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProblemCategory"
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of grouped incidents (no reporter PII)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentListResponse"
 
   /reports/{id}:
     get:
@@ -2532,3 +2696,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ObserverCheckInStatusResponse"
+
+  /demo/incidents:
+    get:
+      tags: [Demo Mode]
+      summary: List grouped active demo incidents (never mixed with real incidents)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReportStatus"
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProblemCategory"
+        - name: lga
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: polling_unit_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of grouped demo incidents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentListResponse"

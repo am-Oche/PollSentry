@@ -24,6 +24,7 @@ ReportStatus = Literal[
 ]
 NoticeCheckStatus = Literal["not_run", "matched", "unverified"]
 MediaFileType = Literal["photo", "video", "voice"]
+DangerLevel = Literal["Unconfirmed", "Low", "Medium", "High", "Critical"]
 AuditAction = Literal[
     "REPORT_CREATED",
     "REPORT_CONFIRMED",
@@ -307,6 +308,9 @@ class PublicAlert(BaseModel):
     suspect_label: Literal["alleged"] | None = None
     witness_count: int = 0
     witnessed_by_me: bool = False
+    report_count: int = 1
+    confirmed_count: int = 0
+    danger_level: DangerLevel = "Unconfirmed"
     created_at: datetime
 
 
@@ -390,3 +394,40 @@ class WitnessToggleResponse(BaseModel):
     witness_count: int
     witnessed_by_me: bool
     audit_hash: str
+
+
+class IncidentSummary(BaseModel):
+    """Grouped duplicate reports at one polling unit + category + time window (no reporter PII)."""
+
+    incident_key: str
+    primary_report_id: UUID
+    report_ids: list[UUID]
+    polling_unit_name: str
+    polling_unit_code: str
+    lga: str
+    state: str
+    latitude: float
+    longitude: float
+    category: ProblemCategory
+    severity: Severity
+    status: ReportStatus
+    what_happened: str
+    photo_url: str | None = None
+    voice_url: str | None = None
+    is_demo: bool = False
+    report_count: int = 1
+    confirmed_count: int = 0
+    danger_level: DangerLevel = "Unconfirmed"
+    witness_count: int = 0
+    witnessed_by_me: bool = False
+    notice_check_status: NoticeCheckStatus = "not_run"
+    has_all_clear: bool = False
+    first_reported_at: datetime
+    last_reported_at: datetime
+
+
+class IncidentListResponse(BaseModel):
+    """Matches #/components/schemas/IncidentListResponse in openapi.yaml."""
+
+    items: list[IncidentSummary]
+    total: int
