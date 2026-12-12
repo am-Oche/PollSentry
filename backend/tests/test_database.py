@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from alembic import command
@@ -110,6 +111,34 @@ def test_demo_users_not_blocked_by_auth_users_fk() -> None:
     migrations_dir = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
     sql = (migrations_dir / "0008_demo_users_fk.sql").read_text(encoding="utf-8")
     assert "alter table public.users drop constraint if exists users_id_fkey;" in sql
+
+
+def test_direct_supabase_access_to_report_data_is_removed() -> None:
+    """After all migrations, no policy on report tables or storage may remain."""
+    migrations_dir = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
+    live: set[tuple[str, str]] = set()
+    for path in sorted(migrations_dir.glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        for verb, name, table in re.findall(
+            r'(create policy|drop policy if exists)\s+("[^"]+"|\w+)\s+on\s+([\w.]+)', sql
+        ):
+            if verb == "create policy":
+                live.add((name, table))
+            else:
+                assert (name, table) in live, f"0009 names an unknown policy: {name}"
+                live.remove((name, table))
+    # Only non-report data stays readable: public reference lists and your own profile
+    assert {table for _, table in live} == {
+        "public.polling_units",
+        "public.notices",
+        "public.users",
+    }
+
+    lock_sql = (migrations_dir / "0009_lock_direct_access.sql").read_text(encoding="utf-8")
+    revoked = lock_sql.split("revoke all on table", 1)[1].split(";", 1)[0]
+    assert "from anon, authenticated" in revoked
+    protected = EXPECTED_TABLES - {"polling_units", "notices", "users"}
+    assert set(re.findall(r"public\.(\w+)", revoked)) == protected
 
 
 def test_alembic_offline_sql_generation(capsys: object) -> None:

@@ -336,6 +336,7 @@ components:
         rejection_reason:
           type: string
           nullable: true
+          description: Written by an observer. Observer/admin only; null for voters and the public.
         photo_sha256:
           type: string
           nullable: true
@@ -371,6 +372,7 @@ components:
         unblur_reason:
           type: string
           nullable: true
+          description: Written by an observer. Observer/admin only; null for voters and the public.
         unblurred_at:
           type: string
           format: date-time

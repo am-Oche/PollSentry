@@ -1,5 +1,9 @@
-from fastapi.testclient import TestClient
+from uuid import UUID
 
+from fastapi.testclient import TestClient
+from sqlmodel import Session
+
+from app.models.tables import Report
 from tests.test_step15_face_blur_gps import (
     _make_blank_no_face_jpeg,
     _signup,
@@ -92,3 +96,53 @@ def test_demo_detail_hides_notes_and_still_resets(
     assert all(a["actor_id"] is None for a in res.json()["audit_log"])
     assert client.post("/demo/reset").json()["reports_seeded"] == 4
     assert client.get(f"/demo/reports/{demo_id}").status_code == 404
+
+
+def test_rejection_and_unblur_reasons_hidden_from_public_and_voters(
+    step15_env: dict[str, object],  # noqa: F811
+) -> None:
+    client: TestClient = step15_env["client"]  # type: ignore[assignment]
+    voter = _signup(client, "voter.reason@pollsentry.ng", "voter")
+    observer = _auth(_signup(client, "obs.reason@pollsentry.ng", "observer"))
+    rejected = "Observer Ada says this is an old photo"
+    unblurred = "Observer Bola saw this person sharing cash"
+    rep_id = _submit_report(client, voter, _make_blank_no_face_jpeg())["id"]
+    url = f"/reports/{rep_id}"
+    res = client.post(f"{url}/reject", headers=observer, json={"reason": rejected})
+    assert res.status_code == 200
+    with Session(step15_env["engine"]) as session:  # type: ignore[arg-type]
+        row = session.get(Report, UUID(str(rep_id)))
+        assert row is not None
+        row.unblur_reason = unblurred
+        session.add(row)
+        session.commit()
+
+    # Hidden even from the voter who sent the report
+    for viewer in ({}, _auth(voter)):
+        for path in (url, "/reports", "/incidents", "/alerts"):
+            text = client.get(path, headers=viewer).text
+            assert rejected not in text
+            assert unblurred not in text
+        report = client.get(url, headers=viewer).json()["report"]
+        assert report["status"] == "rejection_pending_review"
+        assert report["rejection_reason"] is None
+        assert report["unblur_reason"] is None
+    status = client.get(f"{url}/status", headers=_auth(voter))
+    assert status.status_code == 200
+    assert rejected not in status.text
+
+    report = client.get(url, headers=observer).json()["report"]
+    assert report["rejection_reason"] == rejected
+    assert report["unblur_reason"] == unblurred
+
+
+def test_demo_rejection_reason_hidden(
+    step15_env: dict[str, object],  # noqa: F811
+) -> None:
+    client: TestClient = step15_env["client"]  # type: ignore[assignment]
+    items = client.get("/demo/reports").json()["items"]
+    demo_id = next(r["id"] for r in items if r["category"] == "late_start")
+    res = client.post(f"/demo/reports/{demo_id}/reject", json={"reason": NOTE})
+    assert res.status_code == 200
+    assert NOTE not in client.get(f"/demo/reports/{demo_id}").text
+    assert NOTE not in client.get("/demo/reports").text

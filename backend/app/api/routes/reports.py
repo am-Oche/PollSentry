@@ -122,7 +122,7 @@ def _to_summary(
         category=cast(ProblemCategory, report.category),
         severity=cast(Severity, report.severity),
         status=cast(ReportStatus, report.status),
-        rejection_reason=report.rejection_reason,
+        rejection_reason=report.rejection_reason if include_original else None,
         photo_sha256=report.photo_sha256,
         photo_url=public_photo_url,
         photo_blurred_url=report.photo_blurred_url,
@@ -132,7 +132,7 @@ def _to_summary(
         photo_size_kb_before=report.photo_size_kb_before,
         photo_size_kb_after=report.photo_size_kb_after,
         unblurred_face_index=report.unblurred_face_index,
-        unblur_reason=report.unblur_reason,
+        unblur_reason=report.unblur_reason if include_original else None,
         unblurred_at=report.unblurred_at,
         suspect_label="alleged" if report.unblurred_face_index is not None else None,
         video_url=report.video_url,
@@ -550,7 +550,7 @@ def build_report_detail(
     """Load ReportDetail for a single report ID.
 
     include_original is True only for observers/admins. Everyone else gets no
-    original photo, no observer ids, and no confirmation notes.
+    original photo, no observer ids, and no observer-written notes or reasons.
     """
     report = session.get(Report, id)
     if not report:
