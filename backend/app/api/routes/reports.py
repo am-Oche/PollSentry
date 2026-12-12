@@ -53,6 +53,8 @@ from app.schemas.reports import (
     NoticeCheckStatus,
     PendingRejectionItem,
     PendingRejectionListResponse,
+    PhotoBlurStatus,
+    PhotoVerifyOut,
     ProblemCategory,
     RejectReportRequest,
     RejectReportResponse,
@@ -725,6 +727,61 @@ async def get_my_report_status(
             "You can only follow your own report.",
         )
     return build_status_view(session, report, lang)
+
+
+def build_photo_verify(
+    id: UUID, session: SessionDep, *, require_demo: bool
+) -> PhotoVerifyOut:
+    """Stored facts about a report photo. Never returns a photo URL or any identity."""
+    report = session.get(Report, id)
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+    if not report.photo_sha256:
+        raise ApiError(404, "NO_PHOTO", "This report has no photo.")
+
+    media = session.exec(
+        select(ReportMedia).where(
+            ReportMedia.report_id == id, ReportMedia.file_type == "photo"
+        )
+    ).first()
+
+    blur_status: PhotoBlurStatus
+    if not report.photo_blurred_url:
+        blur_status = "not_processed"
+    elif report.unblurred_face_index is not None:
+        blur_status = "one_face_unblurred"
+    elif report.faces_blurred_count > 0:
+        blur_status = "faces_blurred"
+    else:
+        blur_status = "no_face_blurred"
+
+    return PhotoVerifyOut(
+        report_id=report.id,
+        photo_sha256=report.photo_sha256,
+        blur_status=blur_status,
+        faces_blurred_count=report.faces_blurred_count,
+        gps_stripped=report.photo_exif_stripped,
+        public_can_see_photo=report.photo_blurred_url is not None,
+        uploaded_at=media.created_at if media else report.created_at,
+        polling_unit_name=report.polling_unit_name,
+        polling_unit_code=report.polling_unit_code,
+        category=cast(ProblemCategory, report.category),
+        is_demo=report.is_demo,
+    )
+
+
+@router.get("/{id}/photo-verify", response_model=PhotoVerifyOut)
+async def get_photo_verify(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,  # noqa: ARG001
+) -> PhotoVerifyOut:
+    """Show stored photo facts (SHA-256, blur, GPS, upload time). Observer/admin only."""
+    return build_photo_verify(id, session, require_demo=False)
 
 
 def toggle_report_witness_record(

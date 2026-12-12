@@ -175,6 +175,24 @@ export interface ReportMedia {
   created_at: string
 }
 
+export interface PhotoVerify {
+  report_id: string
+  photo_sha256: string
+  blur_status:
+    | 'faces_blurred'
+    | 'one_face_unblurred'
+    | 'no_face_blurred'
+    | 'not_processed'
+  faces_blurred_count: number
+  gps_stripped: boolean
+  public_can_see_photo: boolean
+  uploaded_at: string
+  polling_unit_name: string
+  polling_unit_code: string
+  category: ProblemCategory
+  is_demo: boolean
+}
+
 export interface ReportSummary {
   id: string
   reporter_id: string
@@ -727,6 +745,17 @@ export async function getReportById(
     )
   }
   return request<ReportDetail>(`/reports/${encodeURIComponent(id)}`, { token })
+}
+
+/** Stored photo facts. No mock fallback: the app must never invent a hash or status. */
+export async function getPhotoVerify(
+  id: string,
+  token?: string | null
+): Promise<PhotoVerify> {
+  const path = `/reports/${encodeURIComponent(id)}/photo-verify`
+  return isDemoActive()
+    ? request<PhotoVerify>(`/demo${path}`)
+    : request<PhotoVerify>(path, { token })
 }
 
 export async function confirmReport(

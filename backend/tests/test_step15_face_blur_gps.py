@@ -340,5 +340,6 @@ def test_no_face_photo_and_face_detection_failure_do_not_crash(
     face_bytes = _make_synthetic_face_jpeg(with_gps_exif=True)
     rep_fail = _submit_report(client, voter, face_bytes)
     assert rep_fail["faces_blurred_count"] == 0
-    assert rep_fail["photo_exif_stripped"] is True
-    assert rep_fail["photo_blurred_url"] is not None
+    # Faces could not be checked: the public gets no photo, never an unblurred one
+    assert rep_fail["photo_url"] is None
+    assert rep_fail["photo_blurred_url"] is None

@@ -12,6 +12,7 @@ from app.api.routes.observer_checkins import (
 )
 from app.api.routes.polling_units import query_polling_units_with_presence
 from app.api.routes.reports import (
+    build_photo_verify,
     build_report_detail,
     confirm_report_record,
     create_alert_record,
@@ -44,6 +45,7 @@ from app.schemas.reports import (
     MyReportStatusOut,
     NoticeCheckOut,
     NoticeCheckRequest,
+    PhotoVerifyOut,
     ProblemCategory,
     RejectReportRequest,
     RejectReportResponse,
@@ -99,7 +101,7 @@ async def list_demo_reports(
         category=category,
         lga=lga,
         polling_unit_code=polling_unit_code,
-        include_original=True,
+        include_original=False,
         is_demo=True,
         viewer_id=DEMO_VOTER_ID,
     )
@@ -149,7 +151,7 @@ async def get_demo_report(id: UUID, session: SessionDep) -> ReportDetail:
     return build_report_detail(
         id,
         session,
-        include_original=True,
+        include_original=False,
         require_demo=True,
         viewer_id=DEMO_VOTER_ID,
     )
@@ -170,6 +172,13 @@ async def get_demo_my_report_status(
     if not report or not report.is_demo or report.demo_cleared_at is not None:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
     return build_status_view(session, report, lang)
+
+
+@router.get("/reports/{id}/photo-verify", response_model=PhotoVerifyOut)
+async def get_demo_photo_verify(id: UUID, session: SessionDep) -> PhotoVerifyOut:
+    """Show stored photo facts for an active demo report (demo rows only)."""
+    ensure_demo_seeded(session)
+    return build_photo_verify(id, session, require_demo=True)
 
 
 @router.post("/reports/{id}/witness", response_model=WitnessToggleResponse)
@@ -361,7 +370,7 @@ async def list_demo_incidents(
         session,
         is_demo=True,
         viewer_id=DEMO_VOTER_ID,
-        include_original=True,
+        include_original=False,
         status=status,
         severity=severity,
         category=category,

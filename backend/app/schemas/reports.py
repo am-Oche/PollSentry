@@ -62,6 +62,27 @@ class ReportMediaOut(BaseModel):
     created_at: datetime
 
 
+PhotoBlurStatus = Literal[
+    "faces_blurred", "one_face_unblurred", "no_face_blurred", "not_processed"
+]
+
+
+class PhotoVerifyOut(BaseModel):
+    """Matches #/components/schemas/PhotoVerifyOut (no photo URL, no reporter/observer identity)."""
+
+    report_id: UUID
+    photo_sha256: str
+    blur_status: PhotoBlurStatus
+    faces_blurred_count: int
+    gps_stripped: bool
+    public_can_see_photo: bool
+    uploaded_at: datetime
+    polling_unit_name: str
+    polling_unit_code: str
+    category: ProblemCategory
+    is_demo: bool
+
+
 class ReportSummary(BaseModel):
     """Matches #/components/schemas/ReportSummary in openapi.yaml (no reporter PII)."""
 

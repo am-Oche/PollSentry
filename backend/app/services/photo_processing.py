@@ -130,14 +130,9 @@ def process_uploaded_photo(raw_bytes: bytes) -> ProcessedPhotoResult | None:
     try:
         faces = detect_faces(rgb_arr)
     except Exception as exc:
-        logger.warning("Face detection failed; saving EXIF-stripped fallback: %s", exc)
-        return ProcessedPhotoResult(
-            blurred_bytes=clean_bytes,
-            faces_blurred_count=0,
-            exif_stripped=True,
-            size_kb_before=size_kb_before,
-            size_kb_after=_size_kb(len(clean_bytes)),
-        )
+        # Faces could not be checked, so there is no safe public copy.
+        logger.warning("Face detection failed; photo stays hidden from public: %s", exc)
+        return None
 
     if not faces:
         return ProcessedPhotoResult(

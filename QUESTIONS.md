@@ -52,3 +52,7 @@ Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs
 ## 10. Photo Re-upload Mention in Backend Doc §7
 - **Backend Doc §7:** "If a photo is re-uploaded, it gets a new hash and a new audit row."
 - **Question:** There is no `PUT` / `PATCH /reports/{id}` or `POST /reports/{id}/media` endpoint in Section 7. Is photo re-upload out of scope for the MVP (since reports are immutable after creation), or is an endpoint planned?
+
+## 11. Photo Verify Endpoint
+- Added on request for the Verify button: `GET /reports/{id}/photo-verify` (observer/admin only) and `GET /demo/reports/{id}/photo-verify` (demo rows only, no login). A separate endpoint lets the backend enforce the role check; it returns no photo URL and no identity.
+- **Question:** Verify shows the SHA-256 saved at upload. Should it also re-hash the stored file and report "still matches"?

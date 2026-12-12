@@ -577,6 +577,49 @@ components:
         labels:
           $ref: "#/components/schemas/FollowLabels"
 
+    PhotoVerifyOut:
+      type: object
+      description: Stored facts about a report photo. No photo URL and no identities.
+      required:
+        - report_id
+        - photo_sha256
+        - blur_status
+        - faces_blurred_count
+        - gps_stripped
+        - public_can_see_photo
+        - uploaded_at
+        - polling_unit_name
+        - polling_unit_code
+        - category
+        - is_demo
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        photo_sha256:
+          type: string
+        blur_status:
+          type: string
+          enum: [faces_blurred, one_face_unblurred, no_face_blurred, not_processed]
+        faces_blurred_count:
+          type: integer
+        gps_stripped:
+          type: boolean
+          description: True when the public copy had GPS and other photo metadata removed.
+        public_can_see_photo:
+          type: boolean
+        uploaded_at:
+          type: string
+          format: date-time
+        polling_unit_name:
+          type: string
+        polling_unit_code:
+          type: string
+        category:
+          $ref: "#/components/schemas/ProblemCategory"
+        is_demo:
+          type: boolean
+
     MyReportStatusOut:
       type: object
       description: >
@@ -1683,6 +1726,47 @@ paths:
                 code: REPORT_NOT_FOUND
                 message: Report not found.
 
+  /reports/{id}/photo-verify:
+    get:
+      tags: [Reports]
+      summary: Photo hash, blur and GPS status (observer/admin only)
+      description: >
+        Stored facts only. Never returns a photo URL or reporter/observer identity.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Stored photo facts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotoVerifyOut"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Voters are not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Report not found, or it has no photo (NO_PHOTO)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /reports/{id}/reject:
     post:
       tags: [Confirm & Notice Check]
@@ -2630,6 +2714,33 @@ paths:
               example:
                 code: REPORT_NOT_FOUND
                 message: Report not found.
+
+  /demo/reports/{id}/photo-verify:
+    get:
+      tags: [Demo Mode]
+      summary: Photo hash, blur and GPS status for an active demo report
+      description: >
+        Stored facts only. Never returns a photo URL or reporter/observer identity.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Stored photo facts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotoVerifyOut"
+        "404":
+          description: Report not found, or it has no photo (NO_PHOTO)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /demo/reports/{id}/confirm:
     post:

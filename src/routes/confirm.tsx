@@ -48,6 +48,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { DEMO_OBSERVER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { DataTableColumnHeader } from '@/components/data-table'
+import { PhotoVerifyButton } from '@/components/photo-verify'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -757,6 +758,16 @@ function ConfirmScreen() {
                           className='max-h-60 w-full rounded-md object-cover'
                         />
                       </div>
+                    )}
+
+                    {canModerate && activeReport.photo_sha256 && (
+                      <PhotoVerifyButton
+                        key={activeReport.id}
+                        reportId={activeReport.id}
+                        token={accessToken}
+                        demo={demoEnabled}
+                        categoryLabel={CATEGORY_LABEL}
+                      />
                     )}
 
                     {activeReport.photo_sha256 && (
