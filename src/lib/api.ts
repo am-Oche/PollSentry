@@ -195,7 +195,7 @@ export interface PhotoVerify {
 
 export interface ReportSummary {
   id: string
-  reporter_id: string
+  reporter_id: string | null
   polling_unit_name: string
   polling_unit_code: string
   lga: string
@@ -252,7 +252,7 @@ export interface AdminReportListResponse {
 export interface Confirmation {
   id: string
   report_id: string
-  confirmer_id: string
+  confirmer_id: string | null
   note: string | null
   created_at: string
 }
@@ -328,7 +328,7 @@ export interface AlertRecord {
 export interface AllClearRecord {
   id: string
   report_id: string
-  sent_by_observer_id: string
+  sent_by_observer_id: string | null
   translations: AlertTranslations
   created_at: string
   audit_hash: string
@@ -463,7 +463,7 @@ export interface AlertListResponse {
 export interface AuditLogEntry {
   id: string
   report_id: string
-  actor_id: string
+  actor_id: string | null
   action: AuditAction
   previous_hash: string
   hash: string

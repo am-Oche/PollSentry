@@ -99,13 +99,19 @@ def _to_summary(
     has_all_clear: bool = False,
     witness_count: int = 0,
     witnessed_by_me: bool = False,
+    viewer_id: UUID | None = None,
 ) -> ReportSummary:
     public_photo_url = (
         report.photo_url if include_original else report.photo_blurred_url
     )
+    # Reporters can be observers too, so voters and the public only ever see their own id.
+    # Demo rows carry fixed sample ids, never a real account.
+    show_reporter_id = (
+        include_original or report.is_demo or report.reporter_id == viewer_id
+    )
     return ReportSummary(
         id=report.id,
-        reporter_id=report.reporter_id,
+        reporter_id=report.reporter_id if show_reporter_id else None,
         polling_unit_name=report.polling_unit_name,
         polling_unit_code=report.polling_unit_code,
         lga=report.lga,
@@ -326,6 +332,7 @@ async def create_report_record(
         confirmation_count=0,
         notice_check_status="not_run",
         include_original=current_user.role in ("observer", "admin"),
+        viewer_id=reporter_uuid,
     )
     pin = MapPin(
         latitude=report.latitude,
@@ -443,6 +450,7 @@ def query_filtered_reports(
             has_all_clear=r.id in all_clear_ids,
             witness_count=witness_counts.get(r.id, 0),
             witnessed_by_me=r.id in witnessed_mine,
+            viewer_id=viewer_id,
         )
         for r in reports
     ]
@@ -539,7 +547,11 @@ def build_report_detail(
     require_demo: bool | None = None,
     viewer_id: UUID | None = None,
 ) -> ReportDetail:
-    """Load full ReportDetail for a single report ID."""
+    """Load ReportDetail for a single report ID.
+
+    include_original is True only for observers/admins. Everyone else gets no
+    original photo, no observer ids, and no confirmation notes.
+    """
     report = session.get(Report, id)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
@@ -605,7 +617,9 @@ def build_report_detail(
         all_clear_out = AllClearRecordOut(
             id=all_clear_row.id,
             report_id=all_clear_row.report_id,
-            sent_by_observer_id=all_clear_row.sent_by_observer_id,
+            sent_by_observer_id=(
+                all_clear_row.sent_by_observer_id if include_original else None
+            ),
             translations=AlertTranslations(
                 pcm=all_clear_row.pidgin_text,
                 ha=all_clear_row.hausa_text,
@@ -640,6 +654,7 @@ def build_report_detail(
         has_all_clear=all_clear_out is not None,
         witness_count=witness_counts.get(report.id, 0),
         witnessed_by_me=report.id in witnessed_mine,
+        viewer_id=viewer_id,
     )
 
     return ReportDetail(
@@ -648,8 +663,8 @@ def build_report_detail(
             ConfirmationOut(
                 id=c.id,
                 report_id=c.report_id,
-                confirmer_id=c.confirmer_id,
-                note=c.note,
+                confirmer_id=c.confirmer_id if include_original else None,
+                note=c.note if include_original else None,
                 created_at=c.created_at,
             )
             for c in confirmations
@@ -679,7 +694,7 @@ def build_report_detail(
             AuditLogOut(
                 id=a.id,
                 report_id=a.report_id,
-                actor_id=a.actor_id,
+                actor_id=a.actor_id if include_original else None,
                 action=cast(AuditAction, a.action),
                 previous_hash=a.previous_hash,
                 hash=a.hash,

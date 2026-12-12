@@ -87,7 +87,7 @@ class ReportSummary(BaseModel):
     """Matches #/components/schemas/ReportSummary in openapi.yaml (no reporter PII)."""
 
     id: UUID
-    reporter_id: UUID
+    reporter_id: UUID | None = None  # observer/admin, or the caller's own report
     polling_unit_name: str
     polling_unit_code: str
     lga: str
@@ -141,7 +141,7 @@ class ConfirmationOut(BaseModel):
 
     id: UUID
     report_id: UUID
-    confirmer_id: UUID
+    confirmer_id: UUID | None = None  # observer/admin only
     note: str | None = None
     created_at: datetime
 
@@ -305,7 +305,7 @@ class AllClearRecordOut(BaseModel):
 
     id: UUID
     report_id: UUID
-    sent_by_observer_id: UUID
+    sent_by_observer_id: UUID | None = None  # observer/admin only
     translations: AlertTranslations
     created_at: datetime
     audit_hash: str
@@ -350,8 +350,7 @@ class AuditLogOut(BaseModel):
 
     id: UUID
     report_id: UUID | None = None
-    actor_id: UUID
-    actor_id: UUID
+    actor_id: UUID | None = None  # observer/admin only
     action: AuditAction
     previous_hash: str
     hash: str
