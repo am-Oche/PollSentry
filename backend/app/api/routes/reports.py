@@ -652,15 +652,18 @@ def build_report_detail(
                 id=m.id,
                 file_type=cast(MediaFileType, m.file_type),
                 playback_url=(
-                    (report.photo_url if include_original else report.photo_blurred_url)
-                    or m.file_url
-                )
-                if m.file_type == "photo"
-                else m.file_url,
+                    report.photo_blurred_url
+                    if m.file_type == "photo"
+                    and not include_original
+                    and report.photo_blurred_url
+                    else m.file_url
+                ),
                 sha256=m.sha256,
                 created_at=m.created_at,
             )
             for m in media_rows
+            # No blurred copy (photo could not be processed): never show the original.
+            if m.file_type != "photo" or include_original or report.photo_blurred_url
         ],
         audit_log=[
             AuditLogOut(

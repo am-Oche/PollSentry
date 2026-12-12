@@ -1,10 +1,12 @@
 import hashlib
+import io
 from collections.abc import Generator
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel
@@ -114,7 +116,9 @@ def test_create_list_and_get_report_with_photo_sha256(
     assert signup.status_code == 201
     token = signup.json()["access_token"]
 
-    photo_bytes = b"fake-jpeg-evidence-bytes-for-wuse2"
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 240), (235, 242, 245)).save(buf, format="JPEG")
+    photo_bytes = buf.getvalue()
     expected_sha256 = hashlib.sha256(photo_bytes).hexdigest()
 
     created = client.post(

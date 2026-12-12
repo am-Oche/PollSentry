@@ -172,6 +172,31 @@ def test_large_photo_shrunk_to_max_1280px_and_target_size(
         assert max(shrunk.size) <= 1280
 
 
+def test_unprocessable_photo_original_hidden_from_public(
+    step15_env: dict[str, object],
+) -> None:
+    """A photo that cannot be blurred must never be exposed to voters or the public."""
+    client: TestClient = step15_env["client"]  # type: ignore[assignment]
+    voter = _signup(client, "voter15heic@pollsentry.ng", "voter")
+    observer = _signup(client, "obs15heic@pollsentry.ng", "observer")
+    rep = _submit_report(client, voter, b"not-decodable-like-heic")
+    rep_id = str(rep["id"])
+    assert rep["photo_blurred_url"] is None
+
+    original_path = f"/media/photos/{rep_id}/photo-"
+    for headers in ({}, {"Authorization": f"Bearer {voter}"}):
+        detail = client.get(f"/reports/{rep_id}", headers=headers)
+        assert detail.status_code == 200
+        assert original_path not in detail.text
+        assert detail.json()["media"] == []
+        assert detail.json()["report"]["photo_sha256"]
+
+    obs_detail = client.get(
+        f"/reports/{rep_id}", headers={"Authorization": f"Bearer {observer}"}
+    ).json()
+    assert obs_detail["media"][0]["playback_url"].startswith(original_path)
+
+
 def test_face_blur_public_vs_observer_original_and_unblur_flow(
     step15_env: dict[str, object],
 ) -> None:
