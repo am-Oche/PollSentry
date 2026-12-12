@@ -259,7 +259,9 @@ class NoticeCheckOut(BaseModel):
     notice_id: UUID | None = None
     notice_title: str | None = None
     source_url: str | None = None
+    source_domain: str | None = None
     checked_at: datetime
+    audit_hash: str | None = None
 
 
 class AlertTranslations(BaseModel):

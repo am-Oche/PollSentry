@@ -77,7 +77,7 @@ from app.services.alerts import (
 )
 from app.services.audit import append_audit_entry, verify_audit_chain
 from app.services.follow import build_status_view
-from app.services.notice_checker import match_official_notice
+from app.services.notice_checker import match_official_notice, recorded_source
 from app.services.photo_processing import (
     process_uploaded_photo,
     render_unblurred_suspect_photo,
@@ -563,14 +563,22 @@ def build_report_detail(
     notice_check_out: NoticeCheckOut | None = None
     if latest_nc:
         notice = session.get(Notice, latest_nc.notice_id) if latest_nc.notice_id else None
+        source_url, source_domain = recorded_source(notice)
+        check_audit = session.exec(
+            select(AuditLog)
+            .where(AuditLog.report_id == id, AuditLog.action == "NOTICE_CHECKED")
+            .order_by(col(AuditLog.created_at).desc())
+        ).first()
         notice_check_out = NoticeCheckOut(
             id=latest_nc.id,
             report_id=latest_nc.report_id,
             result="matched" if latest_nc.result == "matched" else "unverified",
             notice_id=latest_nc.notice_id,
             notice_title=notice.title if notice else None,
-            source_url=notice.source_url if notice else None,
+            source_url=source_url,
+            source_domain=source_domain,
             checked_at=latest_nc.checked_at,
+            audit_hash=check_audit.hash if check_audit else None,
         )
 
     alert_row = session.exec(select(Alert).where(Alert.report_id == id)).first()
@@ -1066,7 +1074,7 @@ def run_notice_check_record(
     )
     session.add(check_row)
 
-    append_audit_entry(
+    audit_entry = append_audit_entry(
         session,
         report_id=id,
         actor_id=actor_uuid,
@@ -1075,6 +1083,7 @@ def run_notice_check_record(
     )
     session.commit()
     session.refresh(check_row)
+    source_url, source_domain = recorded_source(matched)
 
     return NoticeCheckOut(
         id=check_row.id,
@@ -1082,8 +1091,10 @@ def run_notice_check_record(
         result="matched" if matched else "unverified",
         notice_id=matched.id if matched else None,
         notice_title=matched.title if matched else None,
-        source_url=matched.source_url if matched else None,
+        source_url=source_url,
+        source_domain=source_domain,
         checked_at=check_row.checked_at,
+        audit_hash=audit_entry.hash,
     )
 
 

@@ -14,7 +14,6 @@ import {
   BellRing,
   CheckCircle2,
   Crosshair,
-  ExternalLink,
   Eye,
   FileSearch,
   LogOut,
@@ -48,6 +47,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { DEMO_OBSERVER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { DataTableColumnHeader } from '@/components/data-table'
+import { NoticeSource } from '@/components/notice-source'
 import { PhotoVerifyButton } from '@/components/photo-verify'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -899,33 +899,7 @@ function ConfirmScreen() {
                       </div>
 
                       {detail.notice_check ? (
-                        detail.notice_check.result === 'matched' ? (
-                          <div className='rounded-lg border border-green-600/30 bg-green-500/10 p-3 text-sm'>
-                            <p className='font-semibold text-green-700 dark:text-green-400'>
-                              Matched: {detail.notice_check.notice_title}
-                            </p>
-                            {detail.notice_check.source_url && (
-                              <a
-                                href={detail.notice_check.source_url}
-                                target='_blank'
-                                rel='noreferrer'
-                                className='mt-1 inline-flex items-center gap-1 text-xs underline'
-                              >
-                                {detail.notice_check.source_url}
-                                <ExternalLink className='size-3' />
-                              </a>
-                            )}
-                          </div>
-                        ) : (
-                          <div className='rounded-lg border bg-muted p-3 text-sm'>
-                            <p className='font-semibold'>
-                              {t(
-                                'Unverified — no matching official INEC notice found.',
-                                'Unverified — no INEC notice match am.'
-                              )}
-                            </p>
-                          </div>
-                        )
+                        <NoticeSource check={detail.notice_check} />
                       ) : (
                         <p className='text-xs text-muted-foreground'>
                           {t(

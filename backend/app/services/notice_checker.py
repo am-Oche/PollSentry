@@ -1,4 +1,5 @@
 import re
+from urllib.parse import urlsplit
 
 from sqlmodel import Session, select
 
@@ -63,6 +64,19 @@ _STOPWORDS = {
     "voting",
     "with",
 }
+
+
+def recorded_source(notice: Notice | None) -> tuple[str | None, str | None]:
+    """Return (url, domain) exactly as saved, or (None, None) if there is no usable web link."""
+    url = (notice.source_url or "").strip() if notice else ""
+    try:
+        parts = urlsplit(url)
+        domain = parts.hostname
+    except ValueError:
+        return None, None
+    if parts.scheme not in ("http", "https") or not domain:
+        return None, None
+    return url, domain
 
 
 def _significant_words(text: str) -> set[str]:

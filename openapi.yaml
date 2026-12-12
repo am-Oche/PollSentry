@@ -917,6 +917,14 @@ components:
           type: string
           format: uri
           nullable: true
+        source_domain:
+          type: string
+          nullable: true
+          description: Domain of source_url; null when no usable web link is saved.
+        audit_hash:
+          type: string
+          nullable: true
+          description: Audit log hash of this check. It is not a hash of the notice itself.
         checked_at:
           type: string
           format: date-time

@@ -291,6 +291,8 @@ export interface NoticeCheckResponse {
   notice_id: string | null
   notice_title: string | null
   source_url: string | null
+  source_domain?: string | null
+  audit_hash?: string | null
   checked_at: string
 }
 
