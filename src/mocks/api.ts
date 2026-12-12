@@ -296,7 +296,45 @@ export interface PublicAlert {
   audio_url: string | null;
   witness_count?: number;
   witnessed_by_me?: boolean;
+  report_count?: number;
+  confirmed_count?: number;
+  danger_level?: "Unconfirmed" | "Low" | "Medium" | "High" | "Critical";
   created_at: string;
+}
+
+export type DangerLevel = "Unconfirmed" | "Low" | "Medium" | "High" | "Critical";
+
+export interface IncidentSummary {
+  incident_key: string;
+  primary_report_id: string;
+  report_ids: string[];
+  polling_unit_name: string;
+  polling_unit_code: string;
+  lga: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+  category: ProblemCategory;
+  severity: Severity;
+  status: ReportStatus;
+  what_happened: string;
+  photo_url?: string | null;
+  voice_url?: string | null;
+  is_demo?: boolean;
+  report_count: number;
+  confirmed_count: number;
+  danger_level: DangerLevel;
+  witness_count: number;
+  witnessed_by_me: boolean;
+  notice_check_status: "not_run" | NoticeCheckResult;
+  has_all_clear: boolean;
+  first_reported_at: string;
+  last_reported_at: string;
+}
+
+export interface IncidentListResponse {
+  items: IncidentSummary[];
+  total: number;
 }
 
 export interface AlertListResponse {
@@ -1659,7 +1697,18 @@ export async function getAlerts(params?: {
     );
   }
 
-  const publicAlerts: PublicAlert[] = [];
+  const { items: incidents } = await getIncidents({
+    lga: params?.lga,
+    polling_unit_code: params?.polling_unit_code,
+  });
+  const reportToIncident = new Map<string, IncidentSummary>();
+  for (const inc of incidents) {
+    for (const rid of inc.report_ids) {
+      reportToIncident.set(rid, inc);
+    }
+  }
+
+  const deduped = new Map<string, PublicAlert>();
   for (const alert of store.alerts) {
     const report = store.reports.find((r) => r.id === alert.report_id);
     if (!report) continue;
@@ -1675,8 +1724,9 @@ export async function getAlerts(params?: {
     ) {
       continue;
     }
-
-    publicAlerts.push({
+    const inc = reportToIncident.get(report.id);
+    const dedupKey = `alert::${inc?.incident_key ?? alert.report_id}`;
+    const candidate: PublicAlert = {
       id: alert.id,
       report_id: alert.report_id,
       polling_unit_name: report.polling_unit_name,
@@ -1684,20 +1734,22 @@ export async function getAlerts(params?: {
       lga: report.lga,
       state: report.state,
       category: report.category,
-      severity: report.severity,
+      severity: inc?.severity ?? report.severity,
       alert_type: "alert",
       lang,
       text: alert.translations[lang],
       audio_url: alert.audio_urls[lang],
-      witness_count: store.witnesses.filter((w) => w.report_id === report.id)
-        .length,
-      witnessed_by_me: store.witnesses.some(
-        (w) =>
-          w.report_id === report.id &&
-          w.user_id === "22222222-0000-4000-8000-000000000001",
-      ),
+      witness_count: inc?.witness_count ?? 0,
+      witnessed_by_me: inc?.witnessed_by_me ?? false,
+      report_count: inc?.report_count ?? 1,
+      confirmed_count: inc?.confirmed_count ?? 1,
+      danger_level: inc?.danger_level ?? "Low",
       created_at: alert.created_at,
-    });
+    };
+    const prev = deduped.get(dedupKey);
+    if (!prev || candidate.created_at >= prev.created_at) {
+      deduped.set(dedupKey, candidate);
+    }
   }
 
   for (const ac of store.allClears) {
@@ -1715,8 +1767,9 @@ export async function getAlerts(params?: {
     ) {
       continue;
     }
-
-    publicAlerts.push({
+    const inc = reportToIncident.get(report.id);
+    const dedupKey = `all_clear::${inc?.incident_key ?? ac.report_id}`;
+    const candidate: PublicAlert = {
       id: ac.id,
       report_id: ac.report_id,
       polling_unit_name: report.polling_unit_name,
@@ -1724,23 +1777,27 @@ export async function getAlerts(params?: {
       lga: report.lga,
       state: report.state,
       category: report.category,
-      severity: report.severity,
+      severity: inc?.severity ?? report.severity,
       alert_type: "all_clear",
       lang,
       text: ac.translations[lang],
       audio_url: null,
-      witness_count: store.witnesses.filter((w) => w.report_id === report.id)
-        .length,
-      witnessed_by_me: store.witnesses.some(
-        (w) =>
-          w.report_id === report.id &&
-          w.user_id === "22222222-0000-4000-8000-000000000001",
-      ),
+      witness_count: inc?.witness_count ?? 0,
+      witnessed_by_me: inc?.witnessed_by_me ?? false,
+      report_count: inc?.report_count ?? 1,
+      confirmed_count: inc?.confirmed_count ?? 1,
+      danger_level: inc?.danger_level ?? "Low",
       created_at: ac.created_at,
-    });
+    };
+    const prev = deduped.get(dedupKey);
+    if (!prev || candidate.created_at >= prev.created_at) {
+      deduped.set(dedupKey, candidate);
+    }
   }
 
-  publicAlerts.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const publicAlerts = Array.from(deduped.values()).sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  );
 
   return {
     items: publicAlerts,
@@ -1934,4 +1991,143 @@ export async function toggleWitness(
     witnessed_by_me,
     audit_hash: audit.hash,
   };
+}
+
+function mockDangerLevel(confirmedCount: number): DangerLevel {
+  if (confirmedCount <= 0) return "Unconfirmed";
+  if (confirmedCount === 1) return "Low";
+  if (confirmedCount === 2) return "Medium";
+  if (confirmedCount === 3) return "High";
+  return "Critical";
+}
+
+export async function getIncidents(params?: {
+  status?: ReportStatus;
+  severity?: Severity;
+  category?: ProblemCategory;
+  lga?: string;
+  polling_unit_code?: string;
+}): Promise<IncidentListResponse> {
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  const sevRank: Record<Severity, number> = {
+    low: 1,
+    medium: 2,
+    high: 3,
+    critical: 4,
+  };
+  const statusRank: Record<ReportStatus, number> = {
+    rejected: 0,
+    rejection_pending_review: 1,
+    reported: 2,
+    confirmed: 3,
+    alerted: 4,
+  };
+
+  const candidates = store.reports
+    .filter((r) => {
+      if (params?.status === "rejected" || params?.status === "rejection_pending_review") {
+        return r.status === params.status;
+      }
+      if (r.status === "rejected" || r.status === "rejection_pending_review") {
+        return false;
+      }
+      if (params?.category && r.category !== params.category) return false;
+      if (params?.lga && r.lga.toLowerCase() !== params.lga.trim().toLowerCase()) {
+        return false;
+      }
+      if (params?.polling_unit_code && r.polling_unit_code !== params.polling_unit_code) {
+        return false;
+      }
+      return true;
+    })
+    .slice()
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  const clusters: ReportSummary[][] = [];
+  const latestByPair = new Map<string, ReportSummary[]>();
+  for (const rep of candidates) {
+    const pair = `${rep.polling_unit_code}::${rep.category}`;
+    const existing = latestByPair.get(pair);
+    if (existing) {
+      const prevMs = Date.parse(existing[existing.length - 1].created_at);
+      const curMs = Date.parse(rep.created_at);
+      if (curMs - prevMs <= twoHoursMs) {
+        existing.push(rep);
+        continue;
+      }
+    }
+    const group = [rep];
+    clusters.push(group);
+    latestByPair.set(pair, group);
+  }
+
+  const demoViewerId = "22222222-0000-4000-8000-000000000001";
+  const pairCounter = new Map<string, number>();
+  const items: IncidentSummary[] = [];
+
+  for (const cluster of clusters) {
+    const first = cluster[0];
+    const last = cluster[cluster.length - 1];
+    const pair = `${first.polling_unit_code}::${first.category}`;
+    const idx = (pairCounter.get(pair) ?? 0) + 1;
+    pairCounter.set(pair, idx);
+
+    const representative = cluster
+      .slice()
+      .sort(
+        (a, b) =>
+          statusRank[b.status] - statusRank[a.status] ||
+          b.created_at.localeCompare(a.created_at),
+      )[0];
+    const topSeverity = cluster
+      .slice()
+      .sort((a, b) => sevRank[b.severity] - sevRank[a.severity])[0].severity;
+
+    const reportIds = cluster.map((r) => r.id);
+    const confirmedCount = store.confirmations.filter((c) =>
+      reportIds.includes(c.report_id),
+    ).length;
+    const distinctWitnesses = new Set(
+      store.witnesses
+        .filter((w) => reportIds.includes(w.report_id))
+        .map((w) => w.user_id),
+    );
+
+    const inc: IncidentSummary = {
+      incident_key: `${pair}::${idx}`,
+      primary_report_id: representative.id,
+      report_ids: reportIds,
+      polling_unit_name: representative.polling_unit_name,
+      polling_unit_code: representative.polling_unit_code,
+      lga: representative.lga,
+      state: representative.state,
+      latitude: representative.latitude,
+      longitude: representative.longitude,
+      category: representative.category,
+      severity: topSeverity,
+      status: representative.status,
+      what_happened: representative.what_happened,
+      photo_url: representative.photo_url,
+      voice_url: representative.voice_url,
+      is_demo: representative.is_demo,
+      report_count: cluster.length,
+      confirmed_count: confirmedCount,
+      danger_level: mockDangerLevel(confirmedCount),
+      witness_count: distinctWitnesses.size,
+      witnessed_by_me: distinctWitnesses.has(demoViewerId),
+      notice_check_status: representative.notice_check_status,
+      has_all_clear: cluster.some((r) =>
+        store.allClears.some((ac) => ac.report_id === r.id),
+      ),
+      first_reported_at: first.created_at,
+      last_reported_at: last.created_at,
+    };
+
+    if (params?.status && inc.status !== params.status) continue;
+    if (params?.severity && inc.severity !== params.severity) continue;
+    items.push(inc);
+  }
+
+  items.sort((a, b) => b.last_reported_at.localeCompare(a.last_reported_at));
+  return { items, total: items.length };
 }

@@ -329,7 +329,53 @@ export interface PublicAlert {
   audio_url: string | null
   witness_count?: number
   witnessed_by_me?: boolean
+  report_count?: number
+  confirmed_count?: number
+  danger_level?: DangerLevel
   created_at: string
+}
+
+export type DangerLevel = 'Unconfirmed' | 'Low' | 'Medium' | 'High' | 'Critical'
+
+export const DANGER_BADGE_CLASS: Record<DangerLevel, string> = {
+  Unconfirmed: 'border-slate-400 bg-slate-100 text-slate-900',
+  Low: 'border-yellow-600 bg-yellow-100 text-slate-950',
+  Medium: 'border-amber-600 bg-amber-100 text-slate-950',
+  High: 'border-orange-700 bg-orange-100 text-orange-950',
+  Critical: 'border-red-700 bg-red-600 text-white',
+}
+
+export interface IncidentSummary {
+  incident_key: string
+  primary_report_id: string
+  report_ids: string[]
+  polling_unit_name: string
+  polling_unit_code: string
+  lga: string
+  state: string
+  latitude: number
+  longitude: number
+  category: ProblemCategory
+  severity: Severity
+  status: ReportStatus
+  what_happened: string
+  photo_url?: string | null
+  voice_url?: string | null
+  is_demo?: boolean
+  report_count: number
+  confirmed_count: number
+  danger_level: DangerLevel
+  witness_count: number
+  witnessed_by_me: boolean
+  notice_check_status: 'not_run' | NoticeCheckResult
+  has_all_clear: boolean
+  first_reported_at: string
+  last_reported_at: string
+}
+
+export interface IncidentListResponse {
+  items: IncidentSummary[]
+  total: number
 }
 
 export interface AlertListResponse {
@@ -398,6 +444,13 @@ export function formatWitnessLabel(count: number, lang: 'en' | 'pcm' = 'en'): st
     return count === 1 ? '1 person see am too' : `${count} people see am too`
   }
   return count === 1 ? '1 person saw this too' : `${count} people saw this too`
+}
+
+export function formatReportCount(count: number, lang: 'en' | 'pcm' = 'en'): string {
+  if (lang === 'pcm') {
+    return count === 1 ? '1 report' : `${count} reports`
+  }
+  return count === 1 ? '1 report' : `${count} reports`
 }
 
 function buildQuery(
@@ -887,4 +940,26 @@ export async function getAdminObserverCheckins(
   return request<AdminObserverCheckInListResponse>('/admin/observer-checkins', {
     token,
   })
+}
+
+export async function getIncidents(
+  params?: {
+    status?: ReportStatus
+    severity?: Severity
+    category?: ProblemCategory
+    lga?: string
+    polling_unit_code?: string
+  },
+  token?: string | null
+): Promise<IncidentListResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () => request<IncidentListResponse>(`/demo/incidents${buildQuery(params)}`),
+      () =>
+        mockApi.getIncidents(
+          params as Parameters<typeof mockApi.getIncidents>[0]
+        ) as unknown as Promise<IncidentListResponse>
+    )
+  }
+  return request<IncidentListResponse>(`/incidents${buildQuery(params)}`, { token })
 }

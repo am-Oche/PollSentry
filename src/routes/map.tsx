@@ -5,13 +5,15 @@ import { ArrowRight, Eye, MapPin, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   ApiError,
+  DANGER_BADGE_CLASS,
+  formatReportCount,
   formatWitnessLabel,
+  getIncidents,
   getPollingUnits,
-  getReports,
   mediaUrl,
   toggleWitness,
+  type IncidentSummary,
   type ReportStatus,
-  type ReportSummary,
   type Severity,
 } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
@@ -54,18 +56,17 @@ function MapScreen() {
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
-  const [selectedReport, setSelectedReport] = useState<ReportSummary | null>(
-    null
-  )
+  const [selectedIncident, setSelectedIncident] =
+    useState<IncidentSummary | null>(null)
 
   useEffect(() => {
-    setSelectedReport(null)
+    setSelectedIncident(null)
   }, [demoEnabled])
 
-  const reportsQuery = useQuery({
-    queryKey: ['reports', statusFilter, severityFilter, demoEnabled, Boolean(accessToken)],
+  const incidentsQuery = useQuery({
+    queryKey: ['incidents', statusFilter, severityFilter, demoEnabled, Boolean(accessToken)],
     queryFn: () =>
-      getReports(
+      getIncidents(
         {
           status: statusFilter === 'all' ? undefined : statusFilter,
           severity: severityFilter === 'all' ? undefined : severityFilter,
@@ -77,6 +78,7 @@ function MapScreen() {
   const witnessMutation = useMutation({
     mutationFn: (reportId: string) => toggleWitness(reportId, accessToken),
     onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['reports'] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
       queryClient.invalidateQueries({ queryKey: ['report', res.report_id] })
@@ -113,9 +115,14 @@ function MapScreen() {
     queryFn: () => getPollingUnits(),
   })
 
-  const reports = reportsQuery.data?.items ?? []
-  const activeSelectedReport = selectedReport
-    ? reports.find((r) => r.id === selectedReport.id) ?? selectedReport
+  const incidents = incidentsQuery.data?.items ?? []
+  const mapPins = incidents.map((inc) => ({
+    ...inc,
+    id: inc.incident_key,
+  }))
+  const activeSelectedIncident = selectedIncident
+    ? incidents.find((i) => i.incident_key === selectedIncident.incident_key) ??
+      selectedIncident
     : null
   const pollingUnits = pollingUnitsQuery.data?.items ?? []
 
@@ -193,80 +200,94 @@ function MapScreen() {
         <div className='lg:col-span-2'>
           <LeafletMap
             className='h-[420px] w-full rounded-xl border'
-            reports={reports}
-            selectedReportId={activeSelectedReport?.id}
-            onSelectReport={setSelectedReport}
+            reports={mapPins}
+            selectedReportId={activeSelectedIncident?.incident_key}
+            onSelectReport={(pin) => {
+              const found = incidents.find((i) => i.incident_key === pin.id)
+              if (found) setSelectedIncident(found)
+            }}
           />
         </div>
 
         <div className='space-y-3'>
-          {activeSelectedReport ? (
+          {activeSelectedIncident ? (
             <Card>
               <CardHeader>
-                <div className='flex items-center justify-between gap-2'>
-                  <Badge className={STATUS_BADGE[activeSelectedReport.status]}>
-                    {activeSelectedReport.status}
-                  </Badge>
-                  <Badge variant='outline'>{activeSelectedReport.severity}</Badge>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <div className='flex flex-wrap items-center gap-1.5'>
+                    <Badge className={STATUS_BADGE[activeSelectedIncident.status]}>
+                      {activeSelectedIncident.status}
+                    </Badge>
+                    <Badge variant='secondary' data-testid='map-incident-report-count'>
+                      {formatReportCount(activeSelectedIncident.report_count, lang)}
+                    </Badge>
+                  </div>
+                  <div className='flex flex-wrap items-center gap-1.5'>
+                    <Badge
+                      variant='outline'
+                      className={DANGER_BADGE_CLASS[activeSelectedIncident.danger_level]}
+                    >
+                      Danger: {activeSelectedIncident.danger_level}
+                    </Badge>
+                    <Badge variant='outline'>{activeSelectedIncident.severity}</Badge>
+                  </div>
                 </div>
                 <CardTitle className='text-lg'>
-                  {activeSelectedReport.polling_unit_name}
+                  {activeSelectedIncident.polling_unit_name}
                 </CardTitle>
                 <CardDescription>
-                  {activeSelectedReport.polling_unit_code} · {activeSelectedReport.lga}
+                  {activeSelectedIncident.polling_unit_code} ·{' '}
+                  {activeSelectedIncident.lga}
                 </CardDescription>
               </CardHeader>
               <CardContent className='space-y-3'>
-                <p className='text-sm'>{activeSelectedReport.what_happened}</p>
-                {activeSelectedReport.status === 'rejected' &&
-                  activeSelectedReport.rejection_reason && (
-                    <p className='rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive'>
-                      {t('Rejected:', 'Dem reject am:')}{' '}
-                      {activeSelectedReport.rejection_reason}
-                    </p>
-                  )}
-                {mediaUrl(activeSelectedReport.photo_url) && (
+                <p className='text-sm'>{activeSelectedIncident.what_happened}</p>
+                {mediaUrl(activeSelectedIncident.photo_url) && (
                   <img
-                    src={mediaUrl(activeSelectedReport.photo_url)!}
-                    alt={activeSelectedReport.polling_unit_name}
+                    src={mediaUrl(activeSelectedIncident.photo_url)!}
+                    alt={activeSelectedIncident.polling_unit_name}
                     className='max-h-40 w-full rounded-md border object-cover'
                   />
                 )}
-                {mediaUrl(activeSelectedReport.voice_url) && (
+                {mediaUrl(activeSelectedIncident.voice_url) && (
                   <audio
                     controls
-                    src={mediaUrl(activeSelectedReport.voice_url)!}
+                    src={mediaUrl(activeSelectedIncident.voice_url)!}
                     className='w-full'
                   />
                 )}
                 <div className='text-xs text-muted-foreground'>
                   {t('Confirmations:', 'Confirmations:')}{' '}
-                  {activeSelectedReport.confirmation_count} ·{' '}
+                  {activeSelectedIncident.confirmed_count} ·{' '}
                   {t('Notice check:', 'Notice check:')}{' '}
-                  {activeSelectedReport.notice_check_status}
+                  {activeSelectedIncident.notice_check_status}
                 </div>
                 <div className='flex items-center gap-1.5 text-xs font-medium text-muted-foreground'>
                   <Eye className='size-3.5' />
                   <span>
-                    {formatWitnessLabel(activeSelectedReport.witness_count ?? 0, lang)}
+                    {formatWitnessLabel(activeSelectedIncident.witness_count, lang)}
                   </span>
                 </div>
-                {activeSelectedReport.status !== 'rejected' &&
-                  activeSelectedReport.status !== 'rejection_pending_review' && (
+                {activeSelectedIncident.status !== 'rejected' &&
+                  activeSelectedIncident.status !== 'rejection_pending_review' && (
                     <Button
                       type='button'
                       size='lg'
                       variant={
-                        activeSelectedReport.witnessed_by_me ? 'default' : 'outline'
+                        activeSelectedIncident.witnessed_by_me
+                          ? 'default'
+                          : 'outline'
                       }
-                      aria-pressed={Boolean(activeSelectedReport.witnessed_by_me)}
+                      aria-pressed={activeSelectedIncident.witnessed_by_me}
                       data-testid='map-witness-button'
                       disabled={witnessMutation.isPending}
                       className='h-11 w-full'
-                      onClick={() => handleWitnessTap(activeSelectedReport.id)}
+                      onClick={() =>
+                        handleWitnessTap(activeSelectedIncident.primary_report_id)
+                      }
                     >
                       <Eye className='size-4' />
-                      {activeSelectedReport.witnessed_by_me
+                      {activeSelectedIncident.witnessed_by_me
                         ? t('I saw it too (Recorded)', 'I see am too (Added)')
                         : t('I saw it too', 'I see am too')}
                     </Button>
@@ -283,12 +304,12 @@ function MapScreen() {
             <Card>
               <CardHeader>
                 <CardTitle className='text-base'>
-                  {t('Select a pin or report', 'Pick one pin or report')}
+                  {t('Select a pin or incident', 'Pick one pin or incident')}
                 </CardTitle>
                 <CardDescription>
                   {t(
-                    `${reports.length} report(s) shown on map.`,
-                    `${reports.length} report(s) dey for map.`
+                    `${incidents.length} grouped incident(s) shown on map.`,
+                    `${incidents.length} grouped incident(s) dey for map.`
                   )}
                 </CardDescription>
               </CardHeader>
@@ -296,29 +317,42 @@ function MapScreen() {
           )}
 
           <div className='max-h-72 space-y-2 overflow-y-auto'>
-            {reports.map((rep) => (
+            {incidents.map((inc) => (
               <button
-                key={rep.id}
+                key={inc.incident_key}
                 type='button'
-                onClick={() => setSelectedReport(rep)}
+                data-testid='map-incident-card'
+                onClick={() => setSelectedIncident(inc)}
                 className={`w-full rounded-lg border p-3 text-left transition hover:bg-muted/60 ${
-                  selectedReport?.id === rep.id ? 'border-primary bg-primary/5' : ''
+                  activeSelectedIncident?.incident_key === inc.incident_key
+                    ? 'border-primary bg-primary/5'
+                    : ''
                 }`}
               >
-                <div className='flex items-center justify-between gap-2'>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
                   <span className='flex items-center gap-1 text-sm font-medium'>
                     <MapPin className='size-3.5 text-muted-foreground' />
-                    {rep.polling_unit_name}
+                    {inc.polling_unit_name}
                   </span>
-                  <Badge className={STATUS_BADGE[rep.status]}>{rep.status}</Badge>
+                  <div className='flex items-center gap-1.5'>
+                    <Badge variant='secondary'>
+                      {formatReportCount(inc.report_count, lang)}
+                    </Badge>
+                    <Badge className={STATUS_BADGE[inc.status]}>
+                      {inc.status}
+                    </Badge>
+                  </div>
                 </div>
                 <p className='mt-1 line-clamp-2 text-xs text-muted-foreground'>
-                  {rep.what_happened}
+                  {inc.what_happened}
                 </p>
-                <p className='mt-1.5 flex items-center gap-1 text-[11px] font-medium text-muted-foreground'>
-                  <Eye className='size-3' />
-                  <span>{formatWitnessLabel(rep.witness_count ?? 0, lang)}</span>
-                </p>
+                <div className='mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground'>
+                  <span className='flex items-center gap-1'>
+                    <Eye className='size-3' />
+                    <span>{formatWitnessLabel(inc.witness_count, lang)}</span>
+                  </span>
+                  <span>Danger: {inc.danger_level}</span>
+                </div>
               </button>
             ))}
           </div>

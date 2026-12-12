@@ -1,9 +1,19 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { ReportStatus, ReportSummary, Severity } from '@/lib/api'
+import type { ReportStatus, Severity } from '@/lib/api'
 
-interface LeafletMapProps {
+export interface MapPinItem {
+  id: string
+  polling_unit_name: string
+  latitude: number
+  longitude: number
+  status: ReportStatus
+  severity: Severity
+  report_count?: number
+}
+
+interface LeafletMapProps<T extends MapPinItem = MapPinItem> {
   center?: [number, number]
   zoom?: number
   className?: string
@@ -13,10 +23,10 @@ interface LeafletMapProps {
     longitude: number
     onChange: (lat: number, lng: number) => void
   }
-  /** Screen 2: display report pins */
-  reports?: ReportSummary[]
+  /** Screen 2: display grouped incident pins */
+  reports?: T[]
   selectedReportId?: string | null
-  onSelectReport?: (report: ReportSummary) => void
+  onSelectReport?: (report: T) => void
 }
 
 const STATUS_COLOR: Record<ReportStatus, string> = {
@@ -34,7 +44,7 @@ const SEVERITY_RING: Record<Severity, number> = {
   critical: 14,
 }
 
-export function LeafletMap({
+export function LeafletMap<T extends MapPinItem = MapPinItem>({
   center = [9.0765, 7.4754],
   zoom = 12,
   className = 'h-72 w-full rounded-lg border',
@@ -42,7 +52,7 @@ export function LeafletMap({
   reports = [],
   selectedReportId,
   onSelectReport,
-}: LeafletMapProps) {
+}: LeafletMapProps<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerGroupRef = useRef<L.LayerGroup | null>(null)
@@ -160,8 +170,12 @@ export function LeafletMap({
         fillOpacity: 0.92,
       })
 
+      const countPart =
+        report.report_count && report.report_count > 1
+          ? ` · ${report.report_count} reports`
+          : ''
       marker.bindTooltip(
-        `${report.polling_unit_name} (${report.status.toUpperCase()})`,
+        `${report.polling_unit_name} (${report.status.toUpperCase()}${countPart})`,
         { direction: 'top' }
       )
       marker.on('click', () => {
@@ -174,7 +188,7 @@ export function LeafletMap({
   return (
     <div
       ref={containerRef}
-      className={className}
+      className={`relative z-0 isolate ${className}`}
       aria-label='Polling unit map'
       role='region'
     />

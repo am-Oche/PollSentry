@@ -24,11 +24,14 @@ import {
 import { toast } from 'sonner'
 import {
   ApiError,
+  DANGER_BADGE_CLASS,
   checkInObserver,
   checkOutObserver,
   confirmReport,
   createAlert,
+  formatReportCount,
   formatWitnessLabel,
+  getIncidents,
   getMyObserverCheckIn,
   getPollingUnits,
   getReportById,
@@ -37,6 +40,7 @@ import {
   rejectReport,
   runNoticeCheck,
   sendAllClear,
+  type IncidentSummary,
   type ProblemCategory,
   type ReportStatus,
 } from '@/lib/api'
@@ -82,31 +86,6 @@ const CATEGORY_LABEL: Record<ProblemCategory, string> = {
   late_start: 'Late start',
   fake_inec_notice: 'Fake INEC notice',
   other: 'Other',
-}
-
-interface GroupedRow {
-  id: string
-  category: ProblemCategory
-  lga: string
-  totalReports: number
-  confirmedReports: number
-  unitCount: number
-}
-
-function getDangerLevel(confirmedCount: number): {
-  label: string
-  className: string
-} {
-  if (confirmedCount >= 3) {
-    return { label: 'High', className: 'bg-red-600 text-white' }
-  }
-  if (confirmedCount === 2) {
-    return { label: 'Medium', className: 'bg-amber-500 text-slate-950' }
-  }
-  if (confirmedCount === 1) {
-    return { label: 'Low', className: 'bg-yellow-300 text-slate-950' }
-  }
-  return { label: 'Unconfirmed (0)', className: 'bg-slate-200 text-slate-800' }
 }
 
 function ConfirmScreen() {
@@ -214,7 +193,13 @@ function ConfirmScreen() {
     queryFn: () => getReports(undefined, accessToken),
   })
 
+  const incidentsQuery = useQuery({
+    queryKey: ['incidents', 'confirm-dashboard', demoEnabled, Boolean(accessToken)],
+    queryFn: () => getIncidents(undefined, accessToken),
+  })
+
   const reports = reportsQuery.data?.items ?? []
+  const incidents = incidentsQuery.data?.items ?? []
   const activeId = selectedId ?? reports[0]?.id ?? null
 
   const detailQuery = useQuery({
@@ -235,6 +220,7 @@ function ConfirmScreen() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       setConfirmNote('')
       toast.success(
@@ -254,6 +240,7 @@ function ConfirmScreen() {
       rejectReport(activeId!, { reason: rejectReason.trim() }, accessToken ?? ''),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       setRejectReason('')
       toast.success(
@@ -269,6 +256,7 @@ function ConfirmScreen() {
     mutationFn: () => runNoticeCheck(activeId!, {}, accessToken ?? ''),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       if (res.result === 'matched') {
         toast.success(
@@ -295,6 +283,7 @@ function ConfirmScreen() {
     mutationFn: () => createAlert(activeId!, {}, accessToken ?? ''),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
       toast.success(
@@ -313,6 +302,7 @@ function ConfirmScreen() {
     mutationFn: () => sendAllClear(activeId!, accessToken ?? ''),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['report', activeId] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
       toast.success(
@@ -327,50 +317,26 @@ function ConfirmScreen() {
     },
   })
 
-  // Observer Dashboard GROUP BY category + lga
-  const groupedSummary = useMemo<GroupedRow[]>(() => {
-    const groups = new Map<
-      string,
-      {
-        id: string
-        category: ProblemCategory
-        lga: string
-        totalReports: number
-        confirmedReports: number
-        pollingUnits: Set<string>
-      }
-    >()
-
-    for (const r of reports) {
-      const key = `${r.category}::${r.lga}`
-      const existing = groups.get(key) ?? {
-        id: key,
-        category: r.category,
-        lga: r.lga,
-        totalReports: 0,
-        confirmedReports: 0,
-        pollingUnits: new Set<string>(),
-      }
-      existing.totalReports += 1
-      if (r.status === 'confirmed' || r.status === 'alerted') {
-        existing.confirmedReports += 1
-      }
-      existing.pollingUnits.add(r.polling_unit_code)
-      groups.set(key, existing)
-    }
-
-    return Array.from(groups.values()).map((g) => ({
-      id: g.id,
-      category: g.category,
-      lga: g.lga,
-      totalReports: g.totalReports,
-      confirmedReports: g.confirmedReports,
-      unitCount: g.pollingUnits.size,
-    }))
-  }, [reports])
-
-  const groupColumns = useMemo<ColumnDef<GroupedRow>[]>(
+  // Observer Dashboard rows come directly from API grouped incidents (never derived client-side)
+  const groupColumns = useMemo<ColumnDef<IncidentSummary>[]>(
     () => [
+      {
+        accessorKey: 'polling_unit_name',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Polling Unit', 'Polling Unit')}
+          />
+        ),
+        cell: ({ row }) => (
+          <div>
+            <div className='font-medium'>{row.original.polling_unit_name}</div>
+            <div className='text-xs text-muted-foreground'>
+              {row.original.polling_unit_code} · {row.original.lga}
+            </div>
+          </div>
+        ),
+      },
       {
         accessorKey: 'category',
         header: ({ column }) => (
@@ -386,28 +352,21 @@ function ConfirmScreen() {
         ),
       },
       {
-        accessorKey: 'lga',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='LGA' />
-        ),
-      },
-      {
-        accessorKey: 'unitCount',
+        accessorKey: 'report_count',
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
-            title={t('Polling Units', 'Polling Units')}
+            title={t('Reports', 'Reports')}
           />
         ),
-      },
-      {
-        accessorKey: 'totalReports',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t('Total', 'Total')} />
+        cell: ({ row }) => (
+          <Badge variant='secondary' data-testid='dashboard-report-count'>
+            {formatReportCount(row.original.report_count, lang)}
+          </Badge>
         ),
       },
       {
-        accessorKey: 'confirmedReports',
+        accessorKey: 'confirmed_count',
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
@@ -416,25 +375,44 @@ function ConfirmScreen() {
         ),
       },
       {
+        accessorKey: 'witness_count',
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('Witnesses', 'Witnesses')}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className='text-xs text-muted-foreground'>
+            {formatWitnessLabel(row.original.witness_count, lang)}
+          </span>
+        ),
+      },
+      {
         id: 'danger',
-        accessorFn: (row) => row.confirmedReports,
+        accessorKey: 'danger_level',
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
             title={t('Danger Level', 'Danger Level')}
           />
         ),
-        cell: ({ row }) => {
-          const danger = getDangerLevel(row.original.confirmedReports)
-          return <Badge className={danger.className}>{danger.label}</Badge>
-        },
+        cell: ({ row }) => (
+          <Badge
+            variant='outline'
+            data-testid='dashboard-danger-level'
+            className={DANGER_BADGE_CLASS[row.original.danger_level]}
+          >
+            {row.original.danger_level}
+          </Badge>
+        ),
       },
     ],
-    [t]
+    [lang, t]
   )
 
   const dashboardTable = useReactTable({
-    data: groupedSummary,
+    data: incidents,
     columns: groupColumns,
     state: { sorting },
     onSortingChange: setSorting,
@@ -1053,19 +1031,67 @@ function ConfirmScreen() {
               <CardTitle className='flex items-center gap-2'>
                 <ShieldAlert className='size-5' />
                 {t(
-                  'Observer Dashboard — Grouped by Problem & LGA',
-                  'Observer Dashboard — Group by Problem & Area'
+                  'Observer Dashboard — Grouped Incidents',
+                  'Observer Dashboard — Grouped Incidents'
                 )}
               </CardTitle>
               <CardDescription>
                 {t(
-                  'Plain count rule (no AI): Low = 1 confirmed, Medium = 2 confirmed, High = 3+ confirmed.',
-                  'Simple count rule (no AI): Low = 1 confirmed, Medium = 2 confirmed, High = 3+ confirmed.'
+                  'Duplicate reports at the same polling unit, category, and close time window are grouped by the API. Danger word comes from confirmed count only.',
+                  'Duplicate reports for same polling unit, category, and close time dey group together from API. Danger word come from confirmed count only.'
                 )}
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className='rounded-md border'>
+              {/* Mobile summary cards (<768px) so Polling Unit, "5 reports", and API Danger word never clip */}
+              <div className='space-y-2.5 md:hidden'>
+                {incidents.length ? (
+                  incidents.map((inc) => (
+                    <div
+                      key={inc.incident_key}
+                      className='space-y-2 rounded-lg border p-3'
+                    >
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <span className='text-sm font-semibold'>
+                          {inc.polling_unit_name}
+                        </span>
+                        <Badge
+                          variant='secondary'
+                          data-testid='dashboard-report-count'
+                        >
+                          {formatReportCount(inc.report_count, lang)}
+                        </Badge>
+                      </div>
+                      <div className='flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground'>
+                        <span>
+                          {CATEGORY_LABEL[inc.category]} · {inc.lga}
+                        </span>
+                        <span>
+                          {t('Confirmed:', 'Confirmed:')} {inc.confirmed_count}
+                        </span>
+                      </div>
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <span className='text-xs text-muted-foreground'>
+                          {formatWitnessLabel(inc.witness_count, lang)}
+                        </span>
+                        <Badge
+                          variant='outline'
+                          data-testid='dashboard-danger-level'
+                          className={DANGER_BADGE_CLASS[inc.danger_level]}
+                        >
+                          Danger: {inc.danger_level}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className='py-6 text-center text-sm text-muted-foreground'>
+                    {t('No reports yet.', 'No reports yet.')}
+                  </p>
+                )}
+              </div>
+
+              <div className='hidden rounded-md border md:block'>
                 <Table>
                   <TableHeader>
                     {dashboardTable.getHeaderGroups().map((headerGroup) => (

@@ -12,6 +12,8 @@ import {
 import { toast } from 'sonner'
 import {
   ApiError,
+  DANGER_BADGE_CLASS,
+  formatReportCount,
   formatWitnessLabel,
   getAlerts,
   mediaUrl,
@@ -255,6 +257,19 @@ function AlertsScreen() {
                       </Badge>
                     )}
                     <Badge variant='outline'>{alert.severity}</Badge>
+                    {(alert.report_count ?? 1) > 1 && (
+                      <Badge variant='secondary' data-testid='alert-report-count'>
+                        {formatReportCount(alert.report_count ?? 1, lang)}
+                      </Badge>
+                    )}
+                    {alert.danger_level && (
+                      <Badge
+                        variant='outline'
+                        className={DANGER_BADGE_CLASS[alert.danger_level]}
+                      >
+                        Danger: {alert.danger_level}
+                      </Badge>
+                    )}
                   </div>
                   <span className='text-xs text-muted-foreground'>
                     {new Date(alert.created_at).toLocaleString()}
