@@ -28,5 +28,11 @@ Because local Docker, Supabase CLI, and cloud credentials are not configured on 
 1. Create a free Supabase project and run:
    - `backend/supabase/migrations/0001_init_pollsentry.sql`
    - `backend/supabase/migrations/0002_storage_buckets.sql`
+   - `backend/supabase/migrations/0003_steps14_15.sql`
+   - `backend/supabase/migrations/0004_demo_mode.sql`
+   - `backend/supabase/migrations/0005_all_clear.sql`
+   - `backend/supabase/migrations/0006_observer_checkins.sql`
+   - `backend/supabase/migrations/0007_report_witnesses.sql`
+   - `backend/supabase/migrations/0008_demo_users_fk.sql`
 2. Deploy `backend/` on Render free tier using `render.yaml` + real Supabase/Postgres env vars.
 3. Record the 2-minute walkthrough (`signup -> report -> confirm by second account -> alert` against the live backend URL) and add the repo/PR link + live URL here.

@@ -106,6 +106,12 @@ def test_supabase_sql_migration_complete() -> None:
     assert "https://www.inecnigeria.org/voters/education" in sql
 
 
+def test_demo_users_not_blocked_by_auth_users_fk() -> None:
+    migrations_dir = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
+    sql = (migrations_dir / "0008_demo_users_fk.sql").read_text(encoding="utf-8")
+    assert "alter table public.users drop constraint if exists users_id_fkey;" in sql
+
+
 def test_alembic_offline_sql_generation(capsys: object) -> None:
     backend_dir = Path(__file__).resolve().parents[1]
     cfg = Config(str(backend_dir / "alembic.ini"))
