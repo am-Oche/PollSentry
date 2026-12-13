@@ -45,6 +45,7 @@ export type AuditAction =
   | 'REPORT_CREATED'
   | 'REPORT_CONFIRMED'
   | 'REPORT_REJECTED'
+  | 'REPORT_WITHDRAWN'
   | 'NOTICE_CHECKED'
   | 'ALERT_SENT'
   | 'ALL_CLEAR_SENT'
@@ -219,6 +220,7 @@ export interface PhotoVerify {
 export interface ReportSummary {
   id: string
   reporter_id: string | null
+  is_anonymous?: boolean
   polling_unit_name: string
   polling_unit_code: string
   lga: string
@@ -254,11 +256,20 @@ export interface CreateReportRequest {
   photo?: File | Blob | null
   video?: File | Blob | null
   voice?: File | Blob | null
+  is_anonymous?: boolean
 }
 
 export interface CreateReportResponse {
   report: ReportSummary
   pin: MapPin
+  /** Shown once to the reporter. The server keeps only its hash. */
+  withdraw_code: string
+}
+
+export interface WithdrawReportResponse {
+  report_id: string
+  status: 'withdrawn'
+  audit_hash: string
 }
 
 export interface ReportListResponse {
@@ -427,6 +438,7 @@ export type FollowStatus =
   | 'alert_sent'
   | 'all_clear'
   | 'rejected'
+  | 'withdrawn'
 
 export type FollowStepKey =
   | 'received'
@@ -710,6 +722,7 @@ export async function createReport(
   fd.set('what_happened', body.what_happened)
   fd.set('category', body.category)
   fd.set('severity', body.severity)
+  fd.set('is_anonymous', String(body.is_anonymous ?? false))
   if (body.photo) fd.set('photo', body.photo, 'photo.jpg')
   if (body.video) fd.set('video', body.video, 'video.mp4')
   if (body.voice) fd.set('voice', body.voice, 'voice.webm')
@@ -733,6 +746,26 @@ export async function createReport(
     method: 'POST',
     token,
     formData: fd,
+  })
+}
+
+/** The private code is the permission, so no token is sent. */
+export async function withdrawReport(
+  code: string
+): Promise<WithdrawReportResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<WithdrawReportResponse>('/demo/reports/withdraw', {
+          method: 'POST',
+          json: { code },
+        }),
+      () => mockApi.withdrawReport(code)
+    )
+  }
+  return request<WithdrawReportResponse>('/reports/withdraw', {
+    method: 'POST',
+    json: { code },
   })
 }
 

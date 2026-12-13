@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useLocation } from '@tanstack/react-router'
 import {
   BellRing,
   CheckCircle2,
@@ -23,6 +23,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
+import { WithdrawReport } from '@/components/withdraw-report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -63,6 +64,7 @@ const STATUS_BADGE: Record<FollowStatus, string> = {
   alert_sent: 'bg-green-600 text-white',
   all_clear: 'bg-emerald-700 text-white',
   rejected: 'bg-red-600 text-white',
+  withdrawn: 'bg-slate-700 text-white',
 }
 
 const STEP_ICON: Record<FollowStepKey, typeof Inbox> = {
@@ -75,6 +77,7 @@ const STEP_ICON: Record<FollowStepKey, typeof Inbox> = {
 
 function MyReportScreen() {
   const { id } = Route.useParams()
+  const linkCode = useLocation({ select: (l) => l.hash.replace(/^#/, '') })
   const { lang, t } = useLanguage()
   const { accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
@@ -90,12 +93,14 @@ function MyReportScreen() {
   async function handleShare() {
     if (!data) return
     const shareText = data.share_text
+    // Never share the part after '#': it holds the private withdraw code
+    const shareUrl = window.location.origin + window.location.pathname
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: 'PollSentry',
           text: shareText,
-          url: window.location.href,
+          url: shareUrl,
         })
         return
       } catch (err) {
@@ -103,7 +108,7 @@ function MyReportScreen() {
       }
     }
     try {
-      await navigator.clipboard.writeText(`${shareText}\n${window.location.href}`)
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`)
       toast.success(
         t(
           'Status copied to clipboard for sharing.',
@@ -155,6 +160,7 @@ function MyReportScreen() {
             </div>
           </CardContent>
         </Card>
+        <WithdrawReport linkCode={linkCode} />
       </div>
     )
   }
@@ -237,7 +243,9 @@ function MyReportScreen() {
                     ? 'Alert sent'
                     : data.status === 'all_clear'
                       ? 'All-Clear'
-                      : 'Rejected',
+                      : data.status === 'withdrawn'
+                        ? 'Withdrawn'
+                        : 'Rejected',
               data.status === 'waiting_confirmation'
                 ? 'Dey wait'
                 : data.status === 'confirmed'
@@ -246,7 +254,9 @@ function MyReportScreen() {
                     ? 'Alert comot'
                     : data.status === 'all_clear'
                       ? 'All-Clear'
-                      : 'Don reject'
+                      : data.status === 'withdrawn'
+                        ? 'Don withdraw'
+                        : 'Don reject'
             )}
           </Badge>
           <span className='text-sm text-muted-foreground'>
@@ -259,6 +269,8 @@ function MyReportScreen() {
           )}
         </CardContent>
       </Card>
+
+      <WithdrawReport linkCode={linkCode} status={data.status} />
 
       {/* Timeline */}
       <Card>

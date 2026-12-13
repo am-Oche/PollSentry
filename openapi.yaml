@@ -442,6 +442,12 @@ components:
           type: boolean
           default: false
           description: True for isolated demo-mode reports; never mixed with real reports.
+        is_anonymous:
+          type: boolean
+          default: false
+          description: >
+            True when the reporter asked to stay hidden. reporter_id is then null for
+            everyone but the reporter, and voice/video are observer/admin only.
         has_all_clear:
           type: boolean
           default: false
@@ -465,12 +471,38 @@ components:
 
     CreateReportResponse:
       type: object
-      required: [report, pin]
+      required: [report, pin, withdraw_code]
       properties:
         report:
           $ref: "#/components/schemas/ReportSummary"
         pin:
           $ref: "#/components/schemas/MapPin"
+        withdraw_code:
+          type: string
+          example: ABCD-EFGH-JKMN-PQRS
+          description: Private code, returned once. Only its SHA-256 is stored.
+
+    WithdrawReportRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          description: Private code shown once to the reporter. Case, spaces and dashes are ignored.
+
+    WithdrawReportResponse:
+      type: object
+      required: [report_id, status, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [withdrawn]
+        audit_hash:
+          type: string
 
     ReportListResponse:
       type: object
@@ -698,7 +730,7 @@ components:
           type: string
         status:
           type: string
-          enum: [waiting_confirmation, confirmed, alert_sent, all_clear, rejected]
+          enum: [waiting_confirmation, confirmed, alert_sent, all_clear, rejected, withdrawn]
         status_label:
           $ref: "#/components/schemas/FollowLabels"
         steps:
@@ -1188,7 +1220,7 @@ components:
           description: Observer/admin only; null for voters and the public.
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REPORT_WITHDRAWN, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED]
         previous_hash:
           type: string
         hash:
@@ -1600,6 +1632,10 @@ paths:
                   $ref: "#/components/schemas/ProblemCategory"
                 severity:
                   $ref: "#/components/schemas/Severity"
+                is_anonymous:
+                  type: boolean
+                  default: false
+                  description: Hide the reporter's account id from everyone, observers and admins included.
                 photo:
                   type: string
                   format: binary
@@ -1733,6 +1769,39 @@ paths:
               example:
                 code: REPORT_NOT_FOUND
                 message: Report not found.
+
+  /reports/withdraw:
+    post:
+      tags: [Reports]
+      summary: Withdraw an unconfirmed report with its private code (no login; the code is the permission)
+      description: >
+        Hides the report and its media from everyone. Refused once an observer
+        has confirmed it or an alert was sent. Limited to 10 tries per minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawReportRequest"
+      responses:
+        "200":
+          description: Report withdrawn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WithdrawReportResponse"
+        "409":
+          description: WITHDRAW_AFTER_CONFIRM, WITHDRAW_AFTER_ALERT or ALREADY_WITHDRAWN
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: WITHDRAW_CODE_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /reports/{id}/status:
     get:
@@ -2720,6 +2789,10 @@ paths:
                   $ref: "#/components/schemas/ProblemCategory"
                 severity:
                   $ref: "#/components/schemas/Severity"
+                is_anonymous:
+                  type: boolean
+                  default: false
+                  description: Hide the reporter's account id from everyone, observers and admins included.
                 photo:
                   type: string
                   format: binary
@@ -2736,6 +2809,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateReportResponse"
+
+  /demo/reports/withdraw:
+    post:
+      tags: [Demo Mode]
+      summary: Withdraw an unconfirmed demo report with its private code (no login; the code is the permission)
+      description: >
+        Hides the report and its media from everyone. Refused once an observer
+        has confirmed it or an alert was sent. Limited to 10 tries per minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawReportRequest"
+      responses:
+        "200":
+          description: Report withdrawn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WithdrawReportResponse"
+        "409":
+          description: WITHDRAW_AFTER_CONFIRM, WITHDRAW_AFTER_ALERT or ALREADY_WITHDRAWN
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: WITHDRAW_CODE_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /demo/reports/{id}:
     get:

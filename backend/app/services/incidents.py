@@ -83,7 +83,7 @@ def group_reports_into_incidents(
         stmt = stmt.where(Report.status == status)
     else:
         stmt = stmt.where(
-            col(Report.status).notin_(["rejected", "rejection_pending_review"])
+            col(Report.status).notin_(["rejected", "rejection_pending_review", "withdrawn"])
         )
     if category:
         stmt = stmt.where(Report.category == category)
@@ -187,7 +187,11 @@ def group_reports_into_incidents(
             candidate_photo = r.photo_url if include_original else r.photo_blurred_url
             if photo_url is None and candidate_photo:
                 photo_url = candidate_photo
-            if voice_url is None and r.voice_url:
+            if (
+                voice_url is None
+                and r.voice_url
+                and (include_original or not r.is_anonymous)
+            ):
                 voice_url = r.voice_url
 
         inc = IncidentSummary(

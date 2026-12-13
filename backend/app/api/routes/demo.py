@@ -55,6 +55,8 @@ from app.schemas.reports import (
     ReportListResponse,
     ReportStatus,
     Severity,
+    WithdrawReportRequest,
+    WithdrawReportResponse,
     WitnessToggleResponse,
 )
 from app.services.all_good import record_all_good
@@ -69,6 +71,7 @@ from app.services.demo import (
 from app.services.follow import build_status_view
 from app.services.incidents import group_reports_into_incidents
 from app.services.storage import StorageDep
+from app.services.withdraw import withdraw_by_code
 
 router = APIRouter(prefix="/demo", tags=["Demo Mode"])
 
@@ -125,6 +128,7 @@ async def create_demo_report(
     photo: Annotated[UploadFile | None, File()] = None,
     video: Annotated[UploadFile | None, File()] = None,
     voice: Annotated[UploadFile | None, File()] = None,
+    is_anonymous: Annotated[bool, Form()] = False,
 ) -> CreateReportResponse:
     """Create a report marked is_demo=true as the Demo Voter (no login required)."""
     ensure_demo_seeded(session)
@@ -143,8 +147,20 @@ async def create_demo_report(
         photo=photo,
         video=video,
         voice=voice,
+        is_anonymous=is_anonymous,
         is_demo=True,
     )
+
+
+@router.post("/reports/withdraw", response_model=WithdrawReportResponse)
+@limiter.limit("10/minute")
+async def withdraw_demo_report(
+    request: Request,  # noqa: ARG001
+    payload: WithdrawReportRequest,
+    session: SessionDep,
+) -> WithdrawReportResponse:
+    """Withdraw an unconfirmed demo report with its private code (demo rows only)."""
+    return withdraw_by_code(session, payload.code, is_demo=True)
 
 
 @router.get("/reports/{id}", response_model=ReportDetail)

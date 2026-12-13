@@ -61,3 +61,11 @@ Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs
 - Added on request: `POST /all-good` (voter/observer) and `POST /demo/all-good` (demo rows only). Counts are returned inside the existing `GET /polling-units`, so there is no new GET endpoint.
 - The election-day checklist sits inside the existing Help page, so there is no new screen.
 - **Question:** What should short, medium, and long queue mean (number of people, or minutes)? Today each person decides.
+
+## 13. Anonymous Reports and Withdraw Code
+- Added on request: `POST /reports/withdraw` and `POST /demo/reports/withdraw` (demo rows only). The private code is the permission, so no login is needed. The withdraw form sits on the Report and My Report pages, so there is no new screen.
+- Anonymous still needs a login. `reporter_id` stays in the database only to stop a person confirming their own report; the API never returns it to anyone else, admins included.
+- A withdrawn report is hidden, not deleted: the row, files, and audit trail stay in the private database.
+- **Questions:**
+  1. Once confirmed but not yet alerted, withdrawal is refused (safest reading). Should it be allowed?
+  2. Should the photo, voice, and video files be deleted for good on withdrawal, and after how long?

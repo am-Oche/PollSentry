@@ -29,6 +29,7 @@ AuditAction = Literal[
     "REPORT_CREATED",
     "REPORT_CONFIRMED",
     "REPORT_REJECTED",
+    "REPORT_WITHDRAWN",
     "REJECTION_REVIEWED",
     "SECOND_REVIEW_UPDATED",
     "SUSPECT_UNBLURRED",
@@ -87,7 +88,8 @@ class ReportSummary(BaseModel):
     """Matches #/components/schemas/ReportSummary in openapi.yaml (no reporter PII)."""
 
     id: UUID
-    reporter_id: UUID | None = None  # observer/admin, or the caller's own report
+    reporter_id: UUID | None = None  # observer/admin or own report; hidden if anonymous
+    is_anonymous: bool = False
     polling_unit_name: str
     polling_unit_code: str
     lga: str
@@ -127,6 +129,21 @@ class CreateReportResponse(BaseModel):
 
     report: ReportSummary
     pin: MapPin
+    withdraw_code: str  # shown once to the reporter; only its hash is stored
+
+
+class WithdrawReportRequest(BaseModel):
+    """Matches #/components/schemas/WithdrawReportRequest in openapi.yaml."""
+
+    code: str = Field(min_length=1, max_length=64)
+
+
+class WithdrawReportResponse(BaseModel):
+    """Matches #/components/schemas/WithdrawReportResponse in openapi.yaml."""
+
+    report_id: UUID
+    status: Literal["withdrawn"] = "withdrawn"
+    audit_hash: str
 
 
 class ReportListResponse(BaseModel):
@@ -461,6 +478,7 @@ FollowStatus = Literal[
     "alert_sent",
     "all_clear",
     "rejected",
+    "withdrawn",
 ]
 FollowStepKey = Literal[
     "received",

@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone
 from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
@@ -69,6 +70,8 @@ from app.schemas.reports import (
     Severity,
     UnblurSuspectRequest,
     UnblurSuspectResponse,
+    WithdrawReportRequest,
+    WithdrawReportResponse,
     WitnessToggleResponse,
 )
 from app.services.alerts import (
@@ -84,10 +87,21 @@ from app.services.photo_processing import (
 )
 from app.services.storage import StorageDep, compute_sha256_bytes
 from app.services.users import ensure_user_account, ensure_user_row
+from app.services.withdraw import new_withdraw_code, withdraw_by_code
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
 ObserverOrAdminUser = Annotated[UserOut, Depends(require_roles("observer", "admin"))]
+
+
+# On an anonymous report these audit rows could point at the reporter.
+_ANONYMOUS_HIDDEN_ACTIONS = ("REPORT_CREATED", "WITNESS_ADDED", "WITNESS_REMOVED")
+
+
+def _get_report(session: SessionDep, id: UUID, *, lock: bool = False) -> Report | None:
+    """Load a report. A withdrawn report does not exist for anyone."""
+    report = session.get(Report, id, with_for_update=True if lock else None)
+    return None if report is None or report.status == "withdrawn" else report
 
 
 def _to_summary(
@@ -106,12 +120,18 @@ def _to_summary(
     )
     # Reporters can be observers too, so voters and the public only ever see their own id.
     # Demo rows carry fixed sample ids, never a real account.
-    show_reporter_id = (
-        include_original or report.is_demo or report.reporter_id == viewer_id
-    )
+    if report.is_anonymous:
+        show_reporter_id = not report.is_demo and report.reporter_id == viewer_id
+    else:
+        show_reporter_id = (
+            include_original or report.is_demo or report.reporter_id == viewer_id
+        )
+    # A voice or video can identify an anonymous reporter: observers/admins only.
+    show_recordings = include_original or not report.is_anonymous
     return ReportSummary(
         id=report.id,
         reporter_id=report.reporter_id if show_reporter_id else None,
+        is_anonymous=report.is_anonymous,
         polling_unit_name=report.polling_unit_name,
         polling_unit_code=report.polling_unit_code,
         lga=report.lga,
@@ -135,8 +155,8 @@ def _to_summary(
         unblur_reason=report.unblur_reason if include_original else None,
         unblurred_at=report.unblurred_at,
         suspect_label="alleged" if report.unblurred_face_index is not None else None,
-        video_url=report.video_url,
-        voice_url=report.voice_url,
+        video_url=report.video_url if show_recordings else None,
+        voice_url=report.voice_url if show_recordings else None,
         is_demo=report.is_demo,
         has_all_clear=has_all_clear,
         confirmation_count=confirmation_count,
@@ -207,6 +227,7 @@ async def create_report_record(
     photo: UploadFile | None = None,
     video: UploadFile | None = None,
     voice: UploadFile | None = None,
+    is_anonymous: bool = False,
     is_demo: bool = False,
 ) -> CreateReportResponse:
     """Create a report record with silent photo SHA-256, face blur, EXIF strip, and audit entry."""
@@ -288,6 +309,7 @@ async def create_report_record(
             )
         )
 
+    withdraw_code, withdraw_code_hash = new_withdraw_code()
     report = Report(
         id=report_id,
         reporter_id=reporter_uuid,
@@ -310,6 +332,8 @@ async def create_report_record(
         photo_size_kb_before=photo_size_kb_before,
         photo_size_kb_after=photo_size_kb_after,
         status="reported",
+        is_anonymous=is_anonymous,
+        withdraw_code_hash=withdraw_code_hash,
         is_demo=is_demo,
         created_at=created_at,
     )
@@ -317,12 +341,16 @@ async def create_report_record(
     for m in media_rows:
         session.add(m)
 
+    audit_data = photo_sha256 or "no-photo"
+    if is_anonymous:
+        # Random part: otherwise the public hash could be tested against known user ids.
+        audit_data = f"{audit_data}|{secrets.token_hex(16)}"
     append_audit_entry(
         session,
         report_id=report_id,
         actor_id=reporter_uuid,
         action="REPORT_CREATED",
-        data=photo_sha256 or "no-photo",
+        data=audit_data,
     )
     session.commit()
     session.refresh(report)
@@ -340,7 +368,7 @@ async def create_report_record(
         status=cast(ReportStatus, report.status),
         severity=cast(Severity, report.severity),
     )
-    return CreateReportResponse(report=summary, pin=pin)
+    return CreateReportResponse(report=summary, pin=pin, withdraw_code=withdraw_code)
 
 
 @router.post("", status_code=201, response_model=CreateReportResponse)
@@ -360,6 +388,7 @@ async def create_report(
     photo: Annotated[UploadFile | None, File()] = None,
     video: Annotated[UploadFile | None, File()] = None,
     voice: Annotated[UploadFile | None, File()] = None,
+    is_anonymous: Annotated[bool, Form()] = False,
 ) -> CreateReportResponse:
     """Create a report as a logged-in voter or observer, hashing uploaded photos via SHA-256."""
     return await create_report_record(
@@ -376,8 +405,20 @@ async def create_report(
         photo=photo,
         video=video,
         voice=voice,
+        is_anonymous=is_anonymous,
         is_demo=False,
     )
+
+
+@router.post("/withdraw", response_model=WithdrawReportResponse)
+@limiter.limit("10/minute")
+async def withdraw_report(
+    request: Request,  # noqa: ARG001
+    payload: WithdrawReportRequest,
+    session: SessionDep,
+) -> WithdrawReportResponse:
+    """Withdraw an unconfirmed report with its private code (the code is the permission)."""
+    return withdraw_by_code(session, payload.code, is_demo=False)
 
 
 def query_filtered_reports(
@@ -395,7 +436,7 @@ def query_filtered_reports(
     """Query filtered reports with batch confirmation/notice counts (no reporter PII)."""
     stmt = (
         select(Report)
-        .where(col(Report.is_demo).is_(is_demo))
+        .where(col(Report.is_demo).is_(is_demo), Report.status != "withdrawn")
         .order_by(col(Report.created_at).desc())
     )
     if is_demo:
@@ -552,7 +593,7 @@ def build_report_detail(
     include_original is True only for observers/admins. Everyone else gets no
     original photo, no observer ids, and no observer-written notes or reasons.
     """
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
     if require_demo is False and report.is_demo:
@@ -688,13 +729,25 @@ def build_report_detail(
             )
             for m in media_rows
             # No blurred copy (photo could not be processed): never show the original.
-            if m.file_type != "photo" or include_original or report.photo_blurred_url
+            if include_original
+            or (
+                report.photo_blurred_url
+                if m.file_type == "photo"
+                else not report.is_anonymous
+            )
         ],
         audit_log=[
             AuditLogOut(
                 id=a.id,
                 report_id=a.report_id,
-                actor_id=a.actor_id if include_original else None,
+                actor_id=(
+                    a.actor_id
+                    if include_original
+                    and not (
+                        report.is_anonymous and a.action in _ANONYMOUS_HIDDEN_ACTIONS
+                    )
+                    else None
+                ),
                 action=cast(AuditAction, a.action),
                 previous_hash=a.previous_hash,
                 hash=a.hash,
@@ -756,7 +809,7 @@ def build_photo_verify(
     id: UUID, session: SessionDep, *, require_demo: bool
 ) -> PhotoVerifyOut:
     """Stored facts about a report photo. Never returns a photo URL or any identity."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if (
         not report
         or report.is_demo != require_demo
@@ -815,7 +868,7 @@ def toggle_report_witness_record(
     require_demo: bool | None = None,
 ) -> WitnessToggleResponse:
     """Toggle 'I saw it too' for an authenticated caller; count-only evidence, never triggers alert."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
     if require_demo is False and report.is_demo:
@@ -904,7 +957,7 @@ async def export_evidence_pack(
     response: Response,
 ) -> EvidencePackOut:
     """Admin-only downloadable evidence pack (report + SHA-256 + confirmations + notice check + audit log)."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if not report or report.is_demo:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -952,7 +1005,7 @@ def confirm_report_record(
     require_demo: bool = False,
 ) -> ConfirmReportResponse:
     """Confirm a report as a second, different observer (never the original reporter)."""
-    report = session.get(Report, id)
+    report = _get_report(session, id, lock=True)
     if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -1059,7 +1112,7 @@ def run_notice_check_record(
     require_demo: bool = False,
 ) -> NoticeCheckOut:
     """Compare report text against seeded INEC notices; never invent a match."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -1139,7 +1192,7 @@ def reject_report_record(
     require_demo: bool = False,
 ) -> RejectReportResponse:
     """Reject a fake or invalid report as a different observer with a reason."""
-    report = session.get(Report, id)
+    report = _get_report(session, id, lock=True)
     if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -1230,7 +1283,7 @@ async def review_rejection(
             "Only observers with second-review permission can review rejections.",
         )
 
-    report = session.get(Report, id)
+    report = _get_report(session, id, lock=True)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -1319,7 +1372,7 @@ async def unblur_suspect(
     storage: StorageDep,
 ) -> UnblurSuspectResponse:
     """Allow confirming observer to unblur ONLY one alleged suspect face (bystanders stay blurred)."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if not report:
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -1422,7 +1475,7 @@ def create_alert_record(
     require_demo: bool = False,
 ) -> AlertRecordOut:
     """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
@@ -1545,7 +1598,7 @@ def create_all_clear_record(
     require_demo: bool = False,
 ) -> AllClearRecordOut:
     """Send an All-Clear message ONLY after an Alert was triggered and by a different observer."""
-    report = session.get(Report, id)
+    report = _get_report(session, id)
     if (
         not report
         or report.is_demo != require_demo

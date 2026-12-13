@@ -7,6 +7,7 @@ import {
   Check,
   Clock,
   Crosshair,
+  EyeOff,
   FileWarning,
   Languages,
   MessageSquareWarning,
@@ -39,6 +40,7 @@ import { DEMO_VOTER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { AuthDialog } from '@/components/auth-dialog'
 import { LeafletMap } from '@/components/leaflet-map'
+import { WithdrawReport } from '@/components/withdraw-report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -89,6 +91,7 @@ function ReportScreen() {
   const [pinLng, setPinLng] = useState(7.4754)
   const [category, setCategory] = useState<ProblemCategory>('late_start')
   const [severity, setSeverity] = useState<Severity>('medium')
+  const [anonymous, setAnonymous] = useState(false)
   const [whatHappened, setWhatHappened] = useState('')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [videoFile, setVideoFile] = useState<File | null>(null)
@@ -213,6 +216,7 @@ function ReportScreen() {
           photo: photoFile,
           video: videoFile,
           voice: voiceBlob,
+          is_anonymous: anonymous,
         },
         accessToken
       )
@@ -225,7 +229,12 @@ function ReportScreen() {
           `Report don enter (${res.report.polling_unit_name}). Another observer go confirm am.`
         )
       )
-      navigate({ to: '/my-report/$id', params: { id: res.report.id } })
+      // The private code travels after '#', which browsers never send to a server
+      navigate({
+        to: '/my-report/$id',
+        params: { id: res.report.id },
+        hash: res.withdraw_code,
+      })
     },
     onError: (err) => {
       const msg =
@@ -674,6 +683,43 @@ function ReportScreen() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader>
+            <CardTitle className='flex items-center gap-2 text-lg'>
+              <EyeOff className='size-5' />
+              {t('5. Your privacy', '5. Your privacy')}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'Your name and phone are never shown on any report.',
+                'We no dey ever show your name or phone for any report.'
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className='space-y-3'>
+            <label
+              data-testid='anonymous-toggle'
+              className='flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 border-slate-400 px-3 py-2 text-base font-medium has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-2 has-focus-visible:ring-ring dark:border-slate-600'
+            >
+              <input
+                type='checkbox'
+                checked={anonymous}
+                onChange={(e) => setAnonymous(e.target.checked)}
+                className='size-6 shrink-0 accent-primary'
+              />
+              <span>{t('Report anonymously', 'Report without my account')}</span>
+            </label>
+            {anonymous && (
+              <p data-testid='anonymous-note' className='text-sm'>
+                {t(
+                  'Observers and admins will not see your account in the app. PollSentry still keeps a private link to it, only so that you cannot confirm your own report. Do not write your name. Observers can still see your photo, hear your voice note and watch your video.',
+                  'Observers and admins no go see your account for the app. PollSentry still keep am private, only so you no go confirm your own report. No write your name. Observers fit still see your photo, hear your voice note and watch your video.'
+                )}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
         <Button
           type='submit'
           size='lg'
@@ -686,6 +732,8 @@ function ReportScreen() {
             : t('Submit Report', 'Send Report')}
         </Button>
       </form>
+
+      <WithdrawReport />
 
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </div>

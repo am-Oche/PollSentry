@@ -4,6 +4,9 @@ from uuid import UUID
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, RedirectResponse
 
+from app.api.deps import SessionDep
+from app.core.errors import ApiError
+from app.models.tables import Report
 from app.services.storage import StorageDep
 
 router = APIRouter(prefix="/media", tags=["Media"])
@@ -15,8 +18,12 @@ async def stream_media_file(
     report_id: UUID,
     filename: str,
     storage: StorageDep,
+    session: SessionDep,
 ) -> FileResponse | RedirectResponse:
     """Serve private media playback/view through the app (photos, videos, voice)."""
+    report = session.get(Report, report_id)
+    if report is not None and report.status == "withdrawn":
+        raise ApiError(404, "MEDIA_NOT_FOUND", "Media file not found.")
     signed_url = await storage.create_signed_media_url(bucket, str(report_id), filename)
     if signed_url:
         return RedirectResponse(

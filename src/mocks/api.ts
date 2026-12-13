@@ -28,6 +28,10 @@ export type NoticeCheckResult = "matched" | "unverified";
 
 export type ErrorCode =
   | "ALL_GOOD_LIMIT"
+  | "WITHDRAW_CODE_INVALID"
+  | "ALREADY_WITHDRAWN"
+  | "WITHDRAW_AFTER_CONFIRM"
+  | "WITHDRAW_AFTER_ALERT"
   | "INVALID_CREDENTIALS"
   | "EMAIL_ALREADY_EXISTS"
   | "UNAUTHORIZED"
@@ -186,7 +190,8 @@ export interface ReportMedia {
 
 export interface ReportSummary {
   id: string;
-  reporter_id: string;
+  reporter_id: string | null;
+  is_anonymous?: boolean;
   polling_unit_name: string;
   polling_unit_code: string;
   lga: string;
@@ -222,11 +227,19 @@ export interface CreateReportRequest {
   photo?: File | Blob | Uint8Array | null;
   video?: File | Blob | Uint8Array | null;
   voice?: File | Blob | Uint8Array | null;
+  is_anonymous?: boolean;
 }
 
 export interface CreateReportResponse {
   report: ReportSummary;
   pin: MapPin;
+  withdraw_code: string;
+}
+
+export interface WithdrawReportResponse {
+  report_id: string;
+  status: "withdrawn";
+  audit_hash: string;
 }
 
 export interface ReportListResponse {
@@ -371,6 +384,7 @@ export type AuditAction =
   | "REPORT_CREATED"
   | "REPORT_CONFIRMED"
   | "REPORT_REJECTED"
+  | "REPORT_WITHDRAWN"
   | "NOTICE_CHECKED"
   | "ALERT_SENT"
   | "ALL_CLEAR_SENT"
@@ -383,7 +397,7 @@ export type AuditAction =
 export interface AuditLogEntry {
   id: string;
   report_id: string;
-  actor_id: string;
+  actor_id: string | null;
   action: AuditAction;
   previous_hash: string;
   hash: string;
@@ -569,6 +583,11 @@ interface StoredAllGood extends AllGoodRequest {
   created_at: string;
 }
 
+interface StoredWithdrawCode {
+  report_id: string;
+  code_hash: string;
+}
+
 interface MockStore {
   users: StoredUser[];
   reports: ReportSummary[];
@@ -578,6 +597,8 @@ interface MockStore {
   allClears: AllClearRecord[];
   checkIns: StoredCheckIn[];
   allGood: StoredAllGood[];
+  withdrawCodes: StoredWithdrawCode[];
+  withdrawn: ReportSummary[];
   witnesses: StoredWitness[];
   media: Map<string, ReportMedia[]>;
   auditLogs: AuditLogEntry[];
@@ -964,6 +985,8 @@ function createInitialStore(): MockStore {
     allClears: [],
     checkIns: [],
     allGood: [],
+    withdrawCodes: [],
+    withdrawn: [],
     witnesses: [],
     media,
     auditLogs,
@@ -988,6 +1011,8 @@ function loadPersistedStore(): MockStore {
       allClears: parsed.allClears ?? [],
       checkIns: parsed.checkIns ?? [],
       allGood: parsed.allGood ?? [],
+      withdrawCodes: parsed.withdrawCodes ?? [],
+      withdrawn: parsed.withdrawn ?? [],
       witnesses: parsed.witnesses ?? [],
       media: new Map(parsed.media ?? []),
     };
@@ -1197,6 +1222,76 @@ export async function getPollingUnits(params?: {
   };
 }
 
+/** Same rule as the backend: nothing that can identify an anonymous reporter. */
+function toPublicReport(report: ReportSummary): ReportSummary {
+  return report.is_anonymous
+    ? { ...report, reporter_id: null, video_url: null, voice_url: null }
+    : { ...report };
+}
+
+const WITHDRAW_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function newWithdrawCode(): string {
+  // Drop values that would make some letters more likely than others
+  const limit = 256 - (256 % WITHDRAW_ALPHABET.length);
+  let raw = "";
+  while (raw.length < 16) {
+    const [value] = crypto.getRandomValues(new Uint8Array(1));
+    if (value < limit) raw += WITHDRAW_ALPHABET[value % WITHDRAW_ALPHABET.length];
+  }
+  return raw.match(/.{4}/g)!.join("-");
+}
+
+function hashWithdrawCode(code: string): Promise<string> {
+  return computeSha256Hex(code.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+}
+
+export async function withdrawReport(
+  code: string,
+): Promise<WithdrawReportResponse> {
+  const codeHash = await hashWithdrawCode(code);
+  const entry = store.withdrawCodes.find((w) => w.code_hash === codeHash);
+  if (!entry) {
+    throw new ApiError(
+      422,
+      "WITHDRAW_CODE_INVALID",
+      "This withdraw code is not correct.",
+    );
+  }
+  const report = store.reports.find((r) => r.id === entry.report_id);
+  if (!report) {
+    throw new ApiError(
+      409,
+      "ALREADY_WITHDRAWN",
+      "This report has already been withdrawn.",
+    );
+  }
+  if (report.status === "alerted") {
+    throw new ApiError(
+      409,
+      "WITHDRAW_AFTER_ALERT",
+      "An alert has already been sent, so this report cannot be withdrawn.",
+    );
+  }
+  if (report.confirmation_count > 0) {
+    throw new ApiError(
+      409,
+      "WITHDRAW_AFTER_CONFIRM",
+      "An observer has already confirmed this report, so it cannot be withdrawn.",
+    );
+  }
+  store.reports = store.reports.filter((r) => r.id !== report.id);
+  store.withdrawn.push(report);
+  const audit = await appendAuditLog(
+    report.id,
+    report.reporter_id ?? "",
+    "REPORT_WITHDRAWN",
+    "withdraw-code",
+  );
+  persistStore();
+  return { report_id: report.id, status: "withdrawn", audit_hash: audit.hash };
+}
+
 export async function createReport(
   body: CreateReportRequest,
   token: string,
@@ -1263,6 +1358,7 @@ export async function createReport(
   const report: ReportSummary = {
     id: reportId,
     reporter_id: user.id,
+    is_anonymous: body.is_anonymous ?? false,
     polling_unit_name: body.polling_unit_name,
     polling_unit_code: body.polling_unit_code,
     lga: matchedPu?.lga ?? "AMAC",
@@ -1285,6 +1381,11 @@ export async function createReport(
 
   store.reports.unshift(report);
   store.media.set(reportId, mediaList);
+  const withdrawCode = newWithdrawCode();
+  store.withdrawCodes.push({
+    report_id: reportId,
+    code_hash: await hashWithdrawCode(withdrawCode),
+  });
   await appendAuditLog(
     reportId,
     user.id,
@@ -1294,7 +1395,8 @@ export async function createReport(
   persistStore();
 
   return {
-    report: { ...report },
+    report: toPublicReport(report),
+    withdraw_code: withdrawCode,
     pin: {
       latitude: report.latitude,
       longitude: report.longitude,
@@ -1331,7 +1433,7 @@ export async function getReports(params?: {
       return true;
     })
     .map((r) => ({
-      ...r,
+      ...toPublicReport(r),
       witness_count: store.witnesses.filter((w) => w.report_id === r.id).length,
       witnessed_by_me: store.witnesses.some(
         (w) =>
@@ -1356,7 +1458,7 @@ export async function getReportById(id: string): Promise<ReportDetail> {
 
   return {
     report: {
-      ...report,
+      ...toPublicReport(report),
       has_all_clear: allClear !== null,
       witness_count: store.witnesses.filter((w) => w.report_id === id).length,
       witnessed_by_me: store.witnesses.some(
@@ -1372,10 +1474,19 @@ export async function getReportById(id: string): Promise<ReportDetail> {
       store.noticeChecks.find((n) => n.report_id === id) ?? null,
     alert: store.alerts.find((a) => a.report_id === id) ?? null,
     all_clear: allClear,
-    media: [...(store.media.get(id) ?? [])],
+    media: (store.media.get(id) ?? []).filter(
+      (m) => !report.is_anonymous || m.file_type === "photo",
+    ),
     audit_log: store.auditLogs
       .filter((l) => l.report_id === id)
-      .map((l) => ({ ...l })),
+      .map((l) => ({
+        ...l,
+        actor_id:
+          report.is_anonymous &&
+          (l.action === "REPORT_CREATED" || l.action.startsWith("WITNESS_"))
+            ? null
+            : l.actor_id,
+      })),
   };
 }
 
@@ -1386,7 +1497,8 @@ export type FollowStatus =
   | "confirmed"
   | "alert_sent"
   | "all_clear"
-  | "rejected";
+  | "rejected"
+  | "withdrawn";
 
 export type FollowStepKey =
   | "received"
@@ -1482,6 +1594,13 @@ const FOLLOW_STATUS_LABELS: Record<FollowStatus, FollowLabels> = {
     yo: "Àwọn alábọ́ ti fagile ìròyìn rẹ",
     ig: "Ndị onyebuli asịghara ngosi gị",
   },
+  withdrawn: {
+    en: "You withdrew this report",
+    pcm: "You don withdraw dis report",
+    ha: "Ka janye wannan rahoton",
+    yo: "O ti fa ìròyìn yìí sẹ́yìn",
+    ig: "Ị wepụla akụkọ a",
+  },
 };
 
 const FOLLOW_SHARE_TEMPLATES: Record<string, string> = {
@@ -1496,14 +1615,19 @@ export async function getMyReportStatus(
   id: string,
   lang?: AlertLang,
 ): Promise<MyReportStatus> {
-  const report = store.reports.find((r) => r.id === id);
+  const isWithdrawn = store.withdrawn.some((r) => r.id === id);
+  const report = [...store.reports, ...store.withdrawn].find(
+    (r) => r.id === id,
+  );
   if (!report) {
     throw new ApiError(404, "REPORT_NOT_FOUND", "Report not found.");
   }
 
   const hasAllClear = store.allClears.some((ac) => ac.report_id === id);
   let status: FollowStatus;
-  if (
+  if (isWithdrawn) {
+    status = "withdrawn";
+  } else if (
     report.status === "rejected" ||
     report.status === "rejection_pending_review"
   ) {
@@ -1519,7 +1643,9 @@ export async function getMyReportStatus(
   }
 
   const currentKey: FollowStepKey =
-    status === "rejected" ? "waiting_confirmation" : status;
+    status === "rejected" || status === "withdrawn"
+      ? "waiting_confirmation"
+      : status;
   const currentIndex = FOLLOW_STEP_ORDER.indexOf(currentKey);
   const steps: FollowStep[] = FOLLOW_STEP_ORDER.map((key, index) => {
     const state: FollowStepState =
@@ -1527,7 +1653,7 @@ export async function getMyReportStatus(
         ? "done"
         : index < currentIndex
           ? "done"
-          : index === currentIndex
+          : index === currentIndex && status !== "withdrawn"
             ? "current"
             : "todo";
     return { key, state, labels: FOLLOW_STEP_LABELS[key] };
@@ -2379,7 +2505,7 @@ export async function getIncidents(params?: {
       status: representative.status,
       what_happened: representative.what_happened,
       photo_url: representative.photo_url,
-      voice_url: representative.voice_url,
+      voice_url: toPublicReport(representative).voice_url,
       is_demo: representative.is_demo,
       report_count: cluster.length,
       confirmed_count: confirmedCount,

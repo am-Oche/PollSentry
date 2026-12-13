@@ -69,6 +69,9 @@ class Report(SQLModel, table=True):
     rejection_reason: str | None = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    # Anonymous: reporter_id is kept only to stop self-confirmation, never returned by the API.
+    is_anonymous: bool = Field(default=False)
+    withdraw_code_hash: str | None = Field(default=None, index=True, max_length=64)
     is_demo: bool = Field(default=False, index=True)
     demo_cleared_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)

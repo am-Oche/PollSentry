@@ -79,6 +79,13 @@ STATUS_LABELS: dict[FollowStatus, FollowLabels] = {
         yo="Àwọn alábọ́ ti fagile ìròyìn rẹ",
         ig="Ndị onyebuli asịghara ngosi gị",
     ),
+    "withdrawn": FollowLabels(
+        en="You withdrew this report",
+        pcm="You don withdraw dis report",
+        ha="Ka janye wannan rahoton",
+        yo="O ti fa ìròyìn yìí sẹ́yìn",
+        ig="Ị wepụla akụkọ a",
+    ),
 }
 
 # Generic share text: polling unit + status only, never a name or phone number.
@@ -100,6 +107,8 @@ def normalize_lang(lang: str | None) -> str:
 
 def derive_follow_status(session: Session, report: Report) -> FollowStatus:
     """Map lifecycle facts (never the client) to the voter-facing status word."""
+    if report.status == "withdrawn":
+        return "withdrawn"
     if report.status in ("rejected", "rejection_pending_review"):
         return "rejected"
 
@@ -121,7 +130,7 @@ def derive_follow_status(session: Session, report: Report) -> FollowStatus:
 def build_follow_steps(status: FollowStatus) -> list[FollowStep]:
     """Build the five-step timeline: done behind the status, current on it, todo ahead."""
     current_key: FollowStepKey = (
-        "waiting_confirmation" if status == "rejected" else status
+        "waiting_confirmation" if status in ("rejected", "withdrawn") else status
     )
     current_index = STEP_ORDER.index(current_key)
 
@@ -131,7 +140,7 @@ def build_follow_steps(status: FollowStatus) -> list[FollowStep]:
             state: StepState = "done"
         elif index < current_index:
             state = "done"
-        elif index == current_index:
+        elif index == current_index and status != "withdrawn":
             state = "current"
         else:
             state = "todo"

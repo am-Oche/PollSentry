@@ -706,6 +706,11 @@ function ConfirmScreen() {
                           {CATEGORY_LABEL[activeReport.category]}
                         </Badge>
                         <Badge variant='secondary'>{activeReport.severity}</Badge>
+                        {activeReport.is_anonymous && (
+                          <Badge variant='outline' data-testid='anonymous-badge'>
+                            {t('Anonymous report', 'Anonymous report')}
+                          </Badge>
+                        )}
                       </div>
                       <span className='text-xs text-muted-foreground'>
                         {new Date(activeReport.created_at).toLocaleString()}
