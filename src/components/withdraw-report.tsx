@@ -73,7 +73,9 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text)
-      toast.success(t('Copied. Keep it private.', 'E don copy. Keep am secret.'))
+      toast.success(
+        t('Copied. Keep it private.', 'E don copy. Keep am secret.')
+      )
     } catch {
       toast.info(text)
     }
@@ -90,8 +92,8 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
   return (
     <Card data-testid='withdraw-card'>
       <CardHeader className='pb-2'>
-        <CardTitle className='flex items-center gap-2 text-base'>
-          <KeyRound className='size-4' />
+        <CardTitle className='flex items-center gap-2 text-xl'>
+          <KeyRound aria-hidden className='size-5 text-brand' />
           {t('Withdraw a report', 'Withdraw report')}
         </CardTitle>
         {!withdrawn && !locked && (
@@ -124,7 +126,7 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
                 </p>
                 <p
                   data-testid='withdraw-code'
-                  className='rounded-lg border-2 border-dashed border-slate-400 p-3 text-center font-mono text-lg font-bold tracking-wide'
+                  className='rounded-2xl border-2 border-dashed border-sun bg-card p-3 text-center font-mono text-lg font-bold tracking-wide'
                 >
                   {linkCode}
                 </p>

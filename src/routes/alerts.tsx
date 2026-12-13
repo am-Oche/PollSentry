@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { CATEGORY_WORDS, SEVERITY_WORDS } from '@/data/labels'
 import {
   BellRing,
   CheckCircle2,
@@ -11,8 +12,6 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  ApiError,
-  DANGER_BADGE_CLASS,
   formatReportCount,
   formatWitnessLabel,
   getAlerts,
@@ -21,9 +20,10 @@ import {
   type AlertLang,
   type PublicAlert,
 } from '@/lib/api'
-import { useAuthStore } from '@/stores/auth-store'
-import { useDemoStore } from '@/stores/demo-store'
+import { plainError } from '@/lib/plain-error'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
+import { useSession } from '@/hooks/use-session'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,13 +41,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { CategoryChip } from '@/components/category-icon'
+import { DangerBadge } from '@/components/danger-badge'
+import { PageHeading } from '@/components/page-heading'
+import { PillPicker } from '@/components/pill-picker'
 
 export const Route = createFileRoute('/alerts')({
   component: AlertsScreen,
 })
 
 const ALERT_LANG_LABELS: Record<AlertLang, string> = {
-  pcm: 'Pidgin (Default)',
+  pcm: 'Pidgin',
   ha: 'Hausa',
   yo: 'Yoruba',
   ig: 'Igbo',
@@ -56,27 +60,28 @@ const ALERT_LANG_LABELS: Record<AlertLang, string> = {
 
 function AlertsScreen() {
   const { lang, t } = useLanguage()
-  const { accessToken } = useAuthStore()
-  const { enabled: demoEnabled } = useDemoStore()
+  const { demo, token } = useSession()
   const queryClient = useQueryClient()
-  const [alertLang, setAlertLang] = useState<AlertLang>('pcm')
+  // Follows the app language until the person taps another one
+  const [chosenLang, setAlertLang] = useState<AlertLang | null>(null)
+  const alertLang = chosenLang ?? lang
   const [lgaFilter, setLgaFilter] = useState('all')
   const [puFilter, setPuFilter] = useState('')
 
   const alertsQuery = useQuery({
-    queryKey: ['alerts', alertLang, lgaFilter, demoEnabled, Boolean(accessToken)],
+    queryKey: ['alerts', alertLang, lgaFilter, demo, Boolean(token)],
     queryFn: () =>
       getAlerts(
         {
           lang: alertLang,
           lga: lgaFilter === 'all' ? undefined : lgaFilter,
         },
-        accessToken
+        token
       ),
   })
 
   const witnessMutation = useMutation({
-    mutationFn: (reportId: string) => toggleWitness(reportId, accessToken),
+    mutationFn: (reportId: string) => toggleWitness(reportId, token),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
       queryClient.invalidateQueries({ queryKey: ['reports'] })
@@ -84,27 +89,23 @@ function AlertsScreen() {
       toast.success(
         res.witnessed_by_me
           ? t(
-              'Recorded: your witness was added (count only, no name shown).',
-              'Don record: your witness count don add (nobody fit see your name).'
+              'Added. Your name is not shown.',
+              'E don add. Nobody see your name.'
             )
-          : t('Your witness was removed.', 'Your witness don comot.')
+          : t('Removed.', 'E don comot.')
       )
     },
     onError: (err) => {
-      toast.error(
-        err instanceof ApiError
-          ? err.message
-          : t('Could not update witness count.', 'No fit update witness count.')
-      )
+      toast.error(plainError(err, t))
     },
   })
 
   function handleWitnessTap(reportId: string) {
-    if (!demoEnabled && !accessToken) {
+    if (!demo && !token) {
       toast.info(
         t(
-          'Sign in first to tap "I saw it too" (prevents spam; your name is never shown).',
-          'Abeg login first to tap "I saw it too" (e dey stop spam; nobody go see your name).'
+          'Sign in first. Your name is never shown.',
+          'Abeg login first. Nobody go see your name.'
         )
       )
       return
@@ -133,7 +134,10 @@ function AlertsScreen() {
     const prefix = isAllClear ? 'PollSentry ALL-CLEAR' : 'PollSentry Alert'
     const shareText = `${prefix} (${alert.polling_unit_name}): ${alert.text}`
     const shareUrl = window.location.href
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function'
+    ) {
       try {
         await navigator.share({
           title: `PollSentry Alert — ${alert.polling_unit_name}`,
@@ -151,7 +155,10 @@ function AlertsScreen() {
     try {
       await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`)
       toast.success(
-        t('Alert copied to clipboard for sharing.', 'Alert don copy so you fit share am.')
+        t(
+          'Alert copied to clipboard for sharing.',
+          'Alert don copy so you fit share am.'
+        )
       )
     } catch {
       toast.info(shareText)
@@ -160,47 +167,33 @@ function AlertsScreen() {
 
   return (
     <div className='mx-auto max-w-4xl space-y-6'>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div>
-          <h1 className='text-2xl font-bold tracking-tight'>
-            {t('Screen 4 — Public Voter Alerts', 'Screen 4 — Public Voter Alerts')}
-          </h1>
-          <p className='text-sm text-muted-foreground'>
-            {t(
-              'Public, no login needed. Only confirmed alerts appear here. Reporter identity is always hidden.',
-              'Public screen, no login needed. Only confirmed alerts dey here. Nobody fit see reporter name.'
-            )}
-          </p>
-        </div>
-        <Badge variant='secondary'>
-          {t('Confirmed Alerts Only', 'Only Confirmed Alerts')}
-        </Badge>
-      </div>
+      <PageHeading title={t('Alerts', 'Alerts')}>
+        {t(
+          'Only confirmed alerts appear here. Nobody can see who reported.',
+          'Only confirmed alerts dey here. Nobody fit see who report am.'
+        )}
+      </PageHeading>
 
       {/* Filters */}
-      <div className='grid gap-3 sm:grid-cols-3'>
-        <Select
-          value={alertLang}
-          onValueChange={(v) => setAlertLang(v as AlertLang)}
-        >
-          <SelectTrigger aria-label='Alert language'>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(ALERT_LANG_LABELS) as AlertLang[]).map((code) => (
-              <SelectItem key={code} value={code}>
-                {ALERT_LANG_LABELS[code]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
+      <PillPicker
+        label={t('Alert language', 'Alert language')}
+        testId='alert-lang'
+        value={alertLang}
+        onChange={setAlertLang}
+        options={(Object.keys(ALERT_LANG_LABELS) as AlertLang[]).map(
+          (code) => ({ value: code, label: ALERT_LANG_LABELS[code] })
+        )}
+      />
+      <div className='grid gap-3 sm:grid-cols-2'>
         <Select value={lgaFilter} onValueChange={setLgaFilter}>
-          <SelectTrigger aria-label='Filter by LGA'>
+          <SelectTrigger
+            aria-label={t('Choose area (LGA)', 'Choose area (LGA)')}
+            className='w-full'
+          >
             <SelectValue placeholder='LGA' />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value='all'>{t('All LGAs', 'All LGAs')}</SelectItem>
+            <SelectItem value='all'>{t('Every area', 'Every area')}</SelectItem>
             <SelectItem value='AMAC'>AMAC</SelectItem>
             <SelectItem value='Bwari'>Bwari</SelectItem>
             <SelectItem value='Gwagwalada'>Gwagwalada</SelectItem>
@@ -210,23 +203,16 @@ function AlertsScreen() {
         <Input
           value={puFilter}
           onChange={(e) => setPuFilter(e.target.value)}
-          placeholder={t(
-            'Filter by polling unit...',
-            'Search polling unit...'
-          )}
+          placeholder={t('Search polling unit', 'Search polling unit')}
+          aria-label={t('Search polling unit', 'Search polling unit')}
         />
       </div>
 
       {/* Alert cards */}
       {alertsQuery.isError && (
-        <Card>
-          <CardContent className='py-6 text-center text-sm text-destructive'>
-            {t(
-              'Could not load alerts from the server right now.',
-              'Server no load alerts right now.'
-            )}
-          </CardContent>
-        </Card>
+        <p role='alert' className='rounded-3xl border border-destructive p-4'>
+          {plainError(alertsQuery.error, t)}
+        </p>
       )}
       <div className='space-y-4'>
         {filteredAlerts.map((alert) => {
@@ -236,88 +222,103 @@ function AlertsScreen() {
             <Card
               key={`${alert.alert_type ?? 'alert'}-${alert.id}`}
               data-testid={isAllClear ? 'all-clear-card' : 'danger-alert-card'}
-              className={
-                isAllClear
-                  ? 'border-emerald-600/50 bg-emerald-50/40 dark:bg-emerald-950/20'
-                  : 'border-amber-500/45'
-              }
+              data-report={alert.report_id}
             >
-              <CardHeader className='pb-2'>
+              <CardHeader className='gap-3'>
                 <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <div className='flex flex-wrap items-center gap-2'>
-                    {isAllClear ? (
-                      <Badge className='bg-emerald-600 text-white hover:bg-emerald-600'>
-                        <CheckCircle2 className='me-1 size-3' />
-                        ALL-CLEAR · {ALERT_LANG_LABELS[alert.lang]}
-                      </Badge>
-                    ) : (
-                      <Badge className='bg-amber-600 text-white hover:bg-amber-600'>
-                        <BellRing className='me-1 size-3' />
-                        ALERT · {ALERT_LANG_LABELS[alert.lang]}
-                      </Badge>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold',
+                      isAllClear
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-sun text-black'
                     )}
-                    <Badge variant='outline'>{alert.severity}</Badge>
+                  >
+                    {isAllClear ? (
+                      <CheckCircle2 aria-hidden className='size-4' />
+                    ) : (
+                      <BellRing aria-hidden className='size-4' />
+                    )}
+                    {isAllClear ? 'ALL-CLEAR' : 'ALERT'}
+                  </span>
+                  <time
+                    dateTime={alert.created_at}
+                    className='text-sm text-muted-foreground'
+                  >
+                    {new Date(alert.created_at).toLocaleString([], {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </time>
+                </div>
+                <div className='flex items-center gap-3'>
+                  <CategoryChip category={alert.category} />
+                  <div>
+                    <CardTitle className='text-2xl'>
+                      {alert.polling_unit_name}
+                    </CardTitle>
+                    <CardDescription>
+                      {t(
+                        CATEGORY_WORDS[alert.category].en,
+                        CATEGORY_WORDS[alert.category].pcm
+                      )}{' '}
+                      · {alert.lga}, {alert.state}
+                    </CardDescription>
+                  </div>
+                </div>
+                {/* Finished problems show no danger word */}
+                {!isAllClear && (
+                  <div className='flex flex-wrap items-center gap-2'>
+                    {alert.danger_level && (
+                      <DangerBadge level={alert.danger_level} />
+                    )}
+                    <Badge variant='outline'>
+                      {t('How serious', 'How e serious')}:{' '}
+                      {t(
+                        SEVERITY_WORDS[alert.severity].en,
+                        SEVERITY_WORDS[alert.severity].pcm
+                      )}
+                    </Badge>
                     {(alert.report_count ?? 1) > 1 && (
-                      <Badge variant='secondary' data-testid='alert-report-count'>
+                      <Badge
+                        variant='secondary'
+                        data-testid='alert-report-count'
+                      >
                         {formatReportCount(alert.report_count ?? 1, lang)}
                       </Badge>
                     )}
-                    {alert.danger_level && (
-                      <Badge
-                        variant='outline'
-                        className={DANGER_BADGE_CLASS[alert.danger_level]}
-                      >
-                        Danger: {alert.danger_level}
-                      </Badge>
-                    )}
                   </div>
-                  <span className='text-xs text-muted-foreground'>
-                    {new Date(alert.created_at).toLocaleString()}
-                  </span>
-                </div>
-                <CardTitle className='text-lg'>
-                  {alert.polling_unit_name}
-                </CardTitle>
-                <CardDescription>
-                  {alert.polling_unit_code} · {alert.lga}, {alert.state}
-                </CardDescription>
+                )}
               </CardHeader>
               <CardContent className='space-y-4'>
                 <p
-                  className={
-                    isAllClear
-                      ? 'rounded-lg border border-emerald-600/20 bg-background/80 p-4 text-base font-medium leading-relaxed'
-                      : 'rounded-lg bg-muted/50 p-4 text-base font-medium leading-relaxed'
-                  }
+                  lang={alert.lang}
+                  className='text-xl leading-relaxed font-medium'
                 >
                   {alert.text}
                 </p>
 
-                <div
+                <p
                   data-testid='alert-witness-count'
-                  className='flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground'
+                  className='flex items-center gap-2 text-sm text-muted-foreground'
                 >
-                  <Eye className='size-3.5' />
-                  <span>
-                    {formatWitnessLabel(alert.witness_count ?? 0, lang)}
-                  </span>
-                </div>
+                  <Eye aria-hidden className='size-4' />
+                  {formatWitnessLabel(alert.witness_count ?? 0, lang)}
+                </p>
 
-                <div className='flex flex-wrap items-center gap-2'>
+                <div className='flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1'>
                   {!isAllClear && (
                     <Button
                       type='button'
-                      size='lg'
                       variant={alert.witnessed_by_me ? 'default' : 'outline'}
                       aria-pressed={Boolean(alert.witnessed_by_me)}
                       data-testid='alert-witness-button'
                       disabled={witnessMutation.isPending}
-                      className='h-11'
                       onClick={() => handleWitnessTap(alert.report_id)}
                     >
                       <Eye className='size-4' />
                       {alert.witnessed_by_me
-                        ? t('I saw it too (Recorded)', 'I see am too (Added)')
+                        ? t('I saw it too (added)', 'I see am too (don add)')
                         : t('I saw it too', 'I see am too')}
                     </Button>
                   )}
@@ -326,21 +327,17 @@ function AlertsScreen() {
                   {resolvedAudio && (
                     <Button
                       type='button'
-                      size='lg'
                       variant='outline'
-                      className='h-11'
                       onClick={() => playAudio(resolvedAudio)}
                     >
                       <Volume2 className='size-4' />
-                      {t('Play Human Voice Alert', 'Play Voice Alert')}
+                      {t('Hear this alert', 'Hear this alert')}
                     </Button>
                   )}
 
                   <Button
                     type='button'
-                    size='lg'
                     variant='secondary'
-                    className='h-11'
                     onClick={() => handleShareAlert(alert)}
                   >
                     {typeof navigator !== 'undefined' &&
@@ -359,10 +356,10 @@ function AlertsScreen() {
           )
         })}
 
-        {filteredAlerts.length === 0 && (
+        {alertsQuery.isSuccess && filteredAlerts.length === 0 && (
           <Card>
             <CardContent className='py-8 text-center text-sm text-muted-foreground'>
-              {t('No alerts match your filters.', 'No alert match wetin you search.')}
+              {t('No alert here now.', 'No alert here now.')}
             </CardContent>
           </Card>
         )}

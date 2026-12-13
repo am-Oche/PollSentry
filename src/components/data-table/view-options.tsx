@@ -20,11 +20,7 @@ export function DataTableViewOptions<TData>({
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant='outline'
-          size='sm'
-          className='ms-auto hidden h-8 lg:flex'
-        >
+        <Button variant='outline' size='sm' className='ms-auto hidden lg:flex'>
           <MixerHorizontalIcon className='size-4' />
           View
         </Button>

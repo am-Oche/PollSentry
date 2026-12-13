@@ -11,10 +11,11 @@ import {
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table'
+import { CATEGORY_WORDS, SEVERITY_WORDS } from '@/data/labels'
+import { REPORT_STATUS } from '@/data/report-status'
 import { Download, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  ApiError,
   exportEvidencePack,
   formatWitnessLabel,
   getAdminObserverCheckins,
@@ -23,11 +24,9 @@ import {
   type ReportSummary,
   type Severity,
 } from '@/lib/api'
-import { useAuthStore } from '@/stores/auth-store'
-import { useDemoStore } from '@/stores/demo-store'
+import { plainError } from '@/lib/plain-error'
 import { useLanguage } from '@/context/language-provider'
-import { DataTableColumnHeader, DataTablePagination } from '@/components/data-table'
-import { DataTableViewOptions } from '@/components/data-table/view-options'
+import { useSession } from '@/hooks/use-session'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -52,6 +51,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+} from '@/components/data-table'
+import { DataTableViewOptions } from '@/components/data-table/view-options'
+import { ObserverApprovals } from '@/components/observer-approvals'
+import { PageHeading } from '@/components/page-heading'
+import { StatTile } from '@/components/stat-tile'
+import { StatusBadge } from '@/components/status-badge'
 
 export const Route = createFileRoute('/admin')({
   component: AdminScreen,
@@ -59,8 +67,7 @@ export const Route = createFileRoute('/admin')({
 
 function AdminScreen() {
   const { lang, t } = useLanguage()
-  const { user, accessToken } = useAuthStore()
-  const { enabled: demoEnabled } = useDemoStore()
+  const { demo, role, token } = useSession()
 
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
@@ -69,10 +76,18 @@ function AdminScreen() {
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [exportingId, setExportingId] = useState<string | null>(null)
 
-  const isAdmin = Boolean(!demoEnabled && user?.role === 'admin' && accessToken)
+  const isAdmin = role === 'admin'
 
   const reportsQuery = useQuery({
-    queryKey: ['admin', 'reports', statusFilter, severityFilter, lgaFilter],
+    queryKey: [
+      'admin',
+      'reports',
+      statusFilter,
+      severityFilter,
+      lgaFilter,
+      demo,
+      token,
+    ],
     queryFn: () =>
       getAdminReports(
         {
@@ -80,22 +95,22 @@ function AdminScreen() {
           severity: severityFilter === 'all' ? undefined : severityFilter,
           lga: lgaFilter === 'all' ? undefined : lgaFilter,
         },
-        accessToken ?? ''
+        token
       ),
     enabled: isAdmin,
   })
 
   const checkinsQuery = useQuery({
-    queryKey: ['admin', 'observer-checkins'],
-    queryFn: () => getAdminObserverCheckins(accessToken ?? ''),
-    enabled: isAdmin,
+    queryKey: ['admin', 'observer-checkins', token],
+    queryFn: () => getAdminObserverCheckins(token),
+    // The demo has no list of who checked in
+    enabled: isAdmin && !demo,
   })
 
   async function handleExportEvidencePack(reportId: string) {
-    if (!accessToken) return
     setExportingId(reportId)
     try {
-      const pack = await exportEvidencePack(reportId, accessToken)
+      const pack = await exportEvidencePack(reportId, token)
       const blob = new Blob([JSON.stringify(pack, null, 2)], {
         type: 'application/json',
       })
@@ -105,9 +120,9 @@ function AdminScreen() {
       a.download = `pollsentry-evidence-${reportId}.json`
       a.click()
       URL.revokeObjectURL(url)
-      toast.success(t('Evidence pack exported.', 'Evidence pack don download.'))
+      toast.success(t('Proof file saved.', 'Proof file don save.'))
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Export failed')
+      toast.error(plainError(err, t))
     } finally {
       setExportingId(null)
     }
@@ -140,12 +155,15 @@ function AdminScreen() {
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
-            title={t('Category', 'Category')}
+            title={t('Problem', 'Wahala')}
           />
         ),
         cell: ({ row }) => (
-          <span className='capitalize'>
-            {row.original.category.replace(/_/g, ' ')}
+          <span>
+            {t(
+              CATEGORY_WORDS[row.original.category].en,
+              CATEGORY_WORDS[row.original.category].pcm
+            )}
           </span>
         ),
       },
@@ -154,23 +172,23 @@ function AdminScreen() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title='Status' />
         ),
-        cell: ({ row }) => (
-          <Badge
-            variant={
-              row.original.status === 'rejected' ? 'destructive' : 'secondary'
-            }
-          >
-            {row.original.status}
-          </Badge>
-        ),
+        cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         accessorKey: 'severity',
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='Severity' />
+          <DataTableColumnHeader
+            column={column}
+            title={t('How serious', 'How e serious')}
+          />
         ),
         cell: ({ row }) => (
-          <Badge variant='outline'>{row.original.severity}</Badge>
+          <Badge variant='outline'>
+            {t(
+              SEVERITY_WORDS[row.original.severity].en,
+              SEVERITY_WORDS[row.original.severity].pcm
+            )}
+          </Badge>
         ),
       },
       {
@@ -178,7 +196,7 @@ function AdminScreen() {
         header: ({ column }) => (
           <DataTableColumnHeader
             column={column}
-            title={t('Witnesses', 'Witnesses')}
+            title={t('Saw it too', 'See am too')}
           />
         ),
         cell: ({ row }) => (
@@ -189,7 +207,7 @@ function AdminScreen() {
       },
       {
         accessorKey: 'photo_sha256',
-        header: 'Photo SHA-256',
+        header: t('Photo fingerprint', 'Photo fingerprint'),
         cell: ({ row }) => (
           <code className='text-xs text-muted-foreground'>
             {row.original.photo_sha256
@@ -200,23 +218,23 @@ function AdminScreen() {
       },
       {
         id: 'actions',
-        header: t('Evidence Pack', 'Evidence Pack'),
+        header: t('Proof file', 'Proof file'),
         cell: ({ row }) => (
           <Button
             type='button'
             size='sm'
             variant='outline'
-            disabled={exportingId === row.original.id}
+            disabled={demo || exportingId === row.original.id}
             onClick={() => handleExportEvidencePack(row.original.id)}
           >
             <Download className='size-4' />
-            {t('Export JSON', 'Export JSON')}
+            {t('Save proof file', 'Save proof file')}
           </Button>
         ),
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [exportingId, t]
+    [exportingId, t, demo, token]
   )
 
   const table = useReactTable({
@@ -233,108 +251,95 @@ function AdminScreen() {
     getPaginationRowModel: getPaginationRowModel(),
   })
 
-  if (demoEnabled) {
-    return (
-      <div className='mx-auto max-w-xl py-8'>
-        <Card>
-          <CardHeader>
-            <CardTitle className='flex items-center gap-2'>
-              <ShieldAlert className='size-5' />
-              {t(
-                'Admin View Disabled in Demo Mode',
-                'Admin View No Dey Work for Demo Mode'
-              )}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Demo data never mixes with real Admin data. Exit Demo Mode and sign in as an admin to view real team reports and export evidence packs.',
-                'Demo data no dey mix with real Admin data. Comot Demo Mode and login as admin to see real reports.'
-              )}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
-    )
-  }
-
   if (!isAdmin) {
     return (
-      <div className='mx-auto max-w-xl py-8'>
-        <Card>
-          <CardHeader>
-            <CardTitle className='flex items-center gap-2'>
-              <ShieldAlert className='size-5' />
-              {t(
-                'Admin View (PollSentry Team Only)',
-                'Admin View (PollSentry Team Only)'
-              )}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Sign in with an admin account to filter all reports and export evidence packs.',
-                'Login with admin account to filter all reports and export evidence pack.'
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild size='lg' className='h-11'>
-              <Link to='/sign-in'>
-                {t('Sign in as Admin', 'Login as Admin')}
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div
+        data-testid='team-only'
+        className='mx-auto max-w-xl rounded-4xl border glass bg-card p-6 text-center'
+      >
+        <ShieldAlert aria-hidden className='mx-auto size-12 text-sun-text' />
+        <h1 className='mt-3 text-2xl font-bold'>
+          {t(
+            'This page is for the PollSentry team',
+            'This page na for PollSentry team'
+          )}
+        </h1>
+        <Button asChild size='lg' className='mt-5'>
+          {role ? (
+            <Link to='/home'>{t('Go to Home', 'Go Home')}</Link>
+          ) : (
+            <Link to='/sign-in'>{t('Sign in', 'Login')}</Link>
+          )}
+        </Button>
       </div>
     )
   }
 
   return (
     <div className='mx-auto max-w-6xl space-y-6'>
-      <div>
-        <h1 className='text-2xl font-bold tracking-tight'>
-          {t(
-            'Admin Dashboard & Evidence Pack',
-            'Admin Dashboard & Evidence Pack'
-          )}
-        </h1>
-        <p className='text-sm text-muted-foreground'>
-          {t(
-            'PollSentry team only. Export report + SHA-256 photo hash + confirmations + notice check + hash-chained audit log.',
-            'PollSentry team only. Export report + SHA-256 hash + confirms + notice check + audit log.'
-          )}
-        </p>
-      </div>
+      <PageHeading title={t('Team admin', 'Team admin')}>
+        {demo
+          ? t(
+              'Demo reports only. Proof files and observer check-in names are only in the real app.',
+              'Na demo report only. Proof file and observer check-in names dey only for the real app.'
+            )
+          : t(
+              'Every report, its status, and who checked in.',
+              'Every report, the status, and who check in.'
+            )}
+      </PageHeading>
 
       {/* Live status counts from GET /admin/reports */}
-      <div className='flex flex-wrap gap-2'>
-        {(['reported', 'confirmed', 'alerted', 'rejected'] as ReportStatus[]).map(
+      <div
+        data-testid='admin-totals'
+        className='grid grid-cols-2 gap-3 md:grid-cols-5'
+      >
+        <StatTile
+          label={t('All reports', 'All reports')}
+          value={reportsQuery.data?.total}
+          className='max-md:col-span-2'
+        />
+        {(['reported', 'confirmed', 'alerted', 'rejected'] as const).map(
           (st) => (
-            <Badge key={st} variant='outline' className='px-3 py-1 text-xs'>
-              {st}: {statusCounts[st] ?? 0}
-            </Badge>
+            <StatTile
+              key={st}
+              label={t(REPORT_STATUS[st].en, REPORT_STATUS[st].pcm)}
+              value={reportsQuery.data && (statusCounts[st] ?? 0)}
+            />
           )
         )}
-        <Badge variant='secondary' className='px-3 py-1 text-xs'>
-          total: {reportsQuery.data?.total ?? 0}
-        </Badge>
       </div>
+
+      {!demo && <ObserverApprovals token={token} />}
+
+      {reportsQuery.isError && (
+        <p role='alert' className='rounded-3xl border border-destructive p-4'>
+          {plainError(reportsQuery.error, t)}
+        </p>
+      )}
 
       {/* Filters + Column visibility toolbar */}
       <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div className='flex flex-wrap gap-3'>
+        <div className='flex flex-wrap gap-3 max-sm:w-full'>
           <Select
             value={statusFilter}
             onValueChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
           >
-            <SelectTrigger className='h-10 w-40'>
+            <SelectTrigger
+              aria-label={t('Filter by status', 'Filter by status')}
+              className='w-full sm:w-44'
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value='all'>All statuses</SelectItem>
-              <SelectItem value='reported'>Reported</SelectItem>
-              <SelectItem value='confirmed'>Confirmed</SelectItem>
-              <SelectItem value='alerted'>Alerted</SelectItem>
-              <SelectItem value='rejected'>Rejected</SelectItem>
+              <SelectItem value='all'>
+                {t('Every status', 'Every status')}
+              </SelectItem>
+              {(Object.keys(REPORT_STATUS) as ReportStatus[]).map((st) => (
+                <SelectItem key={st} value={st}>
+                  {t(REPORT_STATUS[st].en, REPORT_STATUS[st].pcm)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
@@ -342,24 +347,33 @@ function AdminScreen() {
             value={severityFilter}
             onValueChange={(v) => setSeverityFilter(v as 'all' | Severity)}
           >
-            <SelectTrigger className='h-10 w-36'>
+            <SelectTrigger
+              aria-label={t('Filter by severity', 'Filter by severity')}
+              className='w-full sm:w-44'
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value='all'>All severity</SelectItem>
-              <SelectItem value='low'>Low</SelectItem>
-              <SelectItem value='medium'>Medium</SelectItem>
-              <SelectItem value='high'>High</SelectItem>
-              <SelectItem value='critical'>Critical</SelectItem>
+              <SelectItem value='all'>{t('Any level', 'Any level')}</SelectItem>
+              {(Object.keys(SEVERITY_WORDS) as Severity[]).map((level) => (
+                <SelectItem key={level} value={level}>
+                  {t(SEVERITY_WORDS[level].en, SEVERITY_WORDS[level].pcm)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
           <Select value={lgaFilter} onValueChange={setLgaFilter}>
-            <SelectTrigger className='h-10 w-40'>
+            <SelectTrigger
+              aria-label={t('Filter by LGA', 'Filter by LGA')}
+              className='w-full sm:w-44'
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value='all'>All LGAs</SelectItem>
+              <SelectItem value='all'>
+                {t('Every area', 'Every area')}
+              </SelectItem>
               <SelectItem value='AMAC'>AMAC</SelectItem>
               <SelectItem value='Bwari'>Bwari</SelectItem>
               <SelectItem value='Gwagwalada'>Gwagwalada</SelectItem>
@@ -372,7 +386,7 @@ function AdminScreen() {
 
       {/* shadcn-admin Data Table */}
       <div className='space-y-4'>
-        <div className='rounded-md border'>
+        <div className='overflow-hidden rounded-2xl border'>
           <Table>
             <TableHeader>
               {table.getHeaderGroups().map((headerGroup) => (
@@ -423,83 +437,88 @@ function AdminScreen() {
         <DataTablePagination table={table} />
       </div>
 
-      {/* Admin-only Observer Check-In History (shows which observer checked in) */}
-      <Card>
-        <CardHeader>
-          <CardTitle className='text-lg'>
-            {t('Observer Check-Ins (Admin Only)', 'Observer Check-Ins (Admin Only)')}
-          </CardTitle>
-          <CardDescription>
-            {t(
-              'Full observer check-in and check-out history (never exposed to voters).',
-              'Full observer check-in and check-out history (voters no fit see am).'
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className='rounded-md border'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Observer', 'Observer')}</TableHead>
-                  <TableHead>{t('Polling Unit', 'Polling Unit')}</TableHead>
-                  <TableHead>{t('Checked In', 'Checked In')}</TableHead>
-                  <TableHead>{t('Status / Out', 'Status / Out')}</TableHead>
-                  <TableHead>GPS</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {checkinsQuery.data?.items.length ? (
-                  checkinsQuery.data.items.map((ci) => (
-                    <TableRow key={ci.id}>
-                      <TableCell className='font-medium'>
-                        {ci.observer_email}
-                      </TableCell>
-                      <TableCell>
-                        <div>{ci.polling_unit_name}</div>
-                        <div className='text-xs text-muted-foreground'>
-                          {ci.polling_unit_code}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-xs'>
-                        {new Date(ci.checked_in_at).toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        {ci.is_active ? (
-                          <Badge className='bg-emerald-600 text-white'>
-                            Active
-                          </Badge>
-                        ) : (
-                          <span className='text-xs text-muted-foreground'>
-                            Out:{' '}
-                            {ci.checked_out_at
-                              ? new Date(ci.checked_out_at).toLocaleString()
-                              : '—'}
-                          </span>
+      {/* Who checked in: team only, never in the demo */}
+      {!demo && (
+        <Card>
+          <CardHeader>
+            <CardTitle className='text-lg'>
+              {t('Observer check-ins', 'Observer check-ins')}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'Only the team sees who checked in. Voters never do.',
+                'Na only team dey see who check in. Voters no fit see am.'
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className='overflow-hidden rounded-2xl border'>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('Observer', 'Observer')}</TableHead>
+                    <TableHead>{t('Polling Unit', 'Polling Unit')}</TableHead>
+                    <TableHead>{t('Checked In', 'Checked In')}</TableHead>
+                    <TableHead>{t('Status / Out', 'Status / Out')}</TableHead>
+                    <TableHead>GPS</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {checkinsQuery.data?.items.length ? (
+                    checkinsQuery.data.items.map((ci) => (
+                      <TableRow key={ci.id}>
+                        <TableCell className='font-medium'>
+                          {ci.observer_email}
+                        </TableCell>
+                        <TableCell>
+                          <div>{ci.polling_unit_name}</div>
+                          <div className='text-xs text-muted-foreground'>
+                            {ci.polling_unit_code}
+                          </div>
+                        </TableCell>
+                        <TableCell className='text-xs'>
+                          {new Date(ci.checked_in_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          {ci.is_active ? (
+                            <Badge className='bg-primary text-primary-foreground'>
+                              Active
+                            </Badge>
+                          ) : (
+                            <span className='text-xs text-muted-foreground'>
+                              Out:{' '}
+                              {ci.checked_out_at
+                                ? new Date(ci.checked_out_at).toLocaleString()
+                                : '—'}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className='text-xs text-muted-foreground'>
+                          {ci.latitude !== null && ci.longitude !== null
+                            ? `${ci.latitude}, ${ci.longitude}`
+                            : 'None'}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell
+                        colSpan={5}
+                        className='h-16 text-center text-muted-foreground'
+                      >
+                        {t(
+                          'No observer check-ins yet.',
+                          'No observer check-ins yet.'
                         )}
                       </TableCell>
-                      <TableCell className='text-xs text-muted-foreground'>
-                        {ci.latitude !== null && ci.longitude !== null
-                          ? `${ci.latitude}, ${ci.longitude}`
-                          : 'None'}
-                      </TableCell>
                     </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className='h-16 text-center text-muted-foreground'
-                    >
-                      {t('No observer check-ins yet.', 'No observer check-ins yet.')}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

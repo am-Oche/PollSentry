@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { CATEGORY_WORDS } from '@/data/labels'
 import { ShieldCheck } from 'lucide-react'
 import { getPhotoVerify, type PhotoVerify } from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
@@ -17,15 +18,9 @@ type Props = {
   reportId: string
   token: string | null
   demo: boolean
-  categoryLabel: Record<PhotoVerify['category'], string>
 }
 
-export function PhotoVerifyButton({
-  reportId,
-  token,
-  demo,
-  categoryLabel,
-}: Props) {
+export function PhotoVerifyButton({ reportId, token, demo }: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const { data, isError, isFetching, refetch } = useQuery({
@@ -67,11 +62,14 @@ export function PhotoVerifyButton({
           t('Uploaded', 'Time dem upload am'),
           new Date(data.uploaded_at).toLocaleString(),
         ],
+        [t('Polling unit', 'Polling unit'), data.polling_unit_name],
         [
-          t('Polling unit', 'Polling unit'),
-          `${data.polling_unit_name} (${data.polling_unit_code})`,
+          t('Problem type', 'Problem type'),
+          t(
+            CATEGORY_WORDS[data.category].en,
+            CATEGORY_WORDS[data.category].pcm
+          ),
         ],
-        [t('Problem type', 'Problem type'), categoryLabel[data.category]],
       ]
     : []
 
@@ -80,10 +78,9 @@ export function PhotoVerifyButton({
       <DialogTrigger asChild>
         <Button
           type='button'
-          size='lg'
           variant='outline'
           data-testid='photo-verify-button'
-          className='h-11 w-full'
+          className='w-full'
         >
           <ShieldCheck className='size-4' />
           {t('Verify photo', 'Verify photo')}
@@ -107,7 +104,10 @@ export function PhotoVerifyButton({
           <dl className='space-y-3 text-sm'>
             <div>
               <dt className='text-xs font-semibold text-muted-foreground'>
-                {t('Photo fingerprint (SHA-256)', 'Photo fingerprint (SHA-256)')}
+                {t(
+                  'Photo fingerprint (SHA-256)',
+                  'Photo fingerprint (SHA-256)'
+                )}
               </dt>
               <dd>
                 <code className='text-xs break-all'>{data.photo_sha256}</code>

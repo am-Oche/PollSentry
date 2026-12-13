@@ -1,35 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowRight, Eye, MapPin, UserCheck } from 'lucide-react'
+import { ALL_GOOD, PIN_LEGEND, pinLook, pinPulse } from '@/data/danger'
+import { CATEGORY_WORDS, SEVERITY_WORDS } from '@/data/labels'
+import { REPORT_STATUS } from '@/data/report-status'
+import { ArrowRight, Eye, Megaphone, UserCheck, UserX, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  ApiError,
-  DANGER_BADGE_CLASS,
   formatReportCount,
   formatWitnessLabel,
   getIncidents,
   getPollingUnits,
   mediaUrl,
   toggleWitness,
-  type IncidentSummary,
+  type PollingUnit,
   type ReportStatus,
   type Severity,
 } from '@/lib/api'
-import { useAuthStore } from '@/stores/auth-store'
-import { useDemoStore } from '@/stores/demo-store'
+import { plainError } from '@/lib/plain-error'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
-import { AllGoodCard, AllGoodCount } from '@/components/all-good'
-import { LeafletMap } from '@/components/leaflet-map'
+import { useSession } from '@/hooks/use-session'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import {
   Select,
   SelectContent,
@@ -37,47 +30,115 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { AllGoodCard, AllGoodCount } from '@/components/all-good'
+import { CategoryChip } from '@/components/category-icon'
+import { DangerBadge } from '@/components/danger-badge'
+import { LeafletMap, type MapPin } from '@/components/leaflet-map'
+import { PageHeading } from '@/components/page-heading'
+import { StatusBadge } from '@/components/status-badge'
 
 export const Route = createFileRoute('/map')({
   component: MapScreen,
 })
 
-const STATUS_BADGE: Record<ReportStatus, string> = {
-  reported: 'bg-slate-500 text-white',
-  confirmed: 'bg-yellow-500 text-slate-950',
-  alerted: 'bg-green-600 text-white',
-  rejection_pending_review: 'bg-orange-500 text-white',
-  rejected: 'bg-red-600 text-white',
+const unitPinId = (code: string) => `unit:${code}`
+
+function ObserverHere({ unit }: { unit: PollingUnit | undefined }) {
+  const { t } = useLanguage()
+  const Icon = unit?.observer_present ? UserCheck : UserX
+  return (
+    <p className='flex items-center gap-2 text-sm'>
+      <Icon
+        aria-hidden
+        className={cn(
+          'size-5 shrink-0',
+          unit?.observer_present ? 'text-brand' : 'text-muted-foreground'
+        )}
+      />
+      {unit?.observer_present
+        ? t('An observer is here now', 'Observer dey here now')
+        : t('No observer here yet', 'Observer never reach here')}
+    </p>
+  )
 }
 
 function MapScreen() {
   const { lang, t } = useLanguage()
-  const { user, accessToken } = useAuthStore()
-  const { enabled: demoEnabled } = useDemoStore()
+  const { demo, role, token } = useSession()
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | Severity>('all')
-  const [selectedIncident, setSelectedIncident] =
-    useState<IncidentSummary | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const mapBoxRef = useRef<HTMLDivElement | null>(null)
+  const sheetRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
-    setSelectedIncident(null)
-  }, [demoEnabled])
+    if (!selectedId) return
+    sheetRef.current?.scrollTo({ top: 0 })
+    sheetRef.current?.focus({ preventScroll: true })
+    mapBoxRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [selectedId])
 
   const incidentsQuery = useQuery({
-    queryKey: ['incidents', statusFilter, severityFilter, demoEnabled, Boolean(accessToken)],
+    queryKey: ['incidents', statusFilter, severityFilter, demo, Boolean(token)],
     queryFn: () =>
       getIncidents(
         {
           status: statusFilter === 'all' ? undefined : statusFilter,
           severity: severityFilter === 'all' ? undefined : severityFilter,
         },
-        accessToken
+        token
       ),
   })
+  const unitsQuery = useQuery({
+    queryKey: ['polling-units-map-presence', demo],
+    queryFn: () => getPollingUnits(),
+  })
+
+  const incidents = useMemo(
+    () => incidentsQuery.data?.items ?? [],
+    [incidentsQuery.data]
+  )
+  const units = useMemo(() => unitsQuery.data?.items ?? [], [unitsQuery.data])
+
+  const pins = useMemo<MapPin[]>(
+    () => [
+      ...incidents.map((inc) => ({
+        id: inc.incident_key,
+        latitude: inc.latitude,
+        longitude: inc.longitude,
+        category: inc.category,
+        count: inc.report_count,
+        unit: inc.polling_unit_code,
+        word: inc.danger_level,
+        label: `${inc.polling_unit_name}. ${t(CATEGORY_WORDS[inc.category].en, CATEGORY_WORDS[inc.category].pcm)}. ${formatReportCount(inc.report_count, lang)}. Danger: ${inc.danger_level}. ${t(REPORT_STATUS[inc.status].en, REPORT_STATUS[inc.status].pcm)}`,
+        ...pinLook(inc),
+        pulse: pinPulse(inc),
+      })),
+      ...units
+        .filter((unit) => unit.all_good?.total)
+        .map((unit) => ({
+          id: unitPinId(unit.code),
+          latitude: unit.latitude,
+          longitude: unit.longitude,
+          mark: String(unit.all_good!.total),
+          word: 'All good',
+          label: `${unit.name}. All good here: ${unit.all_good!.total}`,
+          ...ALL_GOOD,
+        })),
+    ],
+    [incidents, units, lang, t]
+  )
+
+  const selected = incidents.find((i) => i.incident_key === selectedId)
+  const selectedUnit = units.find((unit) =>
+    selected
+      ? unit.code === selected.polling_unit_code
+      : unitPinId(unit.code) === selectedId
+  )
 
   const witnessMutation = useMutation({
-    mutationFn: (reportId: string) => toggleWitness(reportId, accessToken),
+    mutationFn: (reportId: string) => toggleWitness(reportId, token),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['reports'] })
@@ -85,25 +146,22 @@ function MapScreen() {
       queryClient.invalidateQueries({ queryKey: ['report', res.report_id] })
       toast.success(
         res.witnessed_by_me
-          ? t('Witness added (count only, no name shown).', 'Witness count don add.')
-          : t('Witness removed.', 'Witness don comot.')
+          ? t(
+              'Added. Your name is not shown.',
+              'E don add. Nobody see your name.'
+            )
+          : t('Removed.', 'E don comot.')
       )
     },
-    onError: (err) => {
-      toast.error(
-        err instanceof ApiError
-          ? err.message
-          : t('Could not update witness count.', 'No fit update witness count.')
-      )
-    },
+    onError: (err) => toast.error(plainError(err, t)),
   })
 
   function handleWitnessTap(reportId: string) {
-    if (!demoEnabled && !accessToken) {
+    if (!demo && !token) {
       toast.info(
         t(
-          'Sign in first to tap "I saw it too" (prevents spam; your name is never shown).',
-          'Abeg login first to tap "I saw it too" (nobody go see your name).'
+          'Sign in first. Your name is never shown.',
+          'Abeg login first. Nobody go see your name.'
         )
       )
       return
@@ -111,318 +169,342 @@ function MapScreen() {
     witnessMutation.mutate(reportId)
   }
 
-  const pollingUnitsQuery = useQuery({
-    queryKey: ['polling-units-map-presence', demoEnabled],
-    queryFn: () => getPollingUnits(),
-  })
-
-  const incidents = incidentsQuery.data?.items ?? []
-  const mapPins = incidents.map((inc) => ({
-    ...inc,
-    id: inc.incident_key,
-  }))
-  const activeSelectedIncident = selectedIncident
-    ? incidents.find((i) => i.incident_key === selectedIncident.incident_key) ??
-      selectedIncident
-    : null
-  const pollingUnits = pollingUnitsQuery.data?.items ?? []
+  const sheetName = selected?.polling_unit_name ?? selectedUnit?.name
 
   return (
-    <div className='mx-auto max-w-6xl space-y-4'>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div>
-          <h1 className='text-2xl font-bold tracking-tight'>
-            {t('Screen 2 — Incident Map', 'Screen 2 — Incident Map')}
-          </h1>
-          <p className='text-sm text-muted-foreground'>
-            {t(
-              'Click any pin to inspect the report. Reporter identity is never shown to voters.',
-              'Tap any pin to see report. Nobody fit see reporter name.'
+    <div className='space-y-5'>
+      <PageHeading title={t('Map', 'Map')}>
+        {t(
+          'Tap a pin to see what is happening there.',
+          'Tap any pin to see wetin dey happen there.'
+        )}
+      </PageHeading>
+
+      <div className='grid grid-cols-2 gap-3 sm:max-w-md'>
+        <Select
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
+        >
+          <SelectTrigger
+            aria-label={t('Show by status', 'Show by status')}
+            className='w-full min-w-0'
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value='all'>
+              {t('Every status', 'Every status')}
+            </SelectItem>
+            {(['reported', 'confirmed', 'alerted', 'rejected'] as const).map(
+              (status) => (
+                <SelectItem key={status} value={status}>
+                  {t(REPORT_STATUS[status].en, REPORT_STATUS[status].pcm)}
+                </SelectItem>
+              )
             )}
-          </p>
-        </div>
-
-        <div className='flex flex-wrap items-center gap-2'>
-          <Select
-            value={statusFilter}
-            onValueChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
+          </SelectContent>
+        </Select>
+        <Select
+          value={severityFilter}
+          onValueChange={(v) => setSeverityFilter(v as 'all' | Severity)}
+        >
+          <SelectTrigger
+            aria-label={t('Show by how serious', 'Show by how e serious')}
+            className='w-full min-w-0'
           >
-            <SelectTrigger className='w-40'>
-              <SelectValue placeholder='Status' />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>{t('All statuses', 'All status')}</SelectItem>
-              <SelectItem value='reported'>{t('Unverified', 'Unverified')}</SelectItem>
-              <SelectItem value='confirmed'>{t('Confirmed', 'Confirmed')}</SelectItem>
-              <SelectItem value='alerted'>{t('Alert Sent', 'Alert Sent')}</SelectItem>
-              <SelectItem value='rejected'>{t('Rejected', 'Rejected')}</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={severityFilter}
-            onValueChange={(v) => setSeverityFilter(v as 'all' | Severity)}
-          >
-            <SelectTrigger className='w-36'>
-              <SelectValue placeholder='Severity' />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>{t('All severity', 'All severity')}</SelectItem>
-              <SelectItem value='low'>Low</SelectItem>
-              <SelectItem value='medium'>Medium</SelectItem>
-              <SelectItem value='high'>High</SelectItem>
-              <SelectItem value='critical'>Critical</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value='all'>{t('Any level', 'Any level')}</SelectItem>
+            {(Object.keys(SEVERITY_WORDS) as Severity[]).map((level) => (
+              <SelectItem key={level} value={level}>
+                {t(SEVERITY_WORDS[level].en, SEVERITY_WORDS[level].pcm)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Status color legend */}
-      <div className='flex flex-wrap items-center gap-3 text-xs'>
-        <span className='inline-flex items-center gap-1.5'>
-          <span className='size-3 rounded-full bg-slate-500' />
-          {t('Grey = Unverified / Reported', 'Grey = Unverified')}
-        </span>
-        <span className='inline-flex items-center gap-1.5'>
-          <span className='size-3 rounded-full bg-yellow-500' />
-          {t('Yellow = Confirmed', 'Yellow = Confirmed')}
-        </span>
-        <span className='inline-flex items-center gap-1.5'>
-          <span className='size-3 rounded-full bg-green-600' />
-          {t('Green = Alert Sent', 'Green = Alert Sent')}
-        </span>
-        <span className='inline-flex items-center gap-1.5'>
-          <span className='size-3 rounded-full bg-red-600' />
-          {t('Red = Rejected', 'Red = Rejected')}
-        </span>
-      </div>
+      {(incidentsQuery.isError || unitsQuery.isError) && (
+        <p role='alert' className='rounded-2xl border border-destructive p-4'>
+          {plainError(incidentsQuery.error ?? unitsQuery.error, t)}
+        </p>
+      )}
 
-      <div className='grid gap-4 lg:grid-cols-3'>
-        <div className='lg:col-span-2'>
-          <LeafletMap
-            className='h-[420px] w-full rounded-xl border'
-            reports={mapPins}
-            selectedReportId={activeSelectedIncident?.incident_key}
-            onSelectReport={(pin) => {
-              const found = incidents.find((i) => i.incident_key === pin.id)
-              if (found) setSelectedIncident(found)
+      <div
+        ref={mapBoxRef}
+        className='relative scroll-mt-44 overflow-hidden rounded-4xl border-[6px] glass bg-card'
+      >
+        <LeafletMap
+          className='h-[68svh] max-h-[680px] min-h-[440px]'
+          pins={pins}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
+
+        {/* Card from the bottom on phones, floating card on wide screens */}
+        {sheetName && (
+          <section
+            ref={sheetRef}
+            tabIndex={-1}
+            aria-label={sheetName}
+            data-testid='map-sheet'
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSelectedId(null)
             }}
-          />
-        </div>
-
-        <div className='space-y-3'>
-          {activeSelectedIncident ? (
-            <Card>
-              <CardHeader>
-                <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <div className='flex flex-wrap items-center gap-1.5'>
-                    <Badge className={STATUS_BADGE[activeSelectedIncident.status]}>
-                      {activeSelectedIncident.status}
-                    </Badge>
-                    <Badge variant='secondary' data-testid='map-incident-report-count'>
-                      {formatReportCount(activeSelectedIncident.report_count, lang)}
-                    </Badge>
-                  </div>
-                  <div className='flex flex-wrap items-center gap-1.5'>
-                    <Badge
-                      variant='outline'
-                      className={DANGER_BADGE_CLASS[activeSelectedIncident.danger_level]}
+            className='absolute inset-x-2 bottom-2 z-10 max-h-[74%] animate-in overflow-y-auto overscroll-contain rounded-3xl p-4 text-popover-foreground glass-sheet outline-none fade-in slide-in-from-bottom-8 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-96'
+          >
+            <div className='flex items-start gap-3'>
+              <div
+                data-testid='map-sheet-problem'
+                className='flex min-w-0 flex-1 items-center gap-3'
+              >
+                {selected && (
+                  <CategoryChip
+                    category={selected.category}
+                    className='size-14'
+                  />
+                )}
+                <div className='min-w-0'>
+                  <h2 className='text-xl leading-tight font-bold'>
+                    {sheetName}
+                  </h2>
+                  {selected && (
+                    <p
+                      data-testid='map-sheet-category'
+                      className='mt-0.5 font-semibold text-muted-foreground'
                     >
-                      Danger: {activeSelectedIncident.danger_level}
-                    </Badge>
-                    <Badge variant='outline'>{activeSelectedIncident.severity}</Badge>
-                  </div>
+                      {t(
+                        CATEGORY_WORDS[selected.category].en,
+                        CATEGORY_WORDS[selected.category].pcm
+                      )}
+                    </p>
+                  )}
                 </div>
-                <CardTitle className='text-lg'>
-                  {activeSelectedIncident.polling_unit_name}
-                </CardTitle>
-                <CardDescription>
-                  {activeSelectedIncident.polling_unit_code} ·{' '}
-                  {activeSelectedIncident.lga}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className='space-y-3'>
-                <p className='text-sm'>{activeSelectedIncident.what_happened}</p>
-                {mediaUrl(activeSelectedIncident.photo_url) && (
-                  <img
-                    src={mediaUrl(activeSelectedIncident.photo_url)!}
-                    alt={activeSelectedIncident.polling_unit_name}
-                    className='max-h-40 w-full rounded-md border object-cover'
+              </div>
+              <Button
+                type='button'
+                size='icon'
+                variant='ghost'
+                aria-label={t('Close', 'Close')}
+                onClick={() => setSelectedId(null)}
+              >
+                <X className='size-5' />
+              </Button>
+            </div>
+
+            {selected && (
+              <>
+                <div className='mt-2 flex flex-wrap items-center gap-2'>
+                  <DangerBadge
+                    level={selected.danger_level}
+                    data-testid='map-sheet-danger'
+                    className='px-3 py-1.5 text-base font-bold'
                   />
-                )}
-                {mediaUrl(activeSelectedIncident.voice_url) && (
-                  <audio
-                    controls
-                    src={mediaUrl(activeSelectedIncident.voice_url)!}
-                    className='w-full'
+                  <Badge
+                    variant='secondary'
+                    data-testid='map-incident-report-count'
+                    className='px-3 py-1.5 text-base font-bold'
+                  >
+                    {formatReportCount(selected.report_count, lang)}
+                  </Badge>
+                </div>
+                <div
+                  data-testid='map-sheet-status'
+                  className='mt-2 flex w-fit flex-wrap gap-2'
+                >
+                  {selected.confirmed_count > 0 &&
+                    selected.status !== 'confirmed' && (
+                      <StatusBadge status='confirmed' />
+                    )}
+                  <StatusBadge status={selected.status} />
+                </div>
+                <p className='mt-3'>{selected.what_happened}</p>
+              </>
+            )}
+
+            <div className='mt-3 space-y-1.5 border-t pt-3'>
+              <ObserverHere unit={selectedUnit} />
+              <AllGoodCount summary={selectedUnit?.all_good} />
+              {selected && (
+                <p className='flex items-center gap-2 text-sm'>
+                  <Eye
+                    aria-hidden
+                    className='size-5 shrink-0 text-muted-foreground'
                   />
+                  {formatWitnessLabel(selected.witness_count, lang)}
+                </p>
+              )}
+            </div>
+
+            {selected && (
+              <div className='mt-4 space-y-3'>
+                {role === 'observer' && (
+                  <Button asChild size='lg' className='w-full'>
+                    <Link
+                      to='/confirm'
+                      search={{ report: selected.primary_report_id }}
+                      data-testid='open-confirm'
+                    >
+                      {t('Open Confirm', 'Open Confirm')}
+                      <ArrowRight className='size-5' />
+                    </Link>
+                  </Button>
                 )}
-                <div className='text-xs text-muted-foreground'>
-                  {t('Confirmations:', 'Confirmations:')}{' '}
-                  {activeSelectedIncident.confirmed_count} ·{' '}
-                  {t('Notice check:', 'Notice check:')}{' '}
-                  {activeSelectedIncident.notice_check_status}
-                </div>
-                <div className='flex items-center gap-1.5 text-xs font-medium text-muted-foreground'>
-                  <Eye className='size-3.5' />
-                  <span>
-                    {formatWitnessLabel(activeSelectedIncident.witness_count, lang)}
-                  </span>
-                </div>
-                {activeSelectedIncident.status !== 'rejected' &&
-                  activeSelectedIncident.status !== 'rejection_pending_review' && (
+                {selected.status !== 'rejected' &&
+                  selected.status !== 'rejection_pending_review' && (
                     <Button
                       type='button'
-                      size='lg'
-                      variant={
-                        activeSelectedIncident.witnessed_by_me
-                          ? 'default'
-                          : 'outline'
-                      }
-                      aria-pressed={activeSelectedIncident.witnessed_by_me}
+                      variant={selected.witnessed_by_me ? 'default' : 'outline'}
+                      aria-pressed={selected.witnessed_by_me}
                       data-testid='map-witness-button'
                       disabled={witnessMutation.isPending}
-                      className='h-11 w-full'
+                      className='w-full'
                       onClick={() =>
-                        handleWitnessTap(activeSelectedIncident.primary_report_id)
+                        handleWitnessTap(selected.primary_report_id)
                       }
                     >
-                      <Eye className='size-4' />
-                      {activeSelectedIncident.witnessed_by_me
-                        ? t('I saw it too (Recorded)', 'I see am too (Added)')
+                      <Eye />
+                      {selected.witnessed_by_me
+                        ? t('I saw it too (added)', 'I see am too (don add)')
                         : t('I saw it too', 'I see am too')}
                     </Button>
                   )}
-                <Button asChild size='lg' className='h-11 w-full'>
-                  <Link to='/confirm'>
-                    {t('Open in Confirm Screen', 'Go Confirm Screen')}
-                    <ArrowRight className='size-4' />
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle className='text-base'>
-                  {t('Select a pin or incident', 'Pick one pin or incident')}
-                </CardTitle>
-                <CardDescription>
-                  {t(
-                    `${incidents.length} grouped incident(s) shown on map.`,
-                    `${incidents.length} grouped incident(s) dey for map.`
-                  )}
-                </CardDescription>
-              </CardHeader>
-            </Card>
-          )}
-
-          <div className='max-h-72 space-y-2 overflow-y-auto'>
-            {incidents.map((inc) => (
-              <button
-                key={inc.incident_key}
-                type='button'
-                data-testid='map-incident-card'
-                onClick={() => setSelectedIncident(inc)}
-                className={`w-full rounded-lg border p-3 text-left transition hover:bg-muted/60 ${
-                  activeSelectedIncident?.incident_key === inc.incident_key
-                    ? 'border-primary bg-primary/5'
-                    : ''
-                }`}
-              >
-                <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <span className='flex items-center gap-1 text-sm font-medium'>
-                    <MapPin className='size-3.5 text-muted-foreground' />
-                    {inc.polling_unit_name}
-                  </span>
-                  <div className='flex items-center gap-1.5'>
-                    <Badge variant='secondary'>
-                      {formatReportCount(inc.report_count, lang)}
-                    </Badge>
-                    <Badge className={STATUS_BADGE[inc.status]}>
-                      {inc.status}
-                    </Badge>
-                  </div>
+                <div className='flex flex-wrap gap-2'>
+                  <Badge variant='outline'>
+                    {selected.notice_check_status === 'matched'
+                      ? t('Notice: matched', 'Notice: e match')
+                      : selected.notice_check_status === 'unverified'
+                        ? t('Notice: unverified', 'Notice: unverified')
+                        : t('Notice: not checked yet', 'Notice: never check')}
+                  </Badge>
                 </div>
-                <p className='mt-1 line-clamp-2 text-xs text-muted-foreground'>
-                  {inc.what_happened}
-                </p>
-                <div className='mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground'>
-                  <span className='flex items-center gap-1'>
-                    <Eye className='size-3' />
-                    <span>{formatWitnessLabel(inc.witness_count, lang)}</span>
-                  </span>
-                  <span>Danger: {inc.danger_level}</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
+                {mediaUrl(selected.photo_url) && (
+                  <img
+                    src={mediaUrl(selected.photo_url)!}
+                    alt={t(
+                      'Photo from the report',
+                      'Photo wey come with the report'
+                    )}
+                    className='max-h-48 w-full rounded-2xl border object-cover'
+                  />
+                )}
+                {mediaUrl(selected.voice_url) && (
+                  <audio
+                    controls
+                    src={mediaUrl(selected.voice_url)!}
+                    className='w-full'
+                  />
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
-      {(demoEnabled || user?.role !== 'admin') && (
+      <section aria-labelledby='legend-title'>
+        <h2 id='legend-title' className='font-semibold'>
+          {t('What the pin colours mean', 'Wetin pin colour mean')}
+        </h2>
+        <ul className='mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm'>
+          {PIN_LEGEND.map((item) => (
+            <li key={item.en} className='flex items-center gap-2'>
+              <span
+                aria-hidden
+                className='size-4 rounded-full border border-black/30'
+                style={{ background: item.bg }}
+              />
+              {t(item.en, item.pcm)}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby='incident-list-title'>
+        <h2 id='incident-list-title' className='text-xl font-bold'>
+          {t('All problems', 'All wahala')} ({incidents.length})
+        </h2>
+        {incidentsQuery.isSuccess && !incidents.length && (
+          <p className='mt-2 text-muted-foreground'>
+            {t('No problem reported here.', 'Nobody don report wahala.')}
+          </p>
+        )}
+        <div className='mt-3 grid gap-3 md:grid-cols-2'>
+          {incidents.map((inc) => (
+            <button
+              key={inc.incident_key}
+              type='button'
+              data-testid='map-incident-card'
+              aria-pressed={selectedId === inc.incident_key}
+              onClick={() => setSelectedId(inc.incident_key)}
+              className={cn(
+                'flex items-start gap-3 rounded-3xl border glass bg-card p-4 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring',
+                selectedId === inc.incident_key &&
+                  'border-primary ring-1 ring-primary'
+              )}
+            >
+              <CategoryChip category={inc.category} />
+              <span className='min-w-0 space-y-2'>
+                <span className='block font-semibold'>
+                  {inc.polling_unit_name}
+                </span>
+                <span className='block text-sm text-muted-foreground'>
+                  {t(
+                    CATEGORY_WORDS[inc.category].en,
+                    CATEGORY_WORDS[inc.category].pcm
+                  )}{' '}
+                  · {formatReportCount(inc.report_count, lang)}
+                </span>
+                <span className='flex flex-wrap gap-1.5'>
+                  <DangerBadge level={inc.danger_level} />
+                  <StatusBadge status={inc.status} />
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <Button asChild variant='outline' className='mt-3 max-sm:w-full'>
+          <Link to='/report'>
+            <Megaphone />
+            {t('Report a problem', 'Report wahala')}
+          </Link>
+        </Button>
+      </section>
+
+      {role !== 'admin' && (
         <AllGoodCard
-          key={demoEnabled ? 'demo' : 'real'}
-          units={pollingUnits}
-          token={accessToken}
-          demo={demoEnabled}
+          key={demo ? 'demo' : 'real'}
+          units={units}
+          token={token}
+          demo={demo}
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className='flex items-center gap-2 text-base'>
-            <UserCheck className='size-4' />
-            {t(
-              'Polling Unit Observer Presence',
-              'Observer Presence for Polling Units'
-            )}
-          </CardTitle>
-          <CardDescription>
-            {t(
-              'Shows whether an accredited observer is currently checked in at each unit. Observer name, phone, and email are never shown to voters.',
-              'E dey show whether observer dey ground for each polling unit. Nobody fit see observer name, phone, or email.'
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className='grid gap-2 sm:grid-cols-2 lg:grid-cols-3'>
-            {pollingUnits.map((unit) => (
-              <div
-                key={unit.id}
-                className='flex items-start justify-between gap-2 rounded-lg border p-3'
-              >
-                <div className='min-w-0'>
-                  <div className='text-sm font-medium'>{unit.name}</div>
-                  <div className='text-xs text-muted-foreground'>
-                    {unit.lga}, {unit.state}
-                  </div>
-                  <AllGoodCount summary={unit.all_good} />
-                </div>
-                {unit.observer_present ? (
-                  <div className='shrink-0 text-right'>
-                    <Badge className='bg-emerald-600 text-white'>
-                      {t('Observer present', 'Observer present')}
-                    </Badge>
-                    {unit.observer_checked_in_at && (
-                      <div className='mt-1 text-[11px] text-muted-foreground'>
-                        {new Date(unit.observer_checked_in_at).toLocaleTimeString(
-                          [],
-                          { hour: '2-digit', minute: '2-digit' }
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <Badge variant='secondary' className='shrink-0'>
-                    {t('No observer checked in yet', 'No observer checked in yet')}
-                  </Badge>
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <section aria-labelledby='presence-title'>
+        <h2 id='presence-title' className='text-xl font-bold'>
+          {t('Where observers are', 'Where observers dey')}
+        </h2>
+        <p className='text-sm text-muted-foreground'>
+          {t(
+            'We never show who the observer is.',
+            'We no dey ever show who the observer be.'
+          )}
+        </p>
+        <ul className='mt-3 divide-y overflow-hidden rounded-3xl border glass bg-card'>
+          {units.map((unit) => (
+            <li
+              key={unit.id}
+              className='flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3'
+            >
+              <span>
+                <span className='block font-medium'>{unit.name}</span>
+                <AllGoodCount summary={unit.all_good} />
+              </span>
+              <ObserverHere unit={unit} />
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

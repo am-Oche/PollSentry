@@ -39,7 +39,7 @@ export const PICKER_UI_STRINGS: Partial<Record<PickerLang, PickerUiStrings>> = {
     label: 'Pidgin',
     categoryHeading: 'Tap picture for wetin happen',
     categoryHint:
-      'Pick one picture first. You still fit add note, photo, voice note, and map pin below.',
+      'Pick the one picture wey match wetin you see.',
     pickerLabel: 'Picture language',
     severityHeading: 'How serious e be?',
     severityHint: 'Pick level with words and bar scale.',
@@ -50,7 +50,7 @@ export const PICKER_UI_STRINGS: Partial<Record<PickerLang, PickerUiStrings>> = {
     label: 'Hausa',
     categoryHeading: 'Danna hoto don zaɓar matsala',
     categoryHint:
-      'Zaɓi hoto ɗaya tukuna. Za ka iya ƙara rubutu, hoto, saƙon murya, da taswira a ƙasa.',
+      'Zaɓi hoto ɗaya tukuna.',
     pickerLabel: 'Harshen hotuna',
     severityHeading: 'Yaya tsananin matsalar yake?',
     severityHint: 'Zaɓi mataki da kalmomi da ma’aunin layuka.',
@@ -61,7 +61,7 @@ export const PICKER_UI_STRINGS: Partial<Record<PickerLang, PickerUiStrings>> = {
     label: 'Yorùbá',
     categoryHeading: 'Tẹ àwòrán fún ohun tó ṣẹlẹ̀',
     categoryHint:
-      'Yan àwòrán kan ná. O ṣì lè fi àlàyé, fọ́tò, ohùn, àti àmì máàpù kún un nísàlẹ̀.',
+      'Yan àwòrán kan ná.',
     pickerLabel: 'Èdè àwòrán',
     severityHeading: 'Báwo ni ọ̀rọ̀ náà ṣe le tó?',
     severityHint: 'Yan ìpele pẹ̀lú ọ̀rọ̀ àti ìwọ̀n ìlà.',
@@ -72,7 +72,7 @@ export const PICKER_UI_STRINGS: Partial<Record<PickerLang, PickerUiStrings>> = {
     label: 'Igbo',
     categoryHeading: 'Pịa foto maka ihe mere',
     categoryHint:
-      'Họrọ otu foto buru ụzọ. I ka nwere ike itinye nkọwa, foto, olu, na maapụ n’okpuru.',
+      'Họrọ otu foto buru ụzọ.',
     pickerLabel: 'Asụsụ foto',
     severityHeading: 'Kedu ka ọ dị njọ ruo?',
     severityHint: 'Họrọ ọkwa site na okwu na akara nha.',
@@ -82,7 +82,7 @@ export const PICKER_UI_STRINGS: Partial<Record<PickerLang, PickerUiStrings>> = {
     label: 'English',
     categoryHeading: 'Tap a picture for what happened',
     categoryHint:
-      'Pick one report type first. You can still add text, photo, voice note, and map pin below.',
+      'Pick the one picture that matches what you saw.',
     pickerLabel: 'Picker language',
     severityHeading: 'How serious is it?',
     severityHint: 'Shown with words and bar scale (never colour alone).',
@@ -96,7 +96,7 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'violence_intimidation',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Fight / Threat', hint: 'Violence or intimidation' },
+      pcm: { shortLabel: 'Fight / Threat', hint: 'Dem dey fight or scare people' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Faɗa / Barazana', hint: 'Tashin hankali ko tsoratarwa' },
       // DRAFT — native Yoruba review pending
@@ -110,7 +110,7 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'vote_buying',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Buy Vote', hint: 'Sharing cash or gifts' },
+      pcm: { shortLabel: 'Buy Vote', hint: 'Dem dey share money or gift' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Sayen Kuri’a', hint: 'Raba kuɗi ko kyauta' },
       // DRAFT — native Yoruba review pending
@@ -124,7 +124,7 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'missing_materials',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Missing Paper / Box', hint: 'No ballot, box, or BVAS' },
+      pcm: { shortLabel: 'Missing Paper / Box', hint: 'Ballot, box or BVAS no dey' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Kayan Zaɓe Ba Su Cika Ba', hint: 'Babu takarda, BVAS ko akwati' },
       // DRAFT — native Yoruba review pending
@@ -138,7 +138,7 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'late_start',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Start Late', hint: 'Long wait, materials delay' },
+      pcm: { shortLabel: 'Start Late', hint: 'Voting never start, people dey wait' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Jinkirin Farawa', hint: 'Layi mai tsawo ko makara' },
       // DRAFT — native Yoruba review pending
@@ -152,7 +152,7 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'fake_inec_notice',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Fake Notice Paper', hint: 'Wrong closing time or notice' },
+      pcm: { shortLabel: 'Fake Notice Paper', hint: 'Notice wey no true' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Sanarwar Ƙarya', hint: 'Takardar ƙarya a rumfa' },
       // DRAFT — native Yoruba review pending
@@ -166,7 +166,7 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'other',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Another Problem', hint: 'Any other polling unit issue' },
+      pcm: { shortLabel: 'Another Problem', hint: 'Any other wahala for polling unit' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Wata Matsala Daban', hint: 'Sauran matsalar rumfar zaɓe' },
       // DRAFT — native Yoruba review pending

@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { QUEUE_WORDS } from '@/data/labels'
 import { ThumbsUp } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  ApiError,
   tapAllGood,
   type AllGoodRequest,
   type AllGoodSummary,
+  type ApiError,
   type PollingUnit,
   type QueueLevel,
 } from '@/lib/api'
+import { plainError } from '@/lib/plain-error'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { Button } from '@/components/ui/button'
@@ -35,14 +37,17 @@ export function AllGoodCount({ summary }: { summary?: AllGoodSummary }) {
   const { t } = useLanguage()
   if (!summary?.total || !summary.latest_at) return null
   const queues = QUEUE_LEVELS.filter((level) => summary[level] > 0)
-    .map((level) => `${level} ${summary[level]}`)
+    .map(
+      (level) =>
+        `${t(QUEUE_WORDS[level].en, QUEUE_WORDS[level].pcm)} (${summary[level]})`
+    )
     .join(', ')
   const time = new Date(summary.latest_at).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   })
   return (
-    <p data-testid='all-good-count' className='mt-1 text-xs'>
+    <p data-testid='all-good-count' className='mt-1 text-sm'>
       <span className='font-semibold'>All good here: {summary.total}</span>
       {' · '}
       {t('Queue', 'Queue')}: {queues}
@@ -58,7 +63,7 @@ export function AllGoodList({ units }: { units: PollingUnit[] }) {
   const active = units.filter((unit) => unit.all_good?.total)
   return (
     <div data-testid='all-good-dashboard' className='mt-4 border-t pt-4'>
-      <h3 className='text-sm font-semibold'>
+      <h3 className='text-lg font-semibold'>
         {t('All good here (last hour)', 'All good here (last one hour)')}
       </h3>
       <p className='text-xs text-muted-foreground'>
@@ -70,7 +75,10 @@ export function AllGoodList({ units }: { units: PollingUnit[] }) {
       {active.length ? (
         <ul className='mt-2 space-y-2'>
           {active.map((unit) => (
-            <li key={unit.id} className='rounded-lg border p-3'>
+            <li
+              key={unit.id}
+              className='rounded-2xl border glass bg-card p-3.5'
+            >
               <div className='text-sm font-medium'>{unit.name}</div>
               <AllGoodCount summary={unit.all_good} />
             </li>
@@ -97,12 +105,6 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
   const [unitCode, setUnitCode] = useState('')
   const [queue, setQueue] = useState<QueueLevel | null>(null)
 
-  const queueLabel: Record<QueueLevel, string> = {
-    short: t('Short', 'Short'),
-    medium: t('Medium', 'Medium'),
-    long: t('Long', 'Long'),
-  }
-
   const mutation = useMutation({
     mutationFn: (body: AllGoodRequest) => tapAllGood(body, token),
     onSuccess: (res) => {
@@ -119,8 +121,9 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
       )
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.code === 'ALL_GOOD_LIMIT') {
-        const minutes = err.details?.retry_after_minutes
+      const { code, details } = err as Partial<ApiError>
+      if (code === 'ALL_GOOD_LIMIT') {
+        const minutes = details?.retry_after_minutes
         toast.error(
           t(
             `You already tapped for this polling unit. Try again in ${minutes} min.`,
@@ -129,11 +132,7 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
         )
         return
       }
-      toast.error(
-        err instanceof ApiError
-          ? err.message
-          : t('Could not save. Try again.', 'E no save. Try again.')
-      )
+      toast.error(plainError(err, t))
     },
   })
 
@@ -141,8 +140,8 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
     if (!demo && !token) {
       toast.info(
         t(
-          'Sign in first (prevents spam; your name is never shown).',
-          'Abeg login first (nobody go see your name).'
+          'Sign in first. Your name is never shown.',
+          'Abeg login first. Nobody go see your name.'
         )
       )
       return
@@ -155,8 +154,8 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
   return (
     <Card data-testid='all-good-card'>
       <CardHeader>
-        <CardTitle className='flex items-center gap-2 text-base'>
-          <ThumbsUp className='size-4' />
+        <CardTitle className='flex items-center gap-2 text-xl'>
+          <ThumbsUp aria-hidden className='size-5 text-brand' />
           {t('Is voting going fine?', 'Voting dey go well?')}
         </CardTitle>
         <CardDescription>
@@ -205,13 +204,13 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
                 aria-pressed={queue === level}
                 onClick={() => setQueue(level)}
                 className={cn(
-                  'min-h-12 cursor-pointer rounded-lg border-2 px-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'min-h-12 rounded-full border px-2 text-base font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring',
                   queue === level
                     ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-slate-400 bg-background hover:bg-muted dark:border-slate-600'
+                    : 'border-input bg-card hover:bg-accent'
                 )}
               >
-                {queueLabel[level]}
+                {t(QUEUE_WORDS[level].en, QUEUE_WORDS[level].pcm)}
               </button>
             ))}
           </div>
@@ -221,7 +220,7 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
           type='button'
           size='lg'
           data-testid='all-good-button'
-          className='h-12 w-full text-base'
+          className='w-full'
           disabled={!unitCode || !queue || mutation.isPending}
           onClick={handleTap}
         >

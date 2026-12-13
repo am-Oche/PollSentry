@@ -1,172 +1,169 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { DEMO_UNIT, DEMO_WORDS } from '@/data/demo-tour'
+import { CATEGORY_WORDS, SEVERITY_WORDS } from '@/data/labels'
 import {
-  AlertTriangle,
-  Banknote,
+  ArrowLeft,
+  ArrowRight,
+  Camera,
   Check,
-  Clock,
-  Crosshair,
-  EyeOff,
-  FileWarning,
-  Languages,
-  MessageSquareWarning,
   Mic,
-  PackageX,
-  Search,
-  ShieldAlert,
+  Send,
   Square,
-  Upload,
+  Video,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  getAvailablePictogramLanguages,
-  PICKER_UI_STRINGS,
-  PICTOGRAM_CATEGORIES,
-  SEVERITY_SCALE,
-  type PickerLang,
-} from '@/data/pictograms'
-import {
-  ApiError,
   createReport,
   getPollingUnits,
   type PollingUnit,
   type ProblemCategory,
   type Severity,
 } from '@/lib/api'
+import { plainError } from '@/lib/plain-error'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
-import { DEMO_VOTER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
-import { AuthDialog } from '@/components/auth-dialog'
-import { LeafletMap } from '@/components/leaflet-map'
-import { WithdrawReport } from '@/components/withdraw-report'
-import { Badge } from '@/components/ui/badge'
+import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { AuthDialog } from '@/components/auth-dialog'
+import { DemoSignIn } from '@/components/demo/demo-sign-in'
+import { PageHeading } from '@/components/page-heading'
+import { ReportProblemStep } from '@/components/report-problem-step'
+import { ReportUnitStep, UnitPinMap } from '@/components/report-unit-step'
+import { WithdrawReport } from '@/components/withdraw-report'
+
+const GUIDE_STEPS = ['unit', 'picture', 'proof', 'send'] as const
+type GuideStep = (typeof GUIDE_STEPS)[number]
 
 export const Route = createFileRoute('/report')({
+  // Only the guided demo uses this, to open one step with sample data in it
+  validateSearch: (search: Record<string, unknown>): { guide?: GuideStep } => {
+    const guide = GUIDE_STEPS.find((name) => name === search.guide)
+    return guide ? { guide } : {}
+  },
   component: ReportScreen,
 })
 
-const CATEGORY_ICONS: Record<ProblemCategory, typeof ShieldAlert> = {
-  violence_intimidation: ShieldAlert,
-  vote_buying: Banknote,
-  missing_materials: PackageX,
-  late_start: Clock,
-  fake_inec_notice: FileWarning,
-  other: MessageSquareWarning,
+const STEPS = [
+  { en: 'Where are you?', pcm: 'Where you dey?' },
+  { en: 'What did you see?', pcm: 'Wetin you see?' },
+  { en: 'Tell us more', pcm: 'Tell us more' },
+  { en: 'Check and send', pcm: 'Check am, send am' },
+]
+const LAST = STEPS.length - 1
+// Same rule as the server
+const MIN_LETTERS = 5
+
+interface FilePickProps {
+  id: string
+  icon: typeof Camera
+  label: string
+  accept: string
+  file: File | null
+  onChange: (file: File | null) => void
+}
+
+function FilePick({
+  id,
+  icon: Icon,
+  label,
+  accept,
+  file,
+  onChange,
+}: FilePickProps) {
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        'relative flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-input bg-card px-4 py-3 font-semibold has-focus-visible:ring-[3px] has-focus-visible:ring-ring',
+        file && 'border-primary bg-secondary text-secondary-foreground'
+      )}
+    >
+      <Icon aria-hidden className='size-6 shrink-0 text-brand' />
+      <span className='min-w-0'>
+        {label}
+        {file && (
+          <span className='block truncate text-sm font-normal'>
+            {file.name}
+          </span>
+        )}
+      </span>
+      {file && <Check aria-hidden className='ms-auto size-5 shrink-0' />}
+      <input
+        id={id}
+        type='file'
+        accept={accept}
+        className='sr-only'
+        onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+      />
+    </label>
+  )
 }
 
 function ReportScreen() {
-  const { lang, t } = useLanguage()
-  const availablePickerLangs = getAvailablePictogramLanguages()
-  const [pickerLang, setPickerLang] = useState<PickerLang>(() =>
-    availablePickerLangs.includes('pcm')
-      ? 'pcm'
-      : (availablePickerLangs[0] ?? 'en')
-  )
-  const prevGlobalLangRef = useRef(lang)
-  const { user, accessToken } = useAuthStore()
-  const { enabled: demoEnabled } = useDemoStore()
+  const { t } = useLanguage()
+  const { demo, role, user, token } = useSession()
+  const { guide } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
+  const [step, setStep] = useState(0)
+  const [problem, setProblem] = useState('')
+  const [guideReady, setGuideReady] = useState<GuideStep>()
+  const [signingIn, setSigningIn] = useState(guide === 'unit')
   const [authOpen, setAuthOpen] = useState(false)
-  const [puSearch, setPuSearch] = useState('')
-  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(
-    null
-  )
-  const [selectedPu, setSelectedPu] = useState<PollingUnit | null>(null)
-  const [pinLat, setPinLat] = useState(9.0765)
-  const [pinLng, setPinLng] = useState(7.4754)
-  const [category, setCategory] = useState<ProblemCategory>('late_start')
-  const [severity, setSeverity] = useState<Severity>('medium')
-  const [anonymous, setAnonymous] = useState(false)
-  const [whatHappened, setWhatHappened] = useState('')
-  const [photoFile, setPhotoFile] = useState<File | null>(null)
-  const [videoFile, setVideoFile] = useState<File | null>(null)
-
-  // Voice recording state (native MediaRecorder)
+  const [unit, setUnit] = useState<PollingUnit | null>(null)
+  const [category, setCategory] = useState<ProblemCategory | null>(null)
+  const [severity, setSeverity] = useState<Severity | null>(null)
+  const [words, setWords] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [video, setVideo] = useState<File | null>(null)
+  const [voice, setVoice] = useState<{ blob: Blob; url: string } | null>(null)
   const [recording, setRecording] = useState(false)
-  const [voiceBlob, setVoiceBlob] = useState<Blob | null>(null)
-  const [voicePreviewUrl, setVoicePreviewUrl] = useState<string | null>(null)
+  const [anonymous, setAnonymous] = useState(false)
   const recorderRef = useRef<MediaRecorder | null>(null)
-  const chunksRef = useRef<Blob[]>([])
-
-  const puQuery = useQuery({
-    queryKey: ['polling-units', puSearch, gpsCoords?.lat, gpsCoords?.lng, demoEnabled],
-    queryFn: () =>
-      getPollingUnits({
-        q: puSearch,
-        lat: gpsCoords?.lat,
-        lng: gpsCoords?.lng,
-        limit: 10,
-      }),
-  })
-
-  useEffect(() => {
-    if (!selectedPu && puQuery.data?.items.length) {
-      const first = puQuery.data.items[0]
-      setSelectedPu(first)
-      setPinLat(first.latitude)
-      setPinLng(first.longitude)
-    }
-  }, [puQuery.data, selectedPu])
-
-  useEffect(() => {
-    if (prevGlobalLangRef.current !== lang) {
-      prevGlobalLangRef.current = lang
-      if (availablePickerLangs.includes(lang)) {
-        setPickerLang(lang)
-      }
-    }
-  }, [lang, availablePickerLangs])
+  const titleRef = useRef<HTMLHeadingElement | null>(null)
 
   useEffect(() => {
     return () => {
-      if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl)
+      if (voice) URL.revokeObjectURL(voice.url)
     }
-  }, [voicePreviewUrl])
+  }, [voice])
 
-  const pickerUi = PICKER_UI_STRINGS[pickerLang] ?? PICKER_UI_STRINGS.en!
-
-  function handleUseGps() {
-    if (!navigator.geolocation) {
-      toast.error(t('GPS is not supported on this browser.', 'Browser no support GPS.'))
-      return
+  useEffect(() => {
+    if (!demo || !guide) return
+    let current = true
+    getPollingUnits({ q: DEMO_UNIT })
+      .then(({ items }) => {
+        if (!current || !items[0]) return
+        const at = GUIDE_STEPS.indexOf(guide)
+        setProblem('')
+        setUnit(at > 0 ? items[0] : null)
+        setCategory(at > 1 ? 'vote_buying' : null)
+        setSeverity(at > 1 ? 'high' : null)
+        setWords(at > 2 ? DEMO_WORDS : '')
+        setSigningIn(guide === 'unit')
+        setStep(at)
+        setGuideReady(guide)
+      })
+      .catch(() => undefined) // The empty form is still a fair picture of this step
+    return () => {
+      current = false
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6))
-        const lng = Number(pos.coords.longitude.toFixed(6))
-        setGpsCoords({ lat, lng })
-        setPinLat(lat)
-        setPinLng(lng)
-        toast.success(
-          t('Sorted polling units nearest to your GPS.', 'We don sort polling units near you.')
-        )
-      },
-      () => {
-        // Fallback to Abuja center for demo convenience
-        setGpsCoords({ lat: 9.0765, lng: 7.4754 })
-        toast.info(
-          t('GPS unavailable; showing Abuja center polling units.', 'GPS no gree; we show Abuja center units.')
-        )
-      }
-    )
-  }
+  }, [demo, guide])
 
-  async function toggleVoiceRecord() {
+  // Leaving the page turns the microphone off
+  useEffect(() => {
+    return () => {
+      const recorder = recorderRef.current
+      if (recorder?.state === 'recording') recorder.stop()
+    }
+  }, [])
+
+  async function toggleVoice() {
     if (recording) {
       recorderRef.current?.stop()
       setRecording(false)
@@ -175,58 +172,68 @@ function ReportScreen() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const recorder = new MediaRecorder(stream)
-      chunksRef.current = []
+      const chunks: Blob[] = []
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data)
+        if (e.data.size > 0) chunks.push(e.data)
       }
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-        setVoiceBlob(blob)
-        if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl)
-        setVoicePreviewUrl(URL.createObjectURL(blob))
+        const blob = new Blob(chunks, { type: 'audio/webm' })
+        setVoice({ blob, url: URL.createObjectURL(blob) })
         stream.getTracks().forEach((track) => track.stop())
       }
       recorder.start()
       recorderRef.current = recorder
+      setProblem('')
       setRecording(true)
     } catch {
       toast.error(
         t(
-          'Microphone permission unavailable. You can still submit text or photo.',
-          'Mic no gree work. You still fit send text or photo.'
+          'The microphone is not available. You can still write or add a photo.',
+          'Mic no gree work. You still fit write or add photo.'
         )
       )
     }
   }
 
-  const submitMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedPu) {
-        throw new Error(t('Please select a polling unit.', 'Abeg pick polling unit.'))
+  // Somebody who does not write can send a photo, video or voice note instead
+  const typed = words.trim()
+  const whatHappened =
+    typed.length >= MIN_LETTERS || !category
+      ? typed
+      : `${CATEGORY_WORDS[category].en}. See the photo, video or voice note.`
+
+  const submit = useMutation({
+    mutationFn: () => {
+      if (!unit || !category || !severity) {
+        throw new Error(
+          t('Something is missing. Go back.', 'Something dey miss. Go back.')
+        )
       }
       return createReport(
         {
-          polling_unit_name: selectedPu.name,
-          polling_unit_code: selectedPu.code,
-          latitude: pinLat,
-          longitude: pinLng,
+          polling_unit_name: unit.name,
+          polling_unit_code: unit.code,
+          // Always the polling unit's own place, never a spot the person chose
+          latitude: unit.latitude,
+          longitude: unit.longitude,
           what_happened: whatHappened,
           category,
           severity,
-          photo: photoFile,
-          video: videoFile,
-          voice: voiceBlob,
+          photo,
+          video,
+          voice: voice?.blob,
           is_anonymous: anonymous,
         },
-        accessToken
+        token
       )
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
       toast.success(
         t(
-          `Report saved (${res.report.polling_unit_name}). Waiting for a different observer to confirm.`,
-          `Report don enter (${res.report.polling_unit_name}). Another observer go confirm am.`
+          'Report sent. A different person must confirm it now.',
+          'Report don go. Another person must confirm am now.'
         )
       )
       // The private code travels after '#', which browsers never send to a server
@@ -236,504 +243,334 @@ function ReportScreen() {
         hash: res.withdraw_code,
       })
     },
-    onError: (err) => {
-      const msg =
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Failed to submit report'
-      toast.error(msg)
-    },
+    onError: (err) => setProblem(plainError(err, t)),
   })
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!demoEnabled && (!user || !accessToken)) {
-      setAuthOpen(true)
-      return
+  function whatIsMissing(): string {
+    if (step === 0 && !unit) {
+      return t(
+        'Choose your polling unit first.',
+        'Choose your polling unit first.'
+      )
     }
-    submitMutation.mutate()
+    if (step === 1 && !category) {
+      return t('Choose one picture first.', 'Choose one picture first.')
+    }
+    if (step === 1 && !severity) {
+      return t('Choose how serious it is.', 'Choose how e serious reach.')
+    }
+    if (step === 2 && recording) {
+      return t('Stop the recording first.', 'Stop the recording first.')
+    }
+    const hasProof = photo || video || voice
+    if (step === 2 && typed.length < MIN_LETTERS && !hasProof) {
+      return t(
+        'Write a few words, or add a photo, video or voice note.',
+        'Write small thing, or add photo, video or voice note.'
+      )
+    }
+    return ''
+  }
+
+  function goTo(index: number) {
+    setProblem('')
+    setStep(index)
+    window.scrollTo({ top: 0 })
+    requestAnimationFrame(() =>
+      titleRef.current?.focus({ preventScroll: true })
+    )
+  }
+
+  function next() {
+    const missing = whatIsMissing()
+    setProblem(missing)
+    if (missing) return
+    if (step < LAST) goTo(step + 1)
+    else if (!user) setAuthOpen(true)
+    else submit.mutate()
+  }
+
+  if (role === 'admin') {
+    return (
+      <PageHeading title={t('Report a problem', 'Report wahala')}>
+        {t(
+          'The team does not send reports. Only voters and observers do.',
+          'Team no dey send report. Na only voters and observers.'
+        )}
+      </PageHeading>
+    )
+  }
+
+  if (demo && guide === 'unit' && signingIn) {
+    return (
+      <div className='mx-auto max-w-md'>
+        <DemoSignIn onDone={() => setSigningIn(false)} />
+      </div>
+    )
   }
 
   return (
-    <div className='mx-auto max-w-3xl space-y-6'>
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div>
-          <h1 className='text-2xl font-bold tracking-tight'>
-            {t('Screen 1 — Report a Problem', 'Screen 1 — Report Wahala')}
-          </h1>
-          <p className='text-sm text-muted-foreground'>
+    <div className='mx-auto max-w-2xl space-y-6'>
+      <PageHeading title={t('Report a problem', 'Report wahala')} />
+
+      <section
+        data-testid='report-wizard'
+        data-step={step + 1}
+        data-guide={guideReady}
+        aria-labelledby='step-title'
+        className='space-y-5'
+      >
+        <div className='space-y-2'>
+          <div aria-hidden className='grid grid-cols-4 gap-1.5'>
+            {STEPS.map(({ en }, i) => (
+              <span
+                key={en}
+                className={cn(
+                  'h-2 rounded-full',
+                  i <= step ? 'bg-primary' : 'bg-border'
+                )}
+              />
+            ))}
+          </div>
+          <p className='text-sm font-semibold text-muted-foreground'>
             {t(
-              'Voters and observers can report. A different observer must confirm before any alert goes out.',
-              'Voters and observers fit report. Another observer must confirm before alert go comot.'
+              `Step ${step + 1} of ${STEPS.length}`,
+              `Step ${step + 1} of ${STEPS.length}`
             )}
           </p>
+          <h2
+            id='step-title'
+            ref={titleRef}
+            tabIndex={-1}
+            className='text-2xl font-bold outline-none'
+          >
+            {t(STEPS[step].en, STEPS[step].pcm)}
+          </h2>
         </div>
-        {demoEnabled ? (
-          <Badge variant='secondary' className='text-xs'>
-            {t(
-              `Demo Voter (${DEMO_VOTER_USER.email})`,
-              `Demo Voter (${DEMO_VOTER_USER.email})`
-            )}
-          </Badge>
-        ) : (
-          !user && (
-            <Button type='button' onClick={() => setAuthOpen(true)}>
-              {t('Sign in to Report', 'Login to Report')}
-            </Button>
-          )
+
+        {step === 0 && (
+          <ReportUnitStep
+            selected={unit}
+            onSelect={(picked) => {
+              setProblem('')
+              setUnit(picked)
+            }}
+          />
         )}
-      </div>
 
-      <form onSubmit={handleSubmit} className='space-y-6'>
-        {/* Polling Unit Search */}
-        <Card>
-          <CardHeader>
-            <CardTitle className='text-lg'>
-              {t('1. Select Polling Unit', '1. Pick Polling Unit')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Search the seeded Abuja/FCT polling units or sort nearest using GPS.',
-                'Search Abuja/FCT polling units or use GPS find di one near you.'
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className='space-y-3'>
-            <div className='flex flex-col gap-2 sm:flex-row'>
-              <div className='relative flex-1'>
-                <Search className='absolute top-3 left-3 size-4 text-muted-foreground' />
-                <Input
-                  value={puSearch}
-                  onChange={(e) => setPuSearch(e.target.value)}
-                  placeholder={t(
-                    'Type name, code, or LGA (e.g. Wuse, Kubwa, Bwari)...',
-                    'Type name, code, or LGA (e.g. Wuse, Kubwa)...'
-                  )}
-                  className='h-11 ps-9'
-                />
-              </div>
-              <Button
-                type='button'
-                variant='outline'
-                className='h-11'
-                onClick={handleUseGps}
-              >
-                <Crosshair className='size-4' />
-                {t('Use GPS', 'Use GPS')}
-              </Button>
-            </div>
+        {step === 1 && (
+          <ReportProblemStep
+            category={category}
+            severity={severity}
+            onCategory={(picked) => {
+              setProblem('')
+              setCategory(picked)
+            }}
+            onSeverity={(picked) => {
+              setProblem('')
+              setSeverity(picked)
+            }}
+          />
+        )}
 
-            <div className='grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-2'>
-              {puQuery.data?.items.map((pu) => {
-                const active = selectedPu?.code === pu.code
-                return (
-                  <button
-                    key={pu.id}
-                    type='button'
-                    onClick={() => {
-                      setSelectedPu(pu)
-                      setPinLat(pu.latitude)
-                      setPinLng(pu.longitude)
-                    }}
-                    className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
-                      active
-                        ? 'border-primary bg-primary/10 ring-1 ring-primary'
-                        : 'hover:bg-muted/60'
-                    }`}
-                  >
-                    <span className='text-sm font-semibold'>{pu.name}</span>
-                    <span className='text-xs text-muted-foreground'>
-                      {pu.code} · {pu.lga}
-                      {pu.distance_km !== undefined && pu.distance_km !== null
-                        ? ` · ${pu.distance_km} km`
-                        : ''}
-                    </span>
-                    <span
-                      className={`mt-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                        pu.observer_present
-                          ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-muted text-muted-foreground'
-                      }`}
-                    >
-                      {pu.observer_present
-                        ? t(
-                            `Observer present · ${pu.observer_checked_in_at ? new Date(pu.observer_checked_in_at).toLocaleTimeString() : ''}`,
-                            `Observer dey there · ${pu.observer_checked_in_at ? new Date(pu.observer_checked_in_at).toLocaleTimeString() : ''}`
-                          )
-                        : t(
-                            'No observer checked in yet',
-                            'No observer check in yet'
-                          )}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Problem Type Pictogram Picker, Severity Scale, Description */}
-        <Card>
-          <CardHeader>
-            <CardTitle className='text-lg'>
-              {t('2. What happened?', '2. Wetin happen?')}
-            </CardTitle>
-            <CardDescription>{pickerUi.categoryHint}</CardDescription>
-          </CardHeader>
-          <CardContent className='space-y-5'>
-            {/* 5-language picker for pictograms (Pidgin default; missing languages hidden) */}
-            <div className='space-y-2 rounded-lg border-2 border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/50'>
-              <div className='flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100'>
-                <Languages className='size-4 shrink-0' />
-                <span>{pickerUi.pickerLabel}</span>
-              </div>
-              <div className='flex flex-wrap gap-2'>
-                {availablePickerLangs.map((code) => {
-                  const active = pickerLang === code
-                  const label = PICKER_UI_STRINGS[code]?.label
-                  if (!label) return null
-                  return (
-                    <button
-                      key={code}
-                      type='button'
-                      data-testid={`pictogram-lang-${code}`}
-                      aria-pressed={active}
-                      onClick={() => setPickerLang(code)}
-                      className={cn(
-                        'min-h-11 cursor-pointer rounded-lg border-2 px-3.5 py-1.5 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:outline-none dark:focus-visible:ring-white',
-                        active
-                          ? 'border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                          : 'border-slate-400 bg-white text-slate-950 hover:bg-slate-200 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:hover:bg-slate-800'
-                      )}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-              <p className='text-[11px] font-medium text-slate-700 dark:text-slate-300'>
-                {pickerUi.draftNote}
-              </p>
-            </div>
-
-            {/* Clean Lucide line pictogram cards (>=64px tap target, high-contrast sunlight-readable) */}
-            <div className='space-y-2'>
-              <Label className='text-base font-bold text-slate-950 dark:text-slate-50'>
-                {pickerUi.categoryHeading}
-              </Label>
-              <div
-                role='group'
-                aria-label={pickerUi.categoryHeading}
-                className='grid grid-cols-2 gap-3 sm:grid-cols-3'
-              >
-                {PICTOGRAM_CATEGORIES.map((item) => {
-                  const tr = item.translations[pickerLang]
-                  if (!tr) return null
-                  const Icon = CATEGORY_ICONS[item.category]
-                  const selected = category === item.category
-                  return (
-                    <button
-                      key={item.category}
-                      type='button'
-                      data-testid={`pictogram-${item.category}`}
-                      aria-pressed={selected}
-                      onClick={() => setCategory(item.category)}
-                      className={cn(
-                        'relative flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 p-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:outline-none dark:focus-visible:ring-white',
-                        selected
-                          ? 'border-slate-950 bg-slate-950 text-white shadow-sm dark:border-white dark:bg-white dark:text-slate-950'
-                          : 'border-slate-400 bg-white text-slate-950 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:hover:bg-slate-900'
-                      )}
-                    >
-                      {selected && (
-                        <span
-                          aria-hidden='true'
-                          className='absolute top-2 right-2 inline-flex size-5 items-center justify-center rounded-full bg-emerald-500 text-slate-950'
-                        >
-                          <Check className='size-3.5 stroke-[3]' />
-                        </span>
-                      )}
-                      <Icon aria-hidden='true' className='size-8 shrink-0 stroke-[2]' />
-                      <span className='text-sm leading-tight font-bold'>
-                        {tr.shortLabel}
-                      </span>
-                      <span
-                        className={cn(
-                          'text-[11px] leading-tight',
-                          selected
-                            ? 'text-slate-200 dark:text-slate-800'
-                            : 'text-slate-700 dark:text-slate-300'
-                        )}
-                      >
-                        {tr.hint}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Severity picker: words + visual bar scale (never colour alone) */}
-            <div className='space-y-2'>
-              <Label className='text-base font-bold text-slate-950 dark:text-slate-50'>
-                {pickerUi.severityHeading}
-              </Label>
-              <p className='text-xs font-medium text-slate-700 dark:text-slate-300'>
-                {pickerUi.severityHint}
-              </p>
-              <div
-                role='group'
-                aria-label={pickerUi.severityHeading}
-                className='grid grid-cols-2 gap-2.5 sm:grid-cols-4'
-              >
-                {SEVERITY_SCALE.map((item) => {
-                  const word = item.translations[pickerLang]
-                  if (!word) return null
-                  const active = severity === item.severity
-                  return (
-                    <button
-                      key={item.severity}
-                      type='button'
-                      data-testid={`severity-${item.severity}`}
-                      aria-pressed={active}
-                      onClick={() => setSeverity(item.severity)}
-                      className={cn(
-                        'flex min-h-16 cursor-pointer flex-col items-start justify-between gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:outline-none dark:focus-visible:ring-white',
-                        active
-                          ? 'border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                          : 'border-slate-400 bg-white text-slate-950 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:hover:bg-slate-900'
-                      )}
-                    >
-                      <div className='flex w-full items-center justify-between gap-1'>
-                        <span className='text-sm font-bold'>{word}</span>
-                        <span
-                          aria-hidden='true'
-                          className={cn(
-                            'text-[11px] font-bold',
-                            active
-                              ? 'text-slate-200 dark:text-slate-700'
-                              : 'text-slate-600 dark:text-slate-400'
-                          )}
-                        >
-                          {item.level}/4
-                        </span>
-                      </div>
-                      <div
-                        aria-hidden='true'
-                        className='flex w-full items-end gap-1'
-                      >
-                        {[1, 2, 3, 4].map((step) => {
-                          const filled = step <= item.level
-                          return (
-                            <span
-                              key={step}
-                              className={cn(
-                                'flex-1 rounded-xs border',
-                                step === 1 && 'h-2',
-                                step === 2 && 'h-2.5',
-                                step === 3 && 'h-3.5',
-                                step === 4 && 'h-4',
-                                filled
-                                  ? active
-                                    ? 'border-emerald-400 bg-emerald-400 dark:border-emerald-700 dark:bg-emerald-700'
-                                    : 'border-slate-900 bg-slate-900 dark:border-slate-100 dark:bg-slate-100'
-                                  : active
-                                    ? 'border-slate-600 bg-transparent dark:border-slate-400'
-                                    : 'border-slate-400 bg-transparent dark:border-slate-600'
-                              )}
-                            />
-                          )
-                        })}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
+        {step === 2 && (
+          <div className='space-y-4'>
             <div className='space-y-2'>
               <Label htmlFor='what-happened'>
-                {t('Describe what happened', 'Talk wetin happen')}
+                {t('Write what you saw', 'Write wetin you see')}
               </Label>
               <Textarea
                 id='what-happened'
-                required
-                minLength={5}
                 rows={4}
-                value={whatHappened}
-                onChange={(e) => setWhatHappened(e.target.value)}
+                value={words}
+                onChange={(e) => {
+                  setProblem('')
+                  setWords(e.target.value)
+                }}
                 placeholder={t(
-                  'Write clearly what you saw at the polling unit...',
-                  'Write wetin you see for polling unit...'
+                  'Example: Voting has not started. People are waiting.',
+                  'Example: Voting never start. People dey wait.'
                 )}
               />
-              <p className='text-xs text-muted-foreground'>
-                {t('Auto place:', 'Auto place:')}{' '}
-                {selectedPu ? `${selectedPu.name} (${selectedPu.code})` : '—'} ·{' '}
-                {new Date().toLocaleTimeString()}
+              <p className='text-sm text-muted-foreground'>
+                {t(
+                  'Do not write your name or phone number.',
+                  'No write your name or phone number.'
+                )}
               </p>
             </div>
-          </CardContent>
-        </Card>
 
-        {/* Evidence: Photo / Video / Voice */}
-        <Card>
-          <CardHeader>
-            <CardTitle className='text-lg'>
-              {t('3. Evidence (Optional)', '3. Photo / Video / Voice (Optional)')}
-            </CardTitle>
-            <CardDescription>
+            <p className='font-semibold'>
               {t(
-                'Photo SHA-256 fingerprint runs silently in the background. Voice recording supports playback in any language.',
-                'Photo SHA-256 lock go run quietly for background. Voice note fit play back in any language.'
+                'Prefer not to write? Add one of these.',
+                'You no wan write? Add one of these.'
               )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className='space-y-4'>
-            <div className='grid gap-4 sm:grid-cols-2'>
-              <div className='space-y-2'>
-                <Label htmlFor='photo-upload'>
-                  <Upload className='me-1 inline size-4' />
-                  {t('Photo (Scene or Notice)', 'Photo (Scene or Notice)')}
-                </Label>
-                <Input
-                  id='photo-upload'
-                  type='file'
-                  accept='image/*'
-                  onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
-                />
-                {photoFile && (
-                  <Badge variant='secondary'>{photoFile.name}</Badge>
-                )}
-              </div>
-
-              <div className='space-y-2'>
-                <Label htmlFor='video-upload'>
-                  {t('Video (Optional)', 'Video (Optional)')}
-                </Label>
-                <Input
-                  id='video-upload'
-                  type='file'
-                  accept='video/*'
-                  onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
-                />
-              </div>
-            </div>
-
-            <div className='space-y-2 rounded-lg border p-3'>
-              <div className='flex flex-wrap items-center justify-between gap-2'>
-                <span className='text-sm font-medium'>
-                  {t('Voice note (tap to record & playback)', 'Voice note (tap record & play)')}
-                </span>
-                <Button
-                  type='button'
-                  variant={recording ? 'destructive' : 'outline'}
-                  size='lg'
-                  className='h-11'
-                  onClick={toggleVoiceRecord}
-                >
-                  {recording ? (
-                    <>
-                      <Square className='size-4' />
-                      {t('Stop Recording', 'Stop Record')}
-                    </>
-                  ) : (
-                    <>
-                      <Mic className='size-4' />
-                      {t('Record Voice Note', 'Record Voice')}
-                    </>
-                  )}
-                </Button>
-              </div>
-              {voicePreviewUrl && (
-                <audio controls src={voicePreviewUrl} className='mt-2 w-full' />
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Draggable Map Pin */}
-        <Card>
-          <CardHeader>
-            <CardTitle className='text-lg'>
-              {t('4. Pin Exact Spot on Map', '4. Put Pin for Map')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                `Drag the red pin or tap anywhere on the map (${pinLat}, ${pinLng})`,
-                `Drag di red pin or tap map (${pinLat}, ${pinLng})`
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <LeafletMap
-              center={[pinLat, pinLng]}
-              zoom={13}
-              draggablePin={{
-                latitude: pinLat,
-                longitude: pinLng,
-                onChange: (lat, lng) => {
-                  setPinLat(lat)
-                  setPinLng(lng)
-                },
-              }}
+            </p>
+            <FilePick
+              id='photo-upload'
+              icon={Camera}
+              label={t('Add a photo', 'Add photo')}
+              accept='image/*'
+              file={photo}
+              onChange={setPhoto}
             />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className='flex items-center gap-2 text-lg'>
-              <EyeOff className='size-5' />
-              {t('5. Your privacy', '5. Your privacy')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Your name and phone are never shown on any report.',
-                'We no dey ever show your name or phone for any report.'
+            <FilePick
+              id='video-upload'
+              icon={Video}
+              label={t('Add a video', 'Add video')}
+              accept='video/*'
+              file={video}
+              onChange={setVideo}
+            />
+            <Button
+              type='button'
+              variant={recording ? 'destructive' : 'outline'}
+              onClick={toggleVoice}
+              data-testid='voice-note-button'
+              className='h-14 w-full justify-start gap-3 rounded-2xl px-4 text-base'
+            >
+              {recording ? (
+                <Square className='size-6' />
+              ) : (
+                <Mic className='size-6 text-brand' />
               )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className='space-y-3'>
+              {recording
+                ? t('Stop recording', 'Stop recording')
+                : voice
+                  ? t('Record again', 'Record again')
+                  : t('Record your voice', 'Record your voice')}
+            </Button>
+            {voice && <audio controls src={voice.url} className='w-full' />}
+            <p className='text-sm text-muted-foreground'>
+              {t(
+                'We try to hide faces in your photo before the public sees it.',
+                'We dey try hide face for your photo before public see am.'
+              )}
+            </p>
+          </div>
+        )}
+
+        {step === LAST && unit && category && severity && (
+          <div className='space-y-4'>
+            <dl
+              data-testid='report-summary'
+              className='divide-y rounded-3xl border glass bg-card px-4'
+            >
+              {[
+                [t('Polling unit', 'Polling unit'), unit.name],
+                [
+                  t('Problem', 'Wahala'),
+                  t(CATEGORY_WORDS[category].en, CATEGORY_WORDS[category].pcm),
+                ],
+                [
+                  t('How serious', 'How e serious'),
+                  t(SEVERITY_WORDS[severity].en, SEVERITY_WORDS[severity].pcm),
+                ],
+                [t('What you saw', 'Wetin you see'), whatHappened],
+                [
+                  t('Added', 'Wetin you add'),
+                  [
+                    photo && t('Photo', 'Photo'),
+                    video && t('Video', 'Video'),
+                    voice && t('Voice note', 'Voice note'),
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || t('Nothing', 'Nothing'),
+                ],
+              ].map(([name, value]) => (
+                <div key={name} className='py-3'>
+                  <dt className='text-sm text-muted-foreground'>{name}</dt>
+                  <dd className='font-semibold break-words'>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <UnitPinMap unit={unit} category={category} />
+
             <label
               data-testid='anonymous-toggle'
-              className='flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 border-slate-400 px-3 py-2 text-base font-medium has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-2 has-focus-visible:ring-ring dark:border-slate-600'
+              className='flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-input bg-card px-4 py-3 font-semibold has-checked:border-primary has-checked:bg-secondary has-checked:text-secondary-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring'
             >
               <input
                 type='checkbox'
                 checked={anonymous}
                 onChange={(e) => setAnonymous(e.target.checked)}
-                className='size-6 shrink-0 accent-primary'
+                className='ps-check'
               />
-              <span>{t('Report anonymously', 'Report without my account')}</span>
+              {t(
+                'Hide my account from observers too',
+                'Hide my account from observers too'
+              )}
             </label>
-            {anonymous && (
+            {anonymous ? (
               <p data-testid='anonymous-note' className='text-sm'>
                 {t(
-                  'Observers and admins will not see your account in the app. PollSentry still keeps a private link to it, only so that you cannot confirm your own report. Do not write your name. Observers can still see your photo, hear your voice note and watch your video.',
-                  'Observers and admins no go see your account for the app. PollSentry still keep am private, only so you no go confirm your own report. No write your name. Observers fit still see your photo, hear your voice note and watch your video.'
+                  'Observers and the team will not see your account in the app. PollSentry still keeps a private link to it, only so that you cannot confirm your own report. Observers can still see your photo, hear your voice note and watch your video.',
+                  'Observers and team no go see your account for the app. PollSentry still keep am private, only so you no go confirm your own report. Observers fit still see your photo, hear your voice note and watch your video.'
+                )}
+              </p>
+            ) : (
+              <p className='text-sm text-muted-foreground'>
+                {t(
+                  'Voters never see who reported.',
+                  'Voters no dey ever see who report am.'
                 )}
               </p>
             )}
-          </CardContent>
-        </Card>
+            {demo && role === 'observer' && (
+              <p className='text-sm font-medium'>
+                {t(
+                  'In the demo, the demo voter sends every report.',
+                  'For demo, na demo voter dey send every report.'
+                )}
+              </p>
+            )}
+          </div>
+        )}
 
-        <Button
-          type='submit'
-          size='lg'
-          className='h-12 w-full text-base font-semibold'
-          disabled={submitMutation.isPending}
-        >
-          <AlertTriangle className='size-5' />
-          {submitMutation.isPending
-            ? t('Submitting...', 'Dey send...')
-            : t('Submit Report', 'Send Report')}
-        </Button>
-      </form>
+        {problem && (
+          <p
+            role='alert'
+            data-testid='report-problem'
+            className='rounded-2xl border border-destructive p-3 font-medium text-destructive'
+          >
+            {problem}
+          </p>
+        )}
 
-      <WithdrawReport />
+        <div className='flex gap-3'>
+          {step > 0 && (
+            <Button
+              type='button'
+              size='lg'
+              variant='outline'
+              data-testid='report-back'
+              onClick={() => goTo(step - 1)}
+            >
+              <ArrowLeft />
+              {t('Back', 'Back')}
+            </Button>
+          )}
+          <Button
+            type='button'
+            size='lg'
+            className='flex-1'
+            data-testid='report-next'
+            disabled={submit.isPending}
+            onClick={next}
+          >
+            {step < LAST
+              ? t('Next', 'Next')
+              : submit.isPending
+                ? t('Sending...', 'Dey send...')
+                : user
+                  ? t('Send report', 'Send report')
+                  : t('Sign in and send', 'Login and send')}
+            {step < LAST ? <ArrowRight /> : <Send />}
+          </Button>
+        </div>
+      </section>
+
+      {step === 0 && <WithdrawReport />}
 
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </div>

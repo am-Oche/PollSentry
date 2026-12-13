@@ -12,8 +12,8 @@ export function NoticeSource({ check }: { check: NoticeCheckResponse }) {
   return (
     <div
       data-testid='notice-source'
-      className={`space-y-3 rounded-lg border p-3 text-sm ${
-        matched ? 'border-green-600/30 bg-green-500/10' : 'bg-muted'
+      className={`space-y-3 rounded-2xl border p-3.5 text-sm ${
+        matched ? 'border-brand bg-accent' : 'bg-muted'
       }`}
     >
       <p className='font-semibold'>
@@ -42,10 +42,10 @@ export function NoticeSource({ check }: { check: NoticeCheckResponse }) {
                   href={check.source_url}
                   target='_blank'
                   rel='noreferrer'
-                  className='block text-xs break-all underline'
+                  className='flex min-h-12 items-center text-sm break-all underline'
                 >
                   {check.source_url}
-                  <ExternalLink className='ms-1 inline size-3' />
+                  <ExternalLink aria-hidden className='ms-2 size-4 shrink-0' />
                 </a>
               </>
             ) : (

@@ -1,196 +1,190 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { ReportStatus, Severity } from '@/lib/api'
+import type { ProblemCategory } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { PinPictures } from '@/components/category-icon'
 
-export interface MapPinItem {
+export interface MapPin {
   id: string
-  polling_unit_name: string
   latitude: number
   longitude: number
-  status: ReportStatus
-  severity: Severity
-  report_count?: number
+  /** A problem shows its own picture, 'place' a school. Other pins show `mark`. */
+  category?: ProblemCategory | 'place'
+  mark?: string
+  /** How many reports, in a small circle. Hidden for 0 and 1. */
+  count?: number
+  /** Colour of a calm, slow ring. Only for a confirmed problem. */
+  pulse?: string
+  /** Polling unit code */
+  unit?: string
+  /** Word under the pin, so colour is never the only sign */
+  word: string
+  /** Full sentence for screen readers and hover */
+  label: string
+  bg: string
+  fg: string
 }
 
-interface LeafletMapProps<T extends MapPinItem = MapPinItem> {
-  center?: [number, number]
-  zoom?: number
+interface LeafletMapProps {
+  pins: MapPin[]
+  selectedId?: string | null
+  onSelect?: (id: string) => void
   className?: string
-  /** Screen 1: draggable report pin mode */
-  draggablePin?: {
-    latitude: number
-    longitude: number
-    onChange: (lat: number, lng: number) => void
-  }
-  /** Screen 2: display grouped incident pins */
-  reports?: T[]
-  selectedReportId?: string | null
-  onSelectReport?: (report: T) => void
 }
 
-const STATUS_COLOR: Record<ReportStatus, string> = {
-  reported: '#64748b', // grey = Unverified / reported
-  confirmed: '#eab308', // yellow = Confirmed
-  alerted: '#16a34a', // green = Alert sent
-  rejection_pending_review: '#f97316', // orange = Pending 2nd review
-  rejected: '#dc2626', // red = Rejected
-}
+const ABUJA: L.LatLngTuple = [9.0765, 7.4754]
+const PIN_STEP = 64
 
-const SEVERITY_RING: Record<Severity, number> = {
-  low: 8,
-  medium: 10,
-  high: 12,
-  critical: 14,
-}
-
-export function LeafletMap<T extends MapPinItem = MapPinItem>({
-  center = [9.0765, 7.4754],
-  zoom = 12,
-  className = 'h-72 w-full rounded-lg border',
-  draggablePin,
-  reports = [],
-  selectedReportId,
-  onSelectReport,
-}: LeafletMapProps<T>) {
+/**
+ * Plain Leaflet + OpenStreetMap in its normal colours. People can move the map,
+ * zoom it and tap a pin. Nobody can place or drag a pin: pins are polling units.
+ */
+export function LeafletMap({
+  pins,
+  selectedId,
+  onSelect,
+  className,
+}: LeafletMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const layerGroupRef = useRef<L.LayerGroup | null>(null)
-  const dragMarkerRef = useRef<L.Marker | null>(null)
-  const onPinChangeRef = useRef(draggablePin?.onChange)
-  const onSelectReportRef = useRef(onSelectReport)
+  const layerRef = useRef<L.LayerGroup | null>(null)
+  const picturesRef = useRef<HTMLDivElement | null>(null)
+  const onSelectRef = useRef(onSelect)
+  const shownRef = useRef('')
 
   useEffect(() => {
-    onPinChangeRef.current = draggablePin?.onChange
-  }, [draggablePin?.onChange])
-
-  useEffect(() => {
-    onSelectReportRef.current = onSelectReport
-  }, [onSelectReport])
+    onSelectRef.current = onSelect
+  }, [onSelect])
 
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
-
     const map = L.map(el, {
-      center,
-      zoom,
-      zoomControl: true,
+      center: ABUJA,
+      zoom: 11,
+      zoomSnap: 0.5,
+      // The page must still scroll when the mouse is over the map
+      scrollWheelZoom: false,
     })
-
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map)
-
-    const layerGroup = L.layerGroup().addTo(map)
     mapRef.current = map
-    layerGroupRef.current = layerGroup
-
-    map.on('click', (e: L.LeafletMouseEvent) => {
-      if (onPinChangeRef.current) {
-        onPinChangeRef.current(
-          Number(e.latlng.lat.toFixed(6)),
-          Number(e.latlng.lng.toFixed(6))
-        )
-      }
-    })
-
+    layerRef.current = L.layerGroup().addTo(map)
     return () => {
       map.remove()
       mapRef.current = null
-      layerGroupRef.current = null
-      dragMarkerRef.current = null
+      layerRef.current = null
+      shownRef.current = ''
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
-    map.setView(center, map.getZoom())
-  }, [center[0], center[1]])
+    const layer = layerRef.current
+    if (!layer) return
+    layer.clearLayers()
 
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
+    const atSpot = new Map<string, number>()
+    for (const pin of pins) {
+      // Two things at one polling unit share a spot: stand them side by side
+      const spot = `${pin.latitude},${pin.longitude}`
+      const nth = atSpot.get(spot) ?? 0
+      atSpot.set(spot, nth + 1)
 
-    if (!draggablePin) {
-      if (dragMarkerRef.current) {
-        dragMarkerRef.current.remove()
-        dragMarkerRef.current = null
+      const icon = document.createElement('div')
+      icon.style.display = 'contents'
+      const dot = document.createElement('span')
+      dot.className = 'ps-pin-dot'
+      dot.style.background = pin.bg
+      dot.style.color = pin.fg
+      const mark = document.createElement('span')
+      const picture =
+        pin.category &&
+        picturesRef.current?.querySelector(`[data-category=${pin.category}]`)
+      if (picture) mark.append(picture.cloneNode(true))
+      else mark.textContent = pin.mark ?? ''
+      dot.append(mark)
+      if (pin.count && pin.count > 1) {
+        const count = document.createElement('span')
+        count.className = 'ps-pin-count'
+        count.textContent = String(pin.count)
+        icon.append(count)
       }
-      return
-    }
+      const word = document.createElement('span')
+      word.className = 'ps-pin-word'
+      word.textContent = pin.word
+      if (pin.pulse) {
+        const pulse = document.createElement('span')
+        pulse.className = 'ps-pin-pulse'
+        pulse.style.setProperty('--pulse', pin.pulse)
+        icon.append(pulse)
+      }
+      icon.append(dot, word)
 
-    const pinIcon = L.divIcon({
-      className: 'pollsentry-drag-pin',
-      html: `<div style="width:28px;height:28px;border-radius:9999px;background:#dc2626;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:12px;">!</div>`,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-    })
-
-    if (!dragMarkerRef.current) {
-      const marker = L.marker(
-        [draggablePin.latitude, draggablePin.longitude],
-        {
-          draggable: true,
-          icon: pinIcon,
-        }
-      ).addTo(map)
-
-      marker.on('dragend', () => {
-        const pos = marker.getLatLng()
-        onPinChangeRef.current?.(
-          Number(pos.lat.toFixed(6)),
-          Number(pos.lng.toFixed(6))
-        )
+      const selected = pin.id === selectedId
+      const marker = L.marker([pin.latitude, pin.longitude], {
+        alt: pin.label,
+        interactive: Boolean(onSelectRef.current),
+        keyboard: Boolean(onSelectRef.current),
+        zIndexOffset: selected ? 1000 : 0,
+        icon: L.divIcon({
+          className: cn('ps-pin', selected && 'ps-pin-selected'),
+          html: icon,
+          iconSize: [PIN_STEP, 72],
+          // The tip of the drop sits on the polling unit
+          iconAnchor: [PIN_STEP / 2 - nth * PIN_STEP, 50],
+        }),
       })
-      dragMarkerRef.current = marker
-    } else {
-      dragMarkerRef.current.setLatLng([
-        draggablePin.latitude,
-        draggablePin.longitude,
-      ])
+      if (onSelectRef.current) {
+        marker.on('click', () => onSelectRef.current?.(pin.id))
+      }
+      marker.addTo(layer)
+      const el = marker.getElement()
+      el?.setAttribute('aria-label', pin.label)
+      if (pin.unit) el?.setAttribute('data-unit', pin.unit)
+      if (pin.category) el?.setAttribute('data-category', pin.category)
     }
-  }, [draggablePin?.latitude, draggablePin?.longitude, Boolean(draggablePin)])
+  }, [pins, selectedId])
 
+  // Show every pin when the set of places changes, not on every refresh
   useEffect(() => {
-    const group = layerGroupRef.current
-    if (!group) return
-    group.clearLayers()
+    const map = mapRef.current
+    const places = pins.map((p) => `${p.latitude},${p.longitude}`).join('|')
+    if (!map || !places || shownRef.current === places) return
+    shownRef.current = places
+    map.fitBounds(L.latLngBounds(pins.map((p) => [p.latitude, p.longitude])), {
+      // Room for the zoom buttons and the word under each pin
+      paddingTopLeft: [90, 70],
+      paddingBottomRight: [40, 50],
+      maxZoom: 15,
+      animate: false,
+    })
+  }, [pins])
 
-    for (const report of reports) {
-      const isSelected = report.id === selectedReportId
-      const marker = L.circleMarker([report.latitude, report.longitude], {
-        radius: SEVERITY_RING[report.severity] + (isSelected ? 3 : 0),
-        color: isSelected ? '#0f172a' : '#ffffff',
-        weight: isSelected ? 3 : 2,
-        fillColor: STATUS_COLOR[report.status],
-        fillOpacity: 0.92,
-      })
-
-      const countPart =
-        report.report_count && report.report_count > 1
-          ? ` · ${report.report_count} reports`
-          : ''
-      marker.bindTooltip(
-        `${report.polling_unit_name} (${report.status.toUpperCase()}${countPart})`,
-        { direction: 'top' }
-      )
-      marker.on('click', () => {
-        onSelectReportRef.current?.(report)
-      })
-      marker.addTo(group)
-    }
-  }, [reports, selectedReportId])
+  // Keep the chosen pin clear of the card that covers part of the map
+  useEffect(() => {
+    const map = mapRef.current
+    const chosen = pins.find((p) => p.id === selectedId)
+    if (!map || !chosen) return
+    const point = map.project([chosen.latitude, chosen.longitude])
+    const { x, y } = map.getSize()
+    const shift = x < 640 ? L.point(0, y * 0.3) : L.point(x * 0.2, 0)
+    map.panTo(map.unproject(point.add(shift)))
+    // Only when the choice changes, not on every refetch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId])
 
   return (
-    <div
-      ref={containerRef}
-      className={`relative z-0 isolate ${className}`}
-      aria-label='Polling unit map'
-      role='region'
-    />
+    <>
+      <PinPictures ref={picturesRef} />
+      <div
+        ref={containerRef}
+        role='region'
+        aria-label='Polling unit map'
+        className={cn('ps-map relative isolate z-0 w-full', className)}
+      />
+    </>
   )
 }

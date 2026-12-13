@@ -1,5 +1,6 @@
 import * as mockApi from '@/mocks/api'
 import { useDemoStore } from '@/stores/demo-store'
+import { getDeviceId } from '@/lib/device-id'
 
 /**
  * Real PollSentry API client matching openapi.yaml.
@@ -54,6 +55,8 @@ export type AuditAction =
   | 'OBSERVER_CHECKED_IN'
   | 'OBSERVER_CHECKED_OUT'
   | 'EVIDENCE_EXPORTED'
+  | 'OBSERVER_APPROVED'
+  | 'OBSERVER_DECLINED'
 
 export interface ErrorResponse {
   code: string
@@ -84,17 +87,33 @@ export interface HealthResponse {
   ok: boolean
 }
 
+/** Only a team admin can turn 'pending' into 'approved' */
+export type ObserverStatus = 'none' | 'pending' | 'approved' | 'declined'
+
+export interface ObserverRequest {
+  user_id: string
+  email: string
+  full_name: string | null
+  polling_unit_code: string | null
+  observer_status: ObserverStatus
+  created_at: string
+}
+
 export interface User {
   id: string
   email: string
+  /** Only ever sent to the account owner */
+  full_name?: string | null
   role: Role
   polling_unit_code: string | null
+  observer_status?: ObserverStatus
   created_at: string
 }
 
 export interface SignupRequest {
   email: string
   password: string
+  full_name?: string | null
   role?: Role
   polling_unit_code?: string | null
 }
@@ -391,14 +410,6 @@ export interface PublicAlert {
 
 export type DangerLevel = 'Unconfirmed' | 'Low' | 'Medium' | 'High' | 'Critical'
 
-export const DANGER_BADGE_CLASS: Record<DangerLevel, string> = {
-  Unconfirmed: 'border-slate-400 bg-slate-100 text-slate-900',
-  Low: 'border-yellow-600 bg-yellow-100 text-slate-950',
-  Medium: 'border-amber-600 bg-amber-100 text-slate-950',
-  High: 'border-orange-700 bg-orange-100 text-orange-950',
-  Critical: 'border-red-700 bg-red-600 text-white',
-}
-
 export interface IncidentSummary {
   incident_key: string
   primary_report_id: string
@@ -550,14 +561,20 @@ export interface WitnessToggleResponse {
   audit_hash: string
 }
 
-export function formatWitnessLabel(count: number, lang: 'en' | 'pcm' = 'en'): string {
+export function formatWitnessLabel(
+  count: number,
+  lang: 'en' | 'pcm' = 'en'
+): string {
   if (lang === 'pcm') {
     return count === 1 ? '1 person see am too' : `${count} people see am too`
   }
   return count === 1 ? '1 person saw this too' : `${count} people saw this too`
 }
 
-export function formatReportCount(count: number, lang: 'en' | 'pcm' = 'en'): string {
+export function formatReportCount(
+  count: number,
+  lang: 'en' | 'pcm' = 'en'
+): string {
   if (lang === 'pcm') {
     return count === 1 ? '1 report' : `${count} reports`
   }
@@ -585,12 +602,16 @@ async function request<T>(
     token?: string | null
     json?: unknown
     formData?: FormData
+    /** Send this phone's random id, so one person cannot act with two accounts */
+    withDevice?: boolean
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {}
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`
   }
+
+  if (options.withDevice) headers['X-Device-Id'] = getDeviceId()
 
   let body: BodyInit | undefined
   if (options.formData) {
@@ -629,15 +650,34 @@ export async function healthCheck(): Promise<HealthResponse> {
 }
 
 export async function signup(body: SignupRequest): Promise<AuthResponse> {
-  return request<AuthResponse>('/auth/signup', { method: 'POST', json: body })
+  return request<AuthResponse>('/auth/signup', {
+    method: 'POST',
+    json: body,
+    withDevice: true,
+  })
 }
 
 export async function login(body: LoginRequest): Promise<AuthResponse> {
-  return request<AuthResponse>('/auth/login', { method: 'POST', json: body })
+  return request<AuthResponse>('/auth/login', {
+    method: 'POST',
+    json: body,
+    withDevice: true,
+  })
 }
 
 export async function getMe(token: string): Promise<User> {
   return request<User>('/auth/me', { token })
+}
+
+export async function updateMyName(
+  full_name: string,
+  token: string
+): Promise<User> {
+  return request<User>('/auth/me', {
+    method: 'PATCH',
+    token,
+    json: { full_name },
+  })
 }
 
 function isDemoActive(): boolean {
@@ -798,8 +838,7 @@ export async function getReportById(
   if (isDemoActive()) {
     return withDemoFallback(
       () => request<ReportDetail>(`/demo/reports/${encodeURIComponent(id)}`),
-      () =>
-        mockApi.getReportById(id) as unknown as Promise<ReportDetail>
+      () => mockApi.getReportById(id) as unknown as Promise<ReportDetail>
     )
   }
   return request<ReportDetail>(`/reports/${encodeURIComponent(id)}`, { token })
@@ -838,7 +877,7 @@ export async function confirmReport(
   }
   return request<ConfirmReportResponse>(
     `/reports/${encodeURIComponent(id)}/confirm`,
-    { method: 'POST', token, json: body ?? {} }
+    { method: 'POST', token, json: body ?? {}, withDevice: true }
   )
 }
 
@@ -864,7 +903,7 @@ export async function rejectReport(
   }
   return request<RejectReportResponse>(
     `/reports/${encodeURIComponent(id)}/reject`,
-    { method: 'POST', token, json: body }
+    { method: 'POST', token, json: body, withDevice: true }
   )
 }
 
@@ -939,10 +978,14 @@ export async function sendAllClear(
         ) as unknown as Promise<AllClearRecord>
     )
   }
-  return request<AllClearRecord>(`/reports/${encodeURIComponent(id)}/all-clear`, {
-    method: 'POST',
-    token,
-  })
+  return request<AllClearRecord>(
+    `/reports/${encodeURIComponent(id)}/all-clear`,
+    {
+      method: 'POST',
+      token,
+      withDevice: true,
+    }
+  )
 }
 
 export async function getAlerts(
@@ -956,8 +999,7 @@ export async function getAlerts(
   if (isDemoActive()) {
     return withDemoFallback(
       () => request<AlertListResponse>(`/demo/alerts${buildQuery(params)}`),
-      () =>
-        mockApi.getAlerts(params) as unknown as Promise<AlertListResponse>
+      () => mockApi.getAlerts(params) as unknown as Promise<AlertListResponse>
     )
   }
   return request<AlertListResponse>(`/alerts${buildQuery(params)}`, { token })
@@ -997,6 +1039,15 @@ export async function getAdminReports(
   },
   token: string
 ): Promise<AdminReportListResponse> {
+  // Demo admin only ever sees demo rows. The real admin endpoint is not called.
+  if (isDemoActive()) {
+    const { items, total } = await getReports(params)
+    const status_counts: Record<string, number> = {}
+    for (const { status } of items) {
+      status_counts[status] = (status_counts[status] ?? 0) + 1
+    }
+    return { items, total, status_counts }
+  }
   return request<AdminReportListResponse>(
     `/admin/reports${buildQuery(params)}`,
     { token }
@@ -1106,6 +1157,27 @@ export async function getAdminObserverCheckins(
   })
 }
 
+export async function requestObserverAccess(token: string): Promise<User> {
+  return request<User>('/auth/observer-request', { method: 'POST', token })
+}
+
+export async function getAdminObservers(
+  token: string
+): Promise<{ items: ObserverRequest[]; total: number }> {
+  return request('/admin/observers', { token })
+}
+
+export async function setObserverAccess(
+  userId: string,
+  decision: 'approve' | 'decline',
+  token: string
+): Promise<ObserverRequest> {
+  return request<ObserverRequest>(
+    `/admin/observers/${encodeURIComponent(userId)}/access`,
+    { method: 'PATCH', token, json: { decision } }
+  )
+}
+
 export async function getIncidents(
   params?: {
     status?: ReportStatus
@@ -1118,14 +1190,17 @@ export async function getIncidents(
 ): Promise<IncidentListResponse> {
   if (isDemoActive()) {
     return withDemoFallback(
-      () => request<IncidentListResponse>(`/demo/incidents${buildQuery(params)}`),
+      () =>
+        request<IncidentListResponse>(`/demo/incidents${buildQuery(params)}`),
       () =>
         mockApi.getIncidents(
           params as Parameters<typeof mockApi.getIncidents>[0]
         ) as unknown as Promise<IncidentListResponse>
     )
   }
-  return request<IncidentListResponse>(`/incidents${buildQuery(params)}`, { token })
+  return request<IncidentListResponse>(`/incidents${buildQuery(params)}`, {
+    token,
+  })
 }
 
 export async function getMyReportStatus(

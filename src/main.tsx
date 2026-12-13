@@ -7,6 +7,7 @@ import { FontProvider } from './context/font-provider'
 import { LanguageProvider } from './context/language-provider'
 import { ThemeProvider } from './context/theme-provider'
 import { routeTree } from './routeTree.gen'
+import { useAuthStore } from './stores/auth-store'
 import './styles/index.css'
 
 const queryClient = new QueryClient({
@@ -16,6 +17,11 @@ const queryClient = new QueryClient({
       staleTime: 5 * 1000,
     },
   },
+})
+
+// Another person (or nobody) is signed in now: never show the last person's data
+useAuthStore.subscribe((now, before) => {
+  if (now.accessToken !== before.accessToken) void queryClient.resetQueries()
 })
 
 const router = createRouter({

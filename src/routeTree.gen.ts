@@ -12,7 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as ReportRouteImport } from './routes/report'
+import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as HomeRouteImport } from './routes/home'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as ConfirmRouteImport } from './routes/confirm'
 import { Route as AlertsRouteImport } from './routes/alerts'
@@ -35,9 +37,19 @@ const ReportRoute = ReportRouteImport.update({
   path: '/report',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HomeRoute = HomeRouteImport.update({
+  id: '/home',
+  path: '/home',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HelpRoute = HelpRouteImport.update({
@@ -77,7 +89,9 @@ export interface FileRoutesByFullPath {
   '/alerts': typeof AlertsRoute
   '/confirm': typeof ConfirmRoute
   '/help': typeof HelpRoute
+  '/home': typeof HomeRoute
   '/map': typeof MapRoute
+  '/profile': typeof ProfileRoute
   '/report': typeof ReportRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -89,7 +103,9 @@ export interface FileRoutesByTo {
   '/alerts': typeof AlertsRoute
   '/confirm': typeof ConfirmRoute
   '/help': typeof HelpRoute
+  '/home': typeof HomeRoute
   '/map': typeof MapRoute
+  '/profile': typeof ProfileRoute
   '/report': typeof ReportRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -102,7 +118,9 @@ export interface FileRoutesById {
   '/alerts': typeof AlertsRoute
   '/confirm': typeof ConfirmRoute
   '/help': typeof HelpRoute
+  '/home': typeof HomeRoute
   '/map': typeof MapRoute
+  '/profile': typeof ProfileRoute
   '/report': typeof ReportRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -116,7 +134,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/confirm'
     | '/help'
+    | '/home'
     | '/map'
+    | '/profile'
     | '/report'
     | '/sign-in'
     | '/sign-up'
@@ -128,7 +148,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/confirm'
     | '/help'
+    | '/home'
     | '/map'
+    | '/profile'
     | '/report'
     | '/sign-in'
     | '/sign-up'
@@ -140,7 +162,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/confirm'
     | '/help'
+    | '/home'
     | '/map'
+    | '/profile'
     | '/report'
     | '/sign-in'
     | '/sign-up'
@@ -153,7 +177,9 @@ export interface RootRouteChildren {
   AlertsRoute: typeof AlertsRoute
   ConfirmRoute: typeof ConfirmRoute
   HelpRoute: typeof HelpRoute
+  HomeRoute: typeof HomeRoute
   MapRoute: typeof MapRoute
+  ProfileRoute: typeof ProfileRoute
   ReportRoute: typeof ReportRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
@@ -183,11 +209,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReportRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/map': {
       id: '/map'
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/home': {
+      id: '/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof HomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/help': {
@@ -241,7 +281,9 @@ const rootRouteChildren: RootRouteChildren = {
   AlertsRoute: AlertsRoute,
   ConfirmRoute: ConfirmRoute,
   HelpRoute: HelpRoute,
+  HomeRoute: HomeRoute,
   MapRoute: MapRoute,
+  ProfileRoute: ProfileRoute,
   ReportRoute: ReportRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,

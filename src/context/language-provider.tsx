@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 
 export type UiLang = 'en' | 'pcm'
 
@@ -16,11 +16,15 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<UiLang>(() => {
     try {
       const saved = localStorage.getItem(LANG_KEY)
-      return saved === 'pcm' ? 'pcm' : 'en'
+      return saved === 'en' ? 'en' : 'pcm'
     } catch {
-      return 'en'
+      return 'pcm'
     }
   })
+
+  useEffect(() => {
+    document.documentElement.lang = lang
+  }, [lang])
 
   const setLang = (next: UiLang) => {
     setLangState(next)

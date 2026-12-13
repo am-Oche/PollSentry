@@ -38,6 +38,7 @@ Copy `.env.example` to `.env` locally (never commit `.env` or real secrets):
 | `POSTGRES_PASSWORD` | Postgres password |
 | `FIRST_SUPERUSER` | Initial admin email (`admin@pollsentry.ng`) |
 | `FIRST_SUPERUSER_PASSWORD` | Initial admin password |
+| `VITE_API_URL` | Frontend only: address of the live backend (default `http://127.0.0.1:8000`). The live backend must list the frontend address in `BACKEND_CORS_ORIGINS`. |
 
 ---
 
@@ -88,6 +89,7 @@ Apply all 11 SQL migrations in order in the Supabase SQL Editor (do not use Alem
 9. [`backend/supabase/migrations/0009_lock_direct_access.sql`](backend/supabase/migrations/0009_lock_direct_access.sql) — blocks direct access to report data, so only the backend can read or change it.
 10. [`backend/supabase/migrations/0010_all_good_taps.sql`](backend/supabase/migrations/0010_all_good_taps.sql) — "All good here" taps and queue length.
 11. [`backend/supabase/migrations/0011_anonymous_withdraw.sql`](backend/supabase/migrations/0011_anonymous_withdraw.sql) — anonymous reports and withdraw codes; also allows the pending-rejection status.
+12. [`backend/supabase/migrations/0012_observer_approval.sql`](backend/supabase/migrations/0012_observer_approval.sql) — lets the audit log record observer approvals. Run before deploying the new backend.
 
 ### Seeded Data
 
@@ -131,13 +133,22 @@ docker run --rm -p 8000:8000 --env-file .env pollsentry-backend
 
 ---
 
+## Guided Demo
+
+Tap **Try demo** on the first page. A voice tells the story in 10 steps as voter, then observer, then team admin, on sample data only. Each step moves on by itself when its voice ends. **Pause**, **Back**, **Next** and **Restart** are on the card, and the words always stay visible in case the sound does not load.
+
+While the voice speaks, a small ring moves to the thing it talks about, scrolls it into view, lights it up, and taps or types sample words like a person would. The moves are the `cues` beside each script. A real tap on the app stops the guide so the person can drive; **Play** opens the step again. Each run adds one sample report, so tap **Restart** before showing the demo to get clean data.
+
+The words are in `src/data/demo-tour.ts`; the sound files are `public/audio/demo/<lang>-1.mp3` to `<lang>-10.mp3`. English is there. To add Pidgin, record all 10 with a real person (never a computer voice), save them as `pcm-1.mp3` to `pcm-10.mp3`, and add `'pcm'` to `VOICE_LANGS` in that file. Until then Pidgin cards say that the voice is English.
+
 ## Implemented Endpoints
 
 - `GET /health` — health check (`{"ok": true}`)
-- `POST /auth/signup`, `POST /auth/login`, `GET /auth/me` — Supabase Auth (`voter`, `observer`, `admin`; admin self-signup blocked)
+- `POST /auth/signup`, `POST /auth/login`, `GET /auth/me`, `PATCH /auth/me` (change your own name only) — Supabase Auth (`voter`, `observer`, `admin`; admin self-signup blocked)
+- `POST /auth/observer-request`, `GET /admin/observers`, `PATCH /admin/observers/{user_id}/access` — anyone can ask to be an observer; only a team admin can approve
 - `GET /polling-units?q=&lat=&lng=&limit=` — search-as-you-type + GPS nearest-first
 - `POST /reports`, `GET /reports`, `GET /reports/{id}` — report creation with silent SHA-256 photo hash + private media upload
-- `POST /reports/{id}/confirm` — different observer only (`403 SELF_CONFIRMATION_FORBIDDEN` for reporter)
+- `POST /reports/{id}/confirm` — different observer only (`403 SELF_CONFIRMATION_FORBIDDEN` for reporter, `403 SAME_PERSON_FORBIDDEN` for the reporter's second account)
 - `POST /reports/{id}/reject` — different observer only; sets `status = "rejected"` with a `reason` (`REPORT_REJECTED` audit row)
 - `POST /reports/{id}/notice-check` — returns `matched` (title + `source_url`) or `unverified`
 - `POST /reports/{id}/alert` — allowed only after `confirmed` + notice check (`409 FAKE_NOTICE_UNVERIFIED` if `category == "fake_inec_notice"` and check is `unverified`)

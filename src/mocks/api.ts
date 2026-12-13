@@ -2513,8 +2513,13 @@ export async function getIncidents(params?: {
       witness_count: distinctWitnesses.size,
       witnessed_by_me: distinctWitnesses.has(demoViewerId),
       notice_check_status: representative.notice_check_status,
+      // A report sent after the All-Clear means the problem is open again
       has_all_clear: cluster.some((r) =>
-        store.allClears.some((ac) => ac.report_id === r.id),
+        store.allClears.some(
+          (ac) =>
+            ac.report_id === r.id &&
+            Date.parse(ac.created_at) >= Date.parse(last.created_at),
+        ),
       ),
       first_reported_at: first.created_at,
       last_reported_at: last.created_at,

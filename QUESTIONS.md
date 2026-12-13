@@ -69,3 +69,9 @@ Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs
 - **Questions:**
   1. Once confirmed but not yet alerted, withdrawal is refused (safest reading). Should it be allowed?
   2. Should the photo, voice, and video files be deleted for good on withdrawal, and after how long?
+
+## 14. Names, Change Name, and Who Can Be an Observer
+- Added on request: optional `full_name` on `POST /auth/signup`, and `PATCH /auth/me` to change it. The name lives only in Supabase Auth, so there is no migration. Only the owner ever receives it; no report, alert, or admin list carries it.
+- **Questions:**
+  1. **Answered (13 Dec 2026): observers need team approval.** Voter sign up stays open. Added on request: `POST /auth/observer-request`, `GET /admin/observers`, `PATCH /admin/observers/{user_id}/access`, and `403 SAME_PERSON_FORBIDDEN` when the reporter's second account (same mailbox or same phone) acts on their report. Team admins now see the name and email of people who ask. Still open: a person with two emails **and** two phones cannot be caught by the app, so the team must know each observer. How will the team check who a person is?
+  2. An All-Clear must come from someone other than the reporter, but the observer who confirmed may also send it. Should it need a third person?
