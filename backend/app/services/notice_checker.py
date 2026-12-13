@@ -21,8 +21,8 @@ _NOTICE_SIGNALS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("relocat", "moved polling unit", "shifted polling", "flyer"),
     ),
     (
-        "ec8a",
-        ("ec8a", "result sheet", "paste", "presiding officer sign"),
+        "irev",
+        ("irev",),
     ),
     (
         "anti-vote-buying",

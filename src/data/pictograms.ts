@@ -124,14 +124,14 @@ export const PICTOGRAM_CATEGORIES: PictogramCategoryConfig[] = [
     category: 'missing_materials',
     translations: {
       // DRAFT — native Nigerian Pidgin review pending
-      pcm: { shortLabel: 'Missing Paper / Box', hint: 'No ballot, BVAS, or EC8A' },
+      pcm: { shortLabel: 'Missing Paper / Box', hint: 'No ballot, box, or BVAS' },
       // DRAFT — native Hausa review pending
       ha: { shortLabel: 'Kayan Zaɓe Ba Su Cika Ba', hint: 'Babu takarda, BVAS ko akwati' },
       // DRAFT — native Yoruba review pending
       yo: { shortLabel: 'Ohun Èlò Kò Pé', hint: 'Àìsí ìwé ìbò tàbí BVAS' },
       // DRAFT — native Igbo review pending
       ig: { shortLabel: 'Ngwa Ezughị Oke', hint: 'Enweghị akwụkwọ ma ọ bụ BVAS' },
-      en: { shortLabel: 'Missing Materials', hint: 'Ballots, BVAS, or sheets' },
+      en: { shortLabel: 'Missing Materials', hint: 'No ballots, box, or BVAS' },
     },
   },
   {

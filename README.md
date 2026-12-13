@@ -106,7 +106,7 @@ Apply all 11 SQL migrations in order in the Supabase SQL Editor (do not use Alem
   1. `[Demo Sample] INEC Voter Education: Voting Hours (8:30 AM - 2:30 PM)` — `https://www.inecnigeria.org/voters/education`
   2. `[Demo Sample] INEC PVC & BVAS Accreditation Guidelines` — `https://www.inecnigeria.org/press/devolution-of-permanent-voter-card-pvc-collection-to-registration-areas-wards-na`
   3. `[Demo Sample] INEC Polling Unit Locator & Relocations` — `https://cvr.inecnigeria.org/locator`
-  4. `[Demo Sample] INEC IReV Portal & Form EC8A Display` — `https://inecelectionresults.ng/`
+  4. `[Demo Sample] INEC IReV Public Portal` — `https://inecelectionresults.ng/`
   5. `[Demo Sample] INEC Election Calendar & Anti-Vote-Buying Conduct` — `https://www.inecnigeria.org/elections/calendar`
   6. `[Demo Sample] INEC Off-Cycle 2026 & Priority Voter Access` — `https://www.inecnigeria.org/elections/off-cycle-2026`
 

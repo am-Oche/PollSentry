@@ -136,10 +136,10 @@ SEED_NOTICES: list[dict[str, object]] = [
     },
     {
         "id": UUID("99999999-0000-4000-8000-000000000004"),
-        "title": "[Demo Sample] INEC IReV Portal & Form EC8A Display",
+        "title": "[Demo Sample] INEC IReV Public Portal",
         "body_text": (
-            "Demo sample referencing INEC IReV: presiding officers sign, stamp, and "
-            "paste Form EC8A at the polling unit and transmit results to IReV."
+            "Demo sample referencing INEC IReV: the public website where INEC publishes "
+            "election information. Check it directly for official updates."
         ),
         "source_url": "https://inecelectionresults.ng/",
         "issued_at": datetime(2026, 11, 29, 14, 0, tzinfo=timezone.utc),

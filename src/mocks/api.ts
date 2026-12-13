@@ -547,10 +547,10 @@ export const SEED_NOTICES: SeedNotice[] = [
   },
   {
     id: "99999999-0000-4000-8000-000000000004",
-    title: "[Demo Sample] INEC IReV Portal & Form EC8A Display",
+    title: "[Demo Sample] INEC IReV Public Portal",
     body_text:
-      "Demo sample referencing INEC IReV: presiding officers sign, stamp, and paste Form EC8A at the polling unit and transmit results to IReV.",
-    keywords: ["ec8a", "result sheet", "paste", "presiding officer"],
+      "Demo sample referencing INEC IReV: the public website where INEC publishes election information. Check it directly for official updates.",
+    keywords: ["irev"],
     source_url: "https://inecelectionresults.ng/",
     issued_at: "2026-11-29T14:00:00Z",
   },
@@ -861,7 +861,7 @@ function createInitialStore(): MockStore {
       latitude: 9.1538,
       longitude: 7.3396,
       what_happened:
-        "Result sheet Form EC8A has not been pasted after counting finished.",
+        "Some ballot papers and ink pads have not reached this polling unit.",
       category: "missing_materials",
       severity: "medium",
       status: "reported",

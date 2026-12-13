@@ -155,7 +155,7 @@ def reset_demo_data(session: Session) -> dict[str, int]:
             latitude=9.1538,
             longitude=7.3396,
             what_happened=(
-                "Result sheet Form EC8A has not been pasted after counting finished."
+                "Some ballot papers and ink pads have not reached this polling unit."
             ),
             category="missing_materials",
             severity="medium",

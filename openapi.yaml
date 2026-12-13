@@ -1639,7 +1639,7 @@ paths:
                 photo:
                   type: string
                   format: binary
-                  description: Optional image (e.g. scene or EC8A). Server computes SHA-256 silently.
+                  description: Optional image (e.g. the scene or a notice). Server computes SHA-256 silently.
                 video:
                   type: string
                   format: binary
