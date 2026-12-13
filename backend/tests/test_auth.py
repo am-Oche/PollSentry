@@ -66,6 +66,10 @@ class FakeSupabaseAuth:
                 self, uid: str, attributes: dict[str, Any]
             ) -> SimpleNamespace:
                 user = (await self.get_user_by_id(uid)).user
+                if "password" in attributes:
+                    self._parent.users_by_email[user.email]["password"] = attributes[
+                        "password"
+                    ]
                 user.user_metadata = {
                     **user.user_metadata,
                     **attributes.get("user_metadata", {}),
@@ -97,6 +101,9 @@ class FakeSupabaseAuth:
             user=sb_user,
             session=SimpleNamespace(access_token=token),
         )
+
+    async def sign_out(self, options: dict[str, str] | None = None) -> None:
+        pass
 
     async def get_user(self, jwt: str) -> SimpleNamespace:
         sb_user = self.users_by_token.get(jwt)

@@ -14,9 +14,11 @@ from slowapi.errors import RateLimitExceeded
 from uvicorn.config import LOGGING_CONFIG
 
 from app.api.main import api_router
+from app.core.auth import get_supabase_client
 from app.core.config import settings
 from app.core.errors import ApiError, ErrorResponse
 from app.core.rate_limit import limiter
+from app.services.admin_sync import sync_first_admin
 from app.utils import custom_generate_unique_id
 
 logger = logging.getLogger("uvicorn")
@@ -78,6 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa ARG001
     """Application lifespan events."""
     try:
         logger.info("PollSentry backend lifespan start")
+        await sync_first_admin(get_supabase_client)
         yield
     finally:
         logger.info("PollSentry backend lifespan exit")

@@ -9,7 +9,7 @@
 ## 2. Authentication & Roles
 - Send `Authorization: Bearer <access_token>` returned by `POST /auth/signup` or `POST /auth/login`.
 - Roles (`voter`, `observer`, `admin`) live in Supabase `app_metadata.role` and are returned on `user.role` and `GET /auth/me`.
-- `POST /auth/signup` rejects `role: "admin"` with `400 ROLE_NOT_ALLOWED`. Seed admin accounts in Supabase Auth (`app_metadata.role = "admin"`).
+- `POST /auth/signup` rejects `role: "admin"` with `400 ROLE_NOT_ALLOWED`. The first admin comes from `FIRST_SUPERUSER` and `FIRST_SUPERUSER_PASSWORD`: every time a live server starts, it creates that account or sets its password to match. It needs 12 to 72 characters, never changes an account that is not already an admin, and does not run on a local machine. Look for `Admin sync:` in the server log. Other admins are made in Supabase Auth (`app_metadata.role = "admin"`).
 - Signing up with `role: "observer"` gives a **voter** account with `observer_status: "pending"`. A team admin approves it on the Team admin screen (`PATCH /admin/observers/{user_id}/access`). Observer accounts made before this rule also wait for approval.
 
 ## 3. Enforced Backend Rules & Error Codes

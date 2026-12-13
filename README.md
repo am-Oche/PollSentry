@@ -36,8 +36,8 @@ Copy `.env.example` to `.env` locally (never commit `.env` or real secrets):
 | `POSTGRES_DB` | Postgres database name (`postgres`) |
 | `POSTGRES_USER` | Postgres user |
 | `POSTGRES_PASSWORD` | Postgres password |
-| `FIRST_SUPERUSER` | Initial admin email (`admin@pollsentry.ng`) |
-| `FIRST_SUPERUSER_PASSWORD` | Initial admin password |
+| `FIRST_SUPERUSER` | First admin email (`admin@pollsentry.ng`) |
+| `FIRST_SUPERUSER_PASSWORD` | First admin password, 12 to 72 characters. To change it, change this value and redeploy; the live server updates Supabase when it starts. |
 | `VITE_API_URL` | Frontend only: address of the live backend (default `http://127.0.0.1:8000`). The live backend must list the frontend address in `BACKEND_CORS_ORIGINS`. |
 
 ---
