@@ -8,6 +8,12 @@ from app.api.routes.reports import query_filtered_reports
 from app.core.auth import SupabaseClientDep, extract_user_out
 from app.core.errors import ApiError
 from app.models.tables import ObserverCheckIn, UserAccount
+from app.schemas.auth import (
+    ObserverAccessRequest,
+    ObserverRequestListResponse,
+    ObserverRequestOut,
+    UserOut,
+)
 from app.schemas.polling_units import (
     AdminObserverCheckInListResponse,
     AdminObserverCheckInRecordOut,
@@ -22,6 +28,8 @@ from app.schemas.reports import (
 )
 from app.services.audit import append_audit_entry
 from app.services.users import ensure_user_account, ensure_user_row
+
+USERS_PER_PAGE = 200
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -60,6 +68,101 @@ async def admin_list_reports(
         total=len(items),
         status_counts=status_counts,
     )
+
+
+def _observer_request_out(user: UserOut) -> ObserverRequestOut:
+    return ObserverRequestOut(
+        user_id=user.id,
+        email=str(user.email),
+        full_name=user.full_name,
+        polling_unit_code=user.polling_unit_code,
+        observer_status=user.observer_status,
+        created_at=user.created_at,
+    )
+
+
+@router.get("/observers", response_model=ObserverRequestListResponse)
+async def admin_list_observers(
+    current_user: AdminUser,  # noqa: ARG001
+    supabase_client: SupabaseClientDep,
+) -> ObserverRequestListResponse:
+    """Everyone who asked to be an observer, people still waiting first."""
+    people: list[UserOut] = []
+    page = 1
+    try:
+        while True:
+            users = await supabase_client.auth.admin.list_users(
+                page=page, per_page=USERS_PER_PAGE
+            )
+            people += [extract_user_out(u) for u in users if getattr(u, "email", None)]
+            if len(users) < USERS_PER_PAGE:
+                break
+            page += 1
+    except Exception as exc:
+        raise ApiError(
+            502, "OBSERVER_LIST_FAILED", "Could not load the observer list. Try again."
+        ) from exc
+
+    asked = [p for p in people if p.observer_status != "none" and p.role != "admin"]
+    asked.sort(key=lambda p: (p.observer_status != "pending", p.created_at))
+    return ObserverRequestListResponse(
+        items=[_observer_request_out(p) for p in asked], total=len(asked)
+    )
+
+
+@router.patch("/observers/{user_id}/access", response_model=ObserverRequestOut)
+async def set_observer_access(
+    user_id: UUID,
+    payload: ObserverAccessRequest,
+    session: SessionDep,
+    current_user: AdminUser,
+    supabase_client: SupabaseClientDep,
+) -> ObserverRequestOut:
+    """Approve or decline an observer. Only a team admin can, and only if the person asked."""
+    try:
+        rsp = await supabase_client.auth.admin.get_user_by_id(str(user_id))
+        target = extract_user_out(rsp.user)
+    except Exception as exc:
+        raise ApiError(404, "USER_NOT_FOUND", "Account not found.") from exc
+    if target.role == "admin" or target.observer_status == "none":
+        raise ApiError(
+            422, "NO_OBSERVER_REQUEST", "This person did not ask to be an observer."
+        )
+
+    approved = payload.decision == "approve"
+    role = "observer" if approved else "voter"
+
+    # Write our own record first: if Supabase then fails, nothing is kept here either
+    admin_uuid = ensure_user_row(session, current_user)
+    account = ensure_user_account(session, target)
+    account.role = role
+    if not approved:
+        account.can_second_review = False
+    session.add(account)
+    append_audit_entry(
+        session,
+        report_id=None,
+        actor_id=admin_uuid,
+        action="OBSERVER_APPROVED" if approved else "OBSERVER_DECLINED",
+        data=f"observer={user_id}",
+    )
+    try:
+        updated = await supabase_client.auth.admin.update_user_by_id(
+            str(user_id),
+            {
+                "app_metadata": {
+                    "role": role,
+                    "observer_status": "approved" if approved else "declined",
+                }
+            },
+        )
+    except Exception as exc:
+        session.rollback()
+        raise ApiError(
+            502, "OBSERVER_UPDATE_FAILED", "Could not save this. Try again."
+        ) from exc
+    session.commit()
+    return _observer_request_out(extract_user_out(updated.user))
 
 
 @router.patch(

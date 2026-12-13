@@ -113,11 +113,12 @@ def group_reports_into_incidents(
     for nc in nc_rows:
         nc_status[nc.report_id] = cast(NoticeCheckStatus, nc.result)
 
-    ac_ids = set(
-        session.exec(
-            select(AllClear.report_id).where(col(AllClear.report_id).in_(report_ids))
-        ).all()
-    )
+    ac_rows = session.exec(
+        select(AllClear.report_id, AllClear.created_at).where(
+            col(AllClear.report_id).in_(report_ids)
+        )
+    ).all()
+    cleared_at = {row[0]: _as_utc(row[1]) for row in ac_rows}
 
     witness_rows = session.exec(
         select(ReportWitness.report_id, ReportWitness.user_id).where(
@@ -217,7 +218,12 @@ def group_reports_into_incidents(
             witness_count=len(distinct_witnesses),
             witnessed_by_me=bool(viewer_id and viewer_id in distinct_witnesses),
             notice_check_status=cluster_nc,
-            has_all_clear=any(r.id in ac_ids for r in cluster),
+            # A report sent after the All-Clear means the problem is open again
+            has_all_clear=any(
+                cleared_at[r.id] >= _as_utc(last_rep.created_at)
+                for r in cluster
+                if r.id in cleared_at
+            ),
             first_reported_at=first_rep.created_at,
             last_reported_at=last_rep.created_at,
         )

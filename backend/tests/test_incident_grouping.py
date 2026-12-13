@@ -256,3 +256,38 @@ def test_duplicate_reports_group_by_unit_category_window_and_api_danger_level(
         i for i in demo_reset["items"] if i["polling_unit_code"] == "FCT/AMAC/01/001"
     )
     assert wuse_after["report_count"] == 1
+
+
+def test_new_report_after_all_clear_opens_the_incident_again(
+    grouping_env: tuple[TestClient, object],
+) -> None:
+    client, _ = grouping_env
+    voter = {"Authorization": f"Bearer {_signup(client, 'v.again@pollsentry.ng', 'voter')}"}
+    obs = {"Authorization": f"Bearer {_signup(client, 'o.again@pollsentry.ng', 'observer')}"}
+
+    def report() -> str:
+        res = client.post(
+            "/reports",
+            headers=voter,
+            data={
+                "polling_unit_name": "Wuse II Primary School",
+                "polling_unit_code": "FCT/AMAC/01/001",
+                "latitude": "9.0765",
+                "longitude": "7.4754",
+                "what_happened": "Some people are fighting near the gate.",
+                "category": "violence_intimidation",
+                "severity": "high",
+            },
+        )
+        assert res.status_code == 201
+        return str(res.json()["report"]["id"])
+
+    first = report()
+    for step in ("confirm", "notice-check", "alert", "all-clear"):
+        assert client.post(f"/reports/{first}/{step}", headers=obs, json={}).status_code < 300
+    assert client.get("/incidents").json()["items"][0]["has_all_clear"] is True
+
+    report()
+    incident = client.get("/incidents").json()["items"][0]
+    assert incident["report_count"] == 2
+    assert incident["has_all_clear"] is False

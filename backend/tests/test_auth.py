@@ -18,9 +18,14 @@ from app.main import app
 
 
 class FakeSupabaseAuth:
-    """In-memory stand-in for supabase.auth verifying Step 3 JWT & role flows."""
+    """In-memory stand-in for supabase.auth verifying Step 3 JWT & role flows.
 
-    def __init__(self) -> None:
+    auto_approve=True acts as if the team had already approved every observer, so tests
+    about reports need no admin step. The approval tests switch it off.
+    """
+
+    def __init__(self, auto_approve: bool = True) -> None:
+        self.auto_approve = auto_approve
         self.users_by_email: dict[str, dict[str, Any]] = {}
         self.users_by_token: dict[str, SimpleNamespace] = {}
 
@@ -32,10 +37,16 @@ class FakeSupabaseAuth:
                 email = attrs["email"].lower()
                 if email in self._parent.users_by_email:
                     raise ValueError("User already registered")
+                app_metadata = dict(attrs.get("app_metadata", {"role": "voter"}))
+                if (
+                    self._parent.auto_approve
+                    and app_metadata.get("observer_status") == "pending"
+                ):
+                    app_metadata |= {"role": "observer", "observer_status": "approved"}
                 sb_user = SimpleNamespace(
                     id=str(uuid4()),
                     email=email,
-                    app_metadata=attrs.get("app_metadata", {"role": "voter"}),
+                    app_metadata=app_metadata,
                     user_metadata=attrs.get("user_metadata", {}),
                     created_at=datetime.now(timezone.utc),
                 )
@@ -50,6 +61,27 @@ class FakeSupabaseAuth:
                     if str(record["user"].id) == str(user_id):
                         return SimpleNamespace(user=record["user"])
                 raise ValueError("User not found")
+
+            async def update_user_by_id(
+                self, uid: str, attributes: dict[str, Any]
+            ) -> SimpleNamespace:
+                user = (await self.get_user_by_id(uid)).user
+                user.user_metadata = {
+                    **user.user_metadata,
+                    **attributes.get("user_metadata", {}),
+                }
+                # Supabase merges app_metadata key by key
+                user.app_metadata = {
+                    **user.app_metadata,
+                    **attributes.get("app_metadata", {}),
+                }
+                return SimpleNamespace(user=user)
+
+            async def list_users(
+                self, page: int = 1, per_page: int = 50
+            ) -> list[SimpleNamespace]:
+                users = [r["user"] for r in self._parent.users_by_email.values()]
+                return users[(page - 1) * per_page : page * per_page]
 
         self.admin = _Admin(self)
 
@@ -74,8 +106,8 @@ class FakeSupabaseAuth:
 
 
 class FakeSupabaseClient:
-    def __init__(self) -> None:
-        self.auth = FakeSupabaseAuth()
+    def __init__(self, auto_approve: bool = True) -> None:
+        self.auth = FakeSupabaseAuth(auto_approve)
 
 
 # Mount temporary role-check routes onto a test router for role isolation checks
@@ -234,3 +266,45 @@ def test_user_metadata_cannot_escalate_role() -> None:
     )
     user = extract_user_out(sb_user)
     assert user.role == "voter"
+
+
+def test_name_at_signup_and_change_name(
+    client: TestClient, fake_supabase: FakeSupabaseClient
+) -> None:
+    signup = client.post(
+        "/auth/signup",
+        json={
+            "email": "named@pollsentry.ng",
+            "password": "Password123!",
+            "full_name": "  Ada Obi ",
+        },
+    )
+    assert signup.status_code == 201
+    assert signup.json()["user"]["full_name"] == "Ada Obi"
+    headers = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+
+    # Role, email and unit in the body are ignored: only the name can change
+    changed = client.patch(
+        "/auth/me",
+        headers=headers,
+        json={"full_name": "Ada Ọbị", "role": "admin", "email": "x@y.ng"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["full_name"] == "Ada Ọbị"
+    assert changed.json()["role"] == "voter"
+    assert changed.json()["email"] == "named@pollsentry.ng"
+    assert client.get("/auth/me", headers=headers).json()["full_name"] == "Ada Ọbị"
+
+    assert client.patch("/auth/me", headers=headers, json={"full_name": " "}).status_code == 422
+    assert client.patch("/auth/me", json={"full_name": "No Login"}).status_code == 401
+
+
+def test_signup_without_name_still_works(
+    client: TestClient, fake_supabase: FakeSupabaseClient
+) -> None:
+    res = client.post(
+        "/auth/signup",
+        json={"email": "noname@pollsentry.ng", "password": "Password123!"},
+    )
+    assert res.status_code == 201
+    assert res.json()["user"]["full_name"] is None

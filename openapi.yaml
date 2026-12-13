@@ -30,6 +30,19 @@ components:
       bearerFormat: JWT
       description: Supabase Auth JWT returned by /auth/signup or /auth/login.
 
+  parameters:
+    DeviceId:
+      name: X-Device-Id
+      in: header
+      required: false
+      description: >-
+        Random id the app makes for this browser. Only its hash is kept, to refuse one
+        person acting on their own report with a second account (403 SAME_PERSON_FORBIDDEN).
+        Also read by login, confirm, reject, review-rejection and all-clear.
+      schema:
+        type: string
+        maxLength: 100
+
   schemas:
     Role:
       type: string
@@ -140,6 +153,10 @@ components:
         email:
           type: string
           format: email
+        full_name:
+          type: string
+          nullable: true
+          description: Returned only to the account owner. Never part of any report or alert.
         role:
           $ref: "#/components/schemas/Role"
         polling_unit_code:
@@ -149,6 +166,35 @@ components:
         can_second_review:
           type: boolean
           default: false
+        observer_status:
+          $ref: "#/components/schemas/ObserverStatus"
+        created_at:
+          type: string
+          format: date-time
+
+    ObserverStatus:
+      type: string
+      enum: [none, pending, approved, declined]
+      default: none
+      description: Only a team admin can approve. Until then the account stays a voter.
+
+    ObserverRequest:
+      type: object
+      required: [user_id, email, observer_status, created_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        full_name:
+          type: string
+          nullable: true
+        polling_unit_code:
+          type: string
+          nullable: true
+        observer_status:
+          $ref: "#/components/schemas/ObserverStatus"
         created_at:
           type: string
           format: date-time
@@ -164,12 +210,26 @@ components:
           type: string
           format: password
           minLength: 8
+        full_name:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 80
         role:
           $ref: "#/components/schemas/Role"
           default: voter
         polling_unit_code:
           type: string
           nullable: true
+
+    UpdateMeRequest:
+      type: object
+      required: [full_name]
+      properties:
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 80
 
     LoginRequest:
       type: object
@@ -1220,7 +1280,7 @@ components:
           description: Observer/admin only; null for voters and the public.
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REPORT_WITHDRAWN, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REPORT_WITHDRAWN, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED, OBSERVER_APPROVED, OBSERVER_DECLINED]
         previous_hash:
           type: string
         hash:
@@ -1467,7 +1527,9 @@ paths:
   /auth/signup:
     post:
       tags: [Auth]
-      summary: Register a user via Supabase Auth
+      summary: Open a voter account. Role "observer" only sends a request to the team.
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
       requestBody:
         required: true
         content:
@@ -1524,6 +1586,32 @@ paths:
                 code: INVALID_CREDENTIALS
                 message: Invalid email or password.
 
+  /auth/observer-request:
+    post:
+      tags: [Auth]
+      summary: Ask the team to make your voter account an observer account
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Request saved. The account stays a voter until approved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Already asked, or this account cannot ask
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /auth/me:
     get:
       tags: [Auth]
@@ -1546,6 +1634,36 @@ paths:
               example:
                 code: UNAUTHORIZED
                 message: Authentication required.
+    patch:
+      tags: [Auth]
+      summary: Change your own display name (role, email and polling unit cannot change here)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeRequest"
+      responses:
+        "200":
+          description: Updated user details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Supabase Auth did not save the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /polling-units:
     get:
@@ -2616,6 +2734,84 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/observers:
+    get:
+      tags: [Admin]
+      summary: Everyone who asked to be an observer, people still waiting first (admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Observer requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ObserverRequest"
+                  total:
+                    type: integer
+        "403":
+          description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/observers/{user_id}/access:
+    patch:
+      tags: [Admin]
+      summary: Approve or decline an observer who asked (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [approve, decline]
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObserverRequest"
+        "403":
+          description: Non-admin account rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: This person never asked
           content:
             application/json:
               schema:

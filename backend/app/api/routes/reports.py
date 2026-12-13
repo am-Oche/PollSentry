@@ -15,7 +15,7 @@ from app.api.deps import (
     ReporterUser,
     SessionDep,
 )
-from app.core.auth import require_roles
+from app.core.auth import SupabaseClientDep, require_roles
 from app.core.errors import ApiError
 from app.core.rate_limit import limiter
 from app.models.tables import (
@@ -81,6 +81,7 @@ from app.services.alerts import (
 from app.services.audit import append_audit_entry, verify_audit_chain
 from app.services.follow import build_status_view
 from app.services.notice_checker import match_official_notice, recorded_source
+from app.services.people import DeviceId, ensure_different_person
 from app.services.photo_processing import (
     process_uploaded_photo,
     render_unblurred_suspect_photo,
@@ -1095,9 +1096,18 @@ async def confirm_report(
     id: UUID,
     session: SessionDep,
     current_user: ObserverUser,
+    supabase_client: SupabaseClientDep,
     payload: ConfirmReportRequest | None = None,
+    x_device_id: DeviceId = None,
 ) -> ConfirmReportResponse:
     """Confirm a report as a second, different observer (never the original reporter)."""
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
     return confirm_report_record(
         id, session, current_user=current_user, payload=payload, require_demo=False
     )
@@ -1254,8 +1264,17 @@ async def reject_report(
     payload: RejectReportRequest,
     session: SessionDep,
     current_user: ObserverUser,
+    supabase_client: SupabaseClientDep,
+    x_device_id: DeviceId = None,
 ) -> RejectReportResponse:
     """Reject a fake or invalid report as a different observer with a reason."""
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
     return reject_report_record(
         id, payload, session, current_user=current_user, require_demo=False
     )
@@ -1273,8 +1292,17 @@ async def review_rejection(
     payload: ReviewRejectionRequest,
     session: SessionDep,
     current_user: ObserverUser,
+    supabase_client: SupabaseClientDep,
+    x_device_id: DeviceId = None,
 ) -> ReviewRejectionResponse:
     """Second observer reviews an Observer 1 rejection (agree or overturn)."""
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
     reviewer_account = ensure_user_account(session, current_user)
     if not reviewer_account.can_second_review:
         raise ApiError(
@@ -1682,8 +1710,17 @@ async def create_all_clear(
     id: UUID,
     session: SessionDep,
     current_user: ObserverUser,
+    supabase_client: SupabaseClientDep,
+    x_device_id: DeviceId = None,
 ) -> AllClearRecordOut:
     """Publish a calm All-Clear message for a resolved alerted report (different observer only)."""
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
     return create_all_clear_record(
         id, session, current_user=current_user, require_demo=False
     )

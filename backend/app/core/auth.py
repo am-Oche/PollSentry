@@ -9,8 +9,9 @@ from supabase._async.client import AsyncClient, create_client
 
 from app.core.config import settings
 from app.core.errors import ApiError
-from app.schemas.auth import Role, UserOut
+from app.schemas.auth import ObserverStatus, Role, UserOut
 
+OBSERVER_STATUSES: tuple[ObserverStatus, ...] = ("pending", "approved", "declined")
 VALID_ROLES: tuple[Role, ...] = ("voter", "observer", "admin")
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -37,12 +38,24 @@ def extract_user_out(sb_user: Any) -> UserOut:
     """Build UserOut from a Supabase Auth user object.
 
     Authorization role is read ONLY from server-controlled app_metadata,
-    never from user-editable user_metadata.
+    never from user-editable user_metadata. The display name is the one thing read
+    from user_metadata: it grants nothing and is only ever returned to its owner.
     """
     app_meta = getattr(sb_user, "app_metadata", None) or {}
     raw_role = app_meta.get("role", "voter")
     role: Role = cast(Role, raw_role) if raw_role in VALID_ROLES else "voter"
+    # An observer counts only after a team admin approves. Accounts made before this
+    # rule have no status, so they wait for approval like everyone else.
+    raw_status = app_meta.get("observer_status")
+    observer_status: ObserverStatus = "none"
+    if raw_status in OBSERVER_STATUSES:
+        observer_status = cast(ObserverStatus, raw_status)
+    elif role == "observer":
+        observer_status = "pending"
+    if role == "observer" and observer_status != "approved":
+        role = "voter"
     polling_unit_code = app_meta.get("polling_unit_code")
+    full_name = (getattr(sb_user, "user_metadata", None) or {}).get("full_name")
 
     created_at = getattr(sb_user, "created_at", None)
     if created_at is None:
@@ -51,8 +64,10 @@ def extract_user_out(sb_user: Any) -> UserOut:
     return UserOut(
         id=str(sb_user.id),
         email=str(sb_user.email),
+        full_name=str(full_name) if full_name else None,
         role=role,
         polling_unit_code=polling_unit_code,
+        observer_status=observer_status,
         created_at=created_at,
     )
 
