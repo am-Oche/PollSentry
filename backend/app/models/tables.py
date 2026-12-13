@@ -242,6 +242,22 @@ class ReportWitness(SQLModel, table=True):
     )
 
 
+class AllGoodTap(SQLModel, table=True):
+    """14. all_good_taps — 'All good here' + queue length (count only, never alerts)."""
+
+    __tablename__ = "all_good_taps"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="users.id", nullable=False, index=True)
+    polling_unit_code: str = Field(index=True, max_length=64)
+    queue: str = Field(max_length=16)  # short | medium | long
+    is_demo: bool = Field(default=False, index=True)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
 class AuditLog(SQLModel, table=True):
     """7. audit_log — append-only hash-chained audit trail."""
 

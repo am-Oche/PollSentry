@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   FlaskConical,
   HelpCircle,
+  ListChecks,
   LogIn,
   MapPin,
   ShieldCheck,
@@ -126,6 +127,13 @@ function LandingScreen() {
             <Link to='/help'>
               <HelpCircle className='size-5' />
               {t('Voter Help (Q&A)', 'Voter Help (Q&A)')}
+            </Link>
+          </Button>
+
+          <Button asChild size='lg' variant='outline' className='h-12 text-base'>
+            <Link to='/help' hash='checklist'>
+              <ListChecks className='size-5' />
+              {t('Election-day Checklist', 'Election-day Checklist')}
             </Link>
           </Button>
 

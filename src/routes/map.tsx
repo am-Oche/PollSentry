@@ -19,6 +19,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
+import { AllGoodCard, AllGoodCount } from '@/components/all-good'
 import { LeafletMap } from '@/components/leaflet-map'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -51,7 +52,7 @@ const STATUS_BADGE: Record<ReportStatus, string> = {
 
 function MapScreen() {
   const { lang, t } = useLanguage()
-  const { accessToken } = useAuthStore()
+  const { user, accessToken } = useAuthStore()
   const { enabled: demoEnabled } = useDemoStore()
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
@@ -359,6 +360,15 @@ function MapScreen() {
         </div>
       </div>
 
+      {(demoEnabled || user?.role !== 'admin') && (
+        <AllGoodCard
+          key={demoEnabled ? 'demo' : 'real'}
+          units={pollingUnits}
+          token={accessToken}
+          demo={demoEnabled}
+        />
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle className='flex items-center gap-2 text-base'>
@@ -387,6 +397,7 @@ function MapScreen() {
                   <div className='text-xs text-muted-foreground'>
                     {unit.lga}, {unit.state}
                   </div>
+                  <AllGoodCount summary={unit.all_good} />
                 </div>
                 {unit.observer_present ? (
                   <div className='shrink-0 text-right'>

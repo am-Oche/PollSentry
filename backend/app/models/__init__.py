@@ -1,6 +1,7 @@
 from .tables import (
     Alert,
     AllClear,
+    AllGoodTap,
     AuditLog,
     Confirmation,
     Notice,
@@ -17,6 +18,7 @@ from .tables import (
 __all__ = [
     "Alert",
     "AllClear",
+    "AllGoodTap",
     "AuditLog",
     "Confirmation",
     "Notice",

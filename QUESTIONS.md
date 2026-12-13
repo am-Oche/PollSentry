@@ -56,3 +56,8 @@ Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs
 ## 11. Photo Verify Endpoint
 - Added on request for the Verify button: `GET /reports/{id}/photo-verify` (observer/admin only) and `GET /demo/reports/{id}/photo-verify` (demo rows only, no login). A separate endpoint lets the backend enforce the role check; it returns no photo URL and no identity.
 - **Question:** Verify shows the SHA-256 saved at upload. Should it also re-hash the stored file and report "still matches"?
+
+## 12. "All Good Here" Endpoints and Checklist Placement
+- Added on request: `POST /all-good` (voter/observer) and `POST /demo/all-good` (demo rows only). Counts are returned inside the existing `GET /polling-units`, so there is no new GET endpoint.
+- The election-day checklist sits inside the existing Help page, so there is no new screen.
+- **Question:** What should short, medium, and long queue mean (number of people, or minutes)? Today each person decides.

@@ -75,7 +75,7 @@ backend\.venv\Scripts\bh-audit.exe --source file --path backend/.local_storage/a
 
 > **Reminder:** Supabase free tier pauses after 1 week of inactivity — wake the project before Demo Day.
 
-Apply all 9 SQL migrations in order in the Supabase SQL Editor (do not use Alembic on Supabase: it does not enable RLS or create the storage buckets):
+Apply all 10 SQL migrations in order in the Supabase SQL Editor (do not use Alembic on Supabase: it does not enable RLS or create the storage buckets):
 
 1. [`backend/supabase/migrations/0001_init_pollsentry.sql`](backend/supabase/migrations/0001_init_pollsentry.sql) — creates all 9 tables (`users`, `reports`, `confirmations`, `notices`, `notice_checks`, `alerts`, `audit_log`, `polling_units`, `report_media`), FK indexes, RLS policies, self-confirmation & append-only triggers, and seed data.
 2. [`backend/supabase/migrations/0002_storage_buckets.sql`](backend/supabase/migrations/0002_storage_buckets.sql) — creates the 3 private storage buckets (`photos`, `videos`, `voice`).
@@ -86,6 +86,7 @@ Apply all 9 SQL migrations in order in the Supabase SQL Editor (do not use Alemb
 7. [`backend/supabase/migrations/0007_report_witnesses.sql`](backend/supabase/migrations/0007_report_witnesses.sql) — "I saw it too" witnesses.
 8. [`backend/supabase/migrations/0008_demo_users_fk.sql`](backend/supabase/migrations/0008_demo_users_fk.sql) — lets the two demo users exist without a Supabase Auth account.
 9. [`backend/supabase/migrations/0009_lock_direct_access.sql`](backend/supabase/migrations/0009_lock_direct_access.sql) — blocks direct access to report data, so only the backend can read or change it.
+10. [`backend/supabase/migrations/0010_all_good_taps.sql`](backend/supabase/migrations/0010_all_good_taps.sql) — "All good here" taps and queue length.
 
 ### Seeded Data
 

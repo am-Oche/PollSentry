@@ -109,6 +109,28 @@ export interface AuthResponse {
   user: User
 }
 
+export type QueueLevel = 'short' | 'medium' | 'long'
+
+/** "All good here" taps in the last hour. Counts only, never who tapped. */
+export interface AllGoodSummary {
+  total: number
+  short: number
+  medium: number
+  long: number
+  latest_at: string | null
+}
+
+export interface AllGoodRequest {
+  polling_unit_code: string
+  queue: QueueLevel
+}
+
+export interface AllGoodResponse extends AllGoodRequest {
+  polling_unit_name: string
+  created_at: string
+  all_good: AllGoodSummary
+}
+
 export interface PollingUnit {
   id: string
   name: string
@@ -120,6 +142,7 @@ export interface PollingUnit {
   distance_km?: number | null
   observer_present?: boolean
   observer_checked_in_at?: string | null
+  all_good?: AllGoodSummary
 }
 
 export interface PollingUnitListResponse {
@@ -955,6 +978,27 @@ export async function exportEvidencePack(
     `/reports/${encodeURIComponent(id)}/evidence-pack`,
     { token }
   )
+}
+
+export async function tapAllGood(
+  body: AllGoodRequest,
+  token?: string | null
+): Promise<AllGoodResponse> {
+  if (isDemoActive()) {
+    return withDemoFallback(
+      () =>
+        request<AllGoodResponse>('/demo/all-good', {
+          method: 'POST',
+          json: body,
+        }),
+      () => mockApi.tapAllGood(body, mockApi.DEMO_VOTER_TOKEN)
+    )
+  }
+  return request<AllGoodResponse>('/all-good', {
+    method: 'POST',
+    token,
+    json: body,
+  })
 }
 
 export async function checkInObserver(

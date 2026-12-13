@@ -27,6 +27,8 @@ from app.core.errors import ApiError
 from app.core.rate_limit import limiter
 from app.models.tables import Report
 from app.schemas.polling_units import (
+    AllGoodRequest,
+    AllGoodResponse,
     ObserverCheckInRecordOut,
     ObserverCheckInRequest,
     ObserverCheckInStatusResponse,
@@ -55,6 +57,7 @@ from app.schemas.reports import (
     Severity,
     WitnessToggleResponse,
 )
+from app.services.all_good import record_all_good
 from app.services.demo import (
     DEMO_OBSERVER_USER,
     DEMO_VOTER_ID,
@@ -313,6 +316,19 @@ async def list_demo_polling_units(
     ensure_demo_seeded(session)
     return query_polling_units_with_presence(
         session, q=q, lat=lat, lng=lng, limit=limit, is_demo=True
+    )
+
+
+@router.post("/all-good", status_code=201, response_model=AllGoodResponse)
+async def demo_tap_all_good(
+    payload: AllGoodRequest,
+    session: SessionDep,
+) -> AllGoodResponse:
+    """Tap 'All good here' as the demo voter (demo rows only, cleared by Reset Demo)."""
+    ensure_demo_seeded(session)
+    ensure_demo_users(session)
+    return record_all_good(
+        session, current_user=DEMO_VOTER_USER, payload=payload, is_demo=True
     )
 
 

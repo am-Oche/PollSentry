@@ -6,6 +6,7 @@ from sqlmodel import Session, col, select
 from app.db.seed import SEED_NOTICES, seed_database
 from app.models.tables import (
     Alert,
+    AllGoodTap,
     Confirmation,
     NoticeCheck,
     ObserverCheckIn,
@@ -78,6 +79,10 @@ def reset_demo_data(session: Session) -> dict[str, int]:
     ).all()
     for w in active_demo_witnesses:
         session.delete(w)
+    for tap in session.exec(
+        select(AllGoodTap).where(col(AllGoodTap.is_demo).is_(True))
+    ).all():
+        session.delete(tap)
     session.flush()
 
     r1_id = uuid4()

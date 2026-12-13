@@ -8,6 +8,7 @@ import {
   type HelpLang,
 } from '@/data/voter-help'
 import { cn } from '@/lib/utils'
+import { ElectionChecklist } from '@/components/election-checklist'
 import { Badge } from '@/components/ui/badge'
 
 export const Route = createFileRoute('/help')({
@@ -91,6 +92,8 @@ function VoterHelpScreen() {
           {pageStrings.draftNote}
         </p>
       </section>
+
+      <ElectionChecklist lang={helpLang} />
 
       <p className='px-1 text-sm font-medium text-slate-800 dark:text-slate-200'>
         {pageStrings.tapHint}

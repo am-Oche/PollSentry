@@ -27,6 +27,7 @@ export type AlertLang = "pcm" | "ha" | "yo" | "ig" | "en";
 export type NoticeCheckResult = "matched" | "unverified";
 
 export type ErrorCode =
+  | "ALL_GOOD_LIMIT"
   | "INVALID_CREDENTIALS"
   | "EMAIL_ALREADY_EXISTS"
   | "UNAUTHORIZED"
@@ -104,6 +105,28 @@ export interface AuthResponse {
   user: User;
 }
 
+export type QueueLevel = "short" | "medium" | "long";
+
+/** "All good here" taps in the last hour. Counts only, never who tapped. */
+export interface AllGoodSummary {
+  total: number;
+  short: number;
+  medium: number;
+  long: number;
+  latest_at: string | null;
+}
+
+export interface AllGoodRequest {
+  polling_unit_code: string;
+  queue: QueueLevel;
+}
+
+export interface AllGoodResponse extends AllGoodRequest {
+  polling_unit_name: string;
+  created_at: string;
+  all_good: AllGoodSummary;
+}
+
 export interface PollingUnit {
   id: string;
   name: string;
@@ -115,6 +138,7 @@ export interface PollingUnit {
   distance_km?: number | null;
   observer_present?: boolean;
   observer_checked_in_at?: string | null;
+  all_good?: AllGoodSummary;
 }
 
 export interface ObserverCheckInRequest {
@@ -540,6 +564,11 @@ interface StoredWitness {
   user_id: string;
 }
 
+interface StoredAllGood extends AllGoodRequest {
+  user_id: string;
+  created_at: string;
+}
+
 interface MockStore {
   users: StoredUser[];
   reports: ReportSummary[];
@@ -548,6 +577,7 @@ interface MockStore {
   alerts: AlertRecord[];
   allClears: AllClearRecord[];
   checkIns: StoredCheckIn[];
+  allGood: StoredAllGood[];
   witnesses: StoredWitness[];
   media: Map<string, ReportMedia[]>;
   auditLogs: AuditLogEntry[];
@@ -933,6 +963,7 @@ function createInitialStore(): MockStore {
     alerts,
     allClears: [],
     checkIns: [],
+    allGood: [],
     witnesses: [],
     media,
     auditLogs,
@@ -956,6 +987,7 @@ function loadPersistedStore(): MockStore {
       ...parsed,
       allClears: parsed.allClears ?? [],
       checkIns: parsed.checkIns ?? [],
+      allGood: parsed.allGood ?? [],
       witnesses: parsed.witnesses ?? [],
       media: new Map(parsed.media ?? []),
     };
@@ -1142,6 +1174,7 @@ export async function getPollingUnits(params?: {
       ...pu,
       observer_present: checkedInAt !== null,
       observer_checked_in_at: checkedInAt,
+      all_good: summarizeAllGood(pu.code),
     };
   });
 
@@ -1992,6 +2025,69 @@ function toPublicCheckIn(ci: StoredCheckIn): ObserverCheckInRecord {
     checked_out_at: ci.checked_out_at,
     is_active: ci.is_active,
     audit_hash: ci.audit_hash ?? null,
+  };
+}
+
+const ALL_GOOD_WINDOW_MS = 60 * 60 * 1000;
+
+function recentAllGood(code: string): StoredAllGood[] {
+  const since = Date.now() - ALL_GOOD_WINDOW_MS;
+  return store.allGood.filter(
+    (tap) =>
+      tap.polling_unit_code === code && Date.parse(tap.created_at) > since,
+  );
+}
+
+function summarizeAllGood(code: string): AllGoodSummary {
+  const taps = recentAllGood(code);
+  const count = (queue: QueueLevel) =>
+    taps.filter((tap) => tap.queue === queue).length;
+  return {
+    total: taps.length,
+    short: count("short"),
+    medium: count("medium"),
+    long: count("long"),
+    latest_at: taps[taps.length - 1]?.created_at ?? null,
+  };
+}
+
+export async function tapAllGood(
+  body: AllGoodRequest,
+  token: string,
+): Promise<AllGoodResponse> {
+  const user = requireAuth(token);
+  const unit = SEED_POLLING_UNITS.find(
+    (pu) => pu.code === body.polling_unit_code,
+  );
+  if (!unit) {
+    throw new ApiError(404, "POLLING_UNIT_NOT_FOUND", "Polling unit not found.");
+  }
+  const previous = recentAllGood(unit.code).find((t) => t.user_id === user.id);
+  if (previous) {
+    const left =
+      Date.parse(previous.created_at) + ALL_GOOD_WINDOW_MS - Date.now();
+    const minutes = Math.max(1, Math.ceil(left / 60000));
+    throw new ApiError(
+      429,
+      "ALL_GOOD_LIMIT",
+      `You already tapped for this polling unit. Try again in ${minutes} minutes.`,
+      { retry_after_minutes: minutes },
+    );
+  }
+  const createdAt = new Date().toISOString();
+  store.allGood.push({
+    polling_unit_code: unit.code,
+    queue: body.queue,
+    user_id: user.id,
+    created_at: createdAt,
+  });
+  persistStore();
+  return {
+    polling_unit_code: unit.code,
+    polling_unit_name: unit.name,
+    queue: body.queue,
+    created_at: createdAt,
+    all_good: summarizeAllGood(unit.code),
   };
 }
 

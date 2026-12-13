@@ -9,7 +9,12 @@ from sqlmodel import col, select
 from app.api.deps import SessionDep
 from app.core.errors import ApiError
 from app.models.tables import ObserverCheckIn, PollingUnit
-from app.schemas.polling_units import PollingUnitListResponse, PollingUnitOut
+from app.schemas.polling_units import (
+    AllGoodSummary,
+    PollingUnitListResponse,
+    PollingUnitOut,
+)
+from app.services.all_good import summarize_all_good
 
 router = APIRouter(prefix="/polling-units", tags=["Polling Units"])
 
@@ -75,6 +80,8 @@ def query_polling_units_with_presence(
         if ci.polling_unit_code not in presence_by_code:
             presence_by_code[ci.polling_unit_code] = ci.checked_in_at
 
+    all_good_by_code = summarize_all_good(session, is_demo=is_demo)
+
     items: list[PollingUnitOut] = []
     for row in rows:
         dist = (
@@ -95,6 +102,7 @@ def query_polling_units_with_presence(
                 distance_km=dist,
                 observer_present=checked_in_at is not None,
                 observer_checked_in_at=checked_in_at,
+                all_good=all_good_by_code.get(row.code, AllGoodSummary()),
             )
         )
 

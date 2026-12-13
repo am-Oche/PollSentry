@@ -235,6 +235,55 @@ components:
           format: date-time
           nullable: true
           description: Latest active check-in timestamp for this polling unit.
+        all_good:
+          $ref: "#/components/schemas/AllGoodSummary"
+
+    QueueLevel:
+      type: string
+      enum: [short, medium, long]
+
+    AllGoodSummary:
+      type: object
+      description: '"All good here" taps in the last hour, grouped by queue length. No identities.'
+      required: [total, short, medium, long]
+      properties:
+        total:
+          type: integer
+        short:
+          type: integer
+        medium:
+          type: integer
+        long:
+          type: integer
+        latest_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    AllGoodRequest:
+      type: object
+      required: [polling_unit_code, queue]
+      properties:
+        polling_unit_code:
+          type: string
+        queue:
+          $ref: "#/components/schemas/QueueLevel"
+
+    AllGoodResponse:
+      type: object
+      required: [polling_unit_code, polling_unit_name, queue, created_at, all_good]
+      properties:
+        polling_unit_code:
+          type: string
+        polling_unit_name:
+          type: string
+        queue:
+          $ref: "#/components/schemas/QueueLevel"
+        created_at:
+          type: string
+          format: date-time
+        all_good:
+          $ref: "#/components/schemas/AllGoodSummary"
 
     PollingUnitListResponse:
       type: object
@@ -2342,6 +2391,51 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /all-good:
+    post:
+      tags: [All Good Here]
+      summary: Tap "All good here" with queue length (voter or observer, one per unit per hour)
+      description: Count only. Never creates, confirms, alerts, or clears a report.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AllGoodRequest"
+      responses:
+        "201":
+          description: Tap saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllGoodResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Only voters and observers can tap
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Polling unit not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Already tapped for this unit in the last hour (ALL_GOOD_LIMIT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /observer-checkins/check-in:
     post:
       tags: [Observer Check-In]
@@ -2961,6 +3055,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PollingUnitListResponse"
+
+  /demo/all-good:
+    post:
+      tags: [Demo Mode]
+      summary: Tap "All good here" as the demo voter (cleared by POST /demo/reset)
+      description: Count only. Never creates, confirms, alerts, or clears a report.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AllGoodRequest"
+      responses:
+        "201":
+          description: Tap saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllGoodResponse"
+        "404":
+          description: Polling unit not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Already tapped for this unit in the last hour (ALL_GOOD_LIMIT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /demo/observer-checkins/check-in:
     post:

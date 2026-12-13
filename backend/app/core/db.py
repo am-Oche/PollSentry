@@ -9,6 +9,7 @@ from app.db.seed import seed_database
 from app.models import (  # noqa: F401
     Alert,
     AllClear,
+    AllGoodTap,
     AuditLog,
     Confirmation,
     Notice,

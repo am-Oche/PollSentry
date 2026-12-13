@@ -10,6 +10,7 @@ from app.db.seed import seed_database
 from app.models import (  # noqa: F401
     Alert,
     AllClear,
+    AllGoodTap,
     AuditLog,
     Confirmation,
     Notice,
@@ -33,6 +34,7 @@ EXPECTED_TABLES = {
     "observer_checkins",
     "alerts",
     "all_clears",
+    "all_good_taps",
     "audit_log",
     "polling_units",
     "report_media",
@@ -95,6 +97,7 @@ def test_supabase_sql_migration_complete() -> None:
             (migrations_dir / "0005_all_clear.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0006_observer_checkins.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0007_report_witnesses.sql").read_text(encoding="utf-8"),
+            (migrations_dir / "0010_all_good_taps.sql").read_text(encoding="utf-8"),
         ]
     )
     for tbl in EXPECTED_TABLES:
@@ -138,7 +141,9 @@ def test_direct_supabase_access_to_report_data_is_removed() -> None:
     revoked = lock_sql.split("revoke all on table", 1)[1].split(";", 1)[0]
     assert "from anon, authenticated" in revoked
     protected = EXPECTED_TABLES - {"polling_units", "notices", "users"}
-    assert set(re.findall(r"public\.(\w+)", revoked)) == protected
+    later_sql = (migrations_dir / "0010_all_good_taps.sql").read_text(encoding="utf-8")
+    assert "revoke all on table public.all_good_taps from anon, authenticated;" in later_sql
+    assert set(re.findall(r"public\.(\w+)", revoked)) | {"all_good_taps"} == protected
 
 
 def test_alembic_offline_sql_generation(capsys: object) -> None:

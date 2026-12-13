@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.routes import (
     admin,
     alerts,
+    all_good,
     auth,
     demo,
     incidents,
@@ -18,6 +19,7 @@ api_router.include_router(utils.router)
 api_router.include_router(auth.router)
 api_router.include_router(polling_units.router)
 api_router.include_router(observer_checkins.router)
+api_router.include_router(all_good.router)
 api_router.include_router(incidents.router)
 api_router.include_router(reports.router)
 api_router.include_router(alerts.router)

@@ -46,6 +46,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 import { DEMO_OBSERVER_USER, useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
+import { AllGoodList } from '@/components/all-good'
 import { DataTableColumnHeader } from '@/components/data-table'
 import { NoticeSource } from '@/components/notice-source'
 import { PhotoVerifyButton } from '@/components/photo-verify'
@@ -1121,6 +1122,8 @@ function ConfirmScreen() {
                   </TableBody>
                 </Table>
               </div>
+
+              <AllGoodList units={pollingUnitsQuery.data?.items ?? []} />
             </CardContent>
           </Card>
         </TabsContent>
