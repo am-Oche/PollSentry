@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { PLAIN_PIN } from '@/data/danger'
 import { Check, LocateFixed, Lock, Search } from 'lucide-react'
 import { getPollingUnits, type PollingUnit } from '@/lib/api'
-import { plainError } from '@/lib/plain-error'
+import { readError } from '@/lib/plain-error'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useMyUnit } from '@/hooks/use-my-unit'
 import { useSession } from '@/hooks/use-session'
@@ -10,16 +12,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LeafletMap, type MapPin } from '@/components/leaflet-map'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
 
 function UnitText({ unit, note }: { unit: PollingUnit; note?: string }) {
   return (
     <span>
       {note && (
-        <span className='block text-sm font-semibold text-brand'>{note}</span>
+        <span className='block text-sm text-muted-foreground'>{note}</span>
       )}
-      <span className='block text-lg leading-snug font-semibold'>
-        {unit.name}
-      </span>
+      <span className='block leading-snug font-semibold'>{unit.name}</span>
       <span className='block text-sm text-muted-foreground'>
         {unit.lga}, {unit.state}
       </span>
@@ -42,7 +43,7 @@ function UnitButton({
       data-testid='unit-option'
       data-code={unit.code}
       onClick={onClick}
-      className='block min-h-16 w-full rounded-3xl border glass bg-card px-4 py-3 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring'
+      className='block min-h-16 w-full py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
     >
       <UnitText unit={unit} note={note} />
     </button>
@@ -67,8 +68,7 @@ export function UnitPinMap({
         category,
         word: t('Your polling unit', 'Your polling unit'),
         label: unit.name,
-        bg: '#111111',
-        fg: '#ffffff',
+        ...PLAIN_PIN,
       },
     ],
     [unit, category, t]
@@ -77,7 +77,7 @@ export function UnitPinMap({
     <div data-testid='auto-pin' className='space-y-3'>
       <LeafletMap
         pins={pin}
-        className='h-64 overflow-hidden rounded-3xl border-[6px] glass bg-card'
+        className='h-56 overflow-hidden rounded-xl border'
       />
       <p
         data-testid='auto-pin-note'
@@ -93,17 +93,24 @@ export function UnitPinMap({
   )
 }
 
-function ChosenUnit({ unit }: { unit: PollingUnit }) {
+function ChosenUnit({
+  unit,
+  children,
+}: {
+  unit: PollingUnit
+  children?: React.ReactNode
+}) {
   const { t } = useLanguage()
   return (
     <div className='space-y-4'>
       <div
         data-testid='chosen-unit'
-        className='flex items-center justify-between gap-3 rounded-2xl border border-primary bg-card px-4 py-3 ring-1 ring-primary'
+        className='flex items-center justify-between gap-3 rounded-lg border border-primary bg-secondary px-4 py-3'
       >
         <UnitText unit={unit} note={t('You chose', 'You choose')} />
         <Check aria-hidden className='size-6 shrink-0 text-brand' />
       </div>
+      {children}
       <UnitPinMap unit={unit} />
     </div>
   )
@@ -112,10 +119,16 @@ function ChosenUnit({ unit }: { unit: PollingUnit }) {
 interface ReportUnitStepProps {
   selected: PollingUnit | null
   onSelect: (unit: PollingUnit | null) => void
+  /** Shown under the chosen polling unit */
+  children?: React.ReactNode
 }
 
 /** The person says which polling unit they are inside. The pin follows by itself. */
-export function ReportUnitStep({ selected, onSelect }: ReportUnitStepProps) {
+export function ReportUnitStep({
+  selected,
+  onSelect,
+  children,
+}: ReportUnitStepProps) {
   const { t } = useLanguage()
   const { demo } = useSession()
   const myUnit = useMyUnit()
@@ -157,7 +170,7 @@ export function ReportUnitStep({ selected, onSelect }: ReportUnitStepProps) {
           })
           setNearest(items[0] ?? null)
         } catch (err) {
-          setGpsNote(plainError(err, t))
+          setGpsNote(readError(err, t))
         } finally {
           setFinding(false)
         }
@@ -170,7 +183,7 @@ export function ReportUnitStep({ selected, onSelect }: ReportUnitStepProps) {
   if (selected) {
     return (
       <>
-        <ChosenUnit unit={selected} />
+        <ChosenUnit unit={selected}>{children}</ChosenUnit>
         <Button
           type='button'
           variant='ghost'
@@ -194,23 +207,26 @@ export function ReportUnitStep({ selected, onSelect }: ReportUnitStepProps) {
       </p>
 
       {myUnit && !search && (
-        <UnitButton
-          unit={myUnit}
-          note={t('Your saved polling unit', 'The polling unit wey you save')}
-          onClick={() => onSelect(myUnit)}
-        />
+        <div className='border-y'>
+          <UnitButton
+            unit={myUnit}
+            note={t('Your saved polling unit', 'The polling unit wey you save')}
+            onClick={() => onSelect(myUnit)}
+          />
+        </div>
       )}
 
       {nearest ? (
-        <div
-          data-testid='gps-suggestion'
-          className='space-y-3 rounded-3xl border glass bg-card p-4'
-        >
-          <p className='text-lg font-semibold'>
+        <div data-testid='gps-suggestion' className='space-y-3 border-y py-4'>
+          <p className='font-semibold'>
             {t('Are you at', 'You dey')} {nearest.name}?
           </p>
           <div className='grid grid-cols-2 gap-2'>
-            <Button type='button' onClick={() => onSelect(nearest)}>
+            <Button
+              type='button'
+              variant='secondary'
+              onClick={() => onSelect(nearest)}
+            >
               {t('Yes', 'Yes')}
             </Button>
             <Button
@@ -237,7 +253,7 @@ export function ReportUnitStep({ selected, onSelect }: ReportUnitStepProps) {
         </Button>
       )}
       {gpsNote && (
-        <p role='status' className='text-sm font-medium'>
+        <p role='status' className='text-sm'>
           {gpsNote}
         </p>
       )}
@@ -249,32 +265,35 @@ export function ReportUnitStep({ selected, onSelect }: ReportUnitStepProps) {
         <div className='relative'>
           <Search
             aria-hidden
-            className='absolute top-3.5 left-4 size-5 text-muted-foreground'
+            className='absolute top-3.5 left-3 size-5 text-muted-foreground'
           />
           <Input
             id='unit-search'
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder='Wuse, Kubwa, Bwari'
-            className='ps-11'
+            className='ps-10'
           />
         </div>
       </div>
 
+      {unitsQuery.isPending && <LoadingRows />}
       {unitsQuery.isError && (
-        <p role='alert' className='font-medium text-destructive'>
-          {plainError(unitsQuery.error, t)}
-        </p>
+        <LoadProblem
+          error={unitsQuery.error}
+          busy={unitsQuery.isFetching}
+          onRetry={() => void unitsQuery.refetch()}
+        />
       )}
       {unitsQuery.isSuccess && !units.length && (
-        <p className='text-sm'>
+        <p>
           {t(
             'No polling unit with that name in our list.',
             'No polling unit with that name dey our list.'
           )}
         </p>
       )}
-      <ul className='space-y-2'>
+      <ul className={cn('divide-y', units.length > 0 && 'border-y')}>
         {units.map((unit) => (
           <li key={unit.id}>
             <UnitButton unit={unit} onClick={() => onSelect(unit)} />

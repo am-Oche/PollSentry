@@ -1,1 +1,1 @@
-export const fonts = ['inter', 'manrope', 'system'] as const
+export const fonts = ['vietnam', 'inter', 'manrope', 'system'] as const

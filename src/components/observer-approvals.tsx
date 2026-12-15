@@ -10,9 +10,10 @@ import {
 } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
 import { useLanguage } from '@/context/language-provider'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
+import { ToneBadge } from '@/components/status-badge'
 
 const STATUS_WORDS: Record<ObserverStatus, { en: string; pcm: string }> = {
   none: { en: 'Did not ask', pcm: 'Never ask' },
@@ -52,10 +53,7 @@ export function ObserverApprovals({ token }: { token: string }) {
   })
 
   return (
-    <section
-      data-testid='observer-approvals'
-      className='space-y-3 rounded-3xl border glass bg-card p-4 sm:p-6'
-    >
+    <section data-testid='observer-approvals' className='space-y-4'>
       <div>
         <h2 className='text-lg font-bold'>
           {t('People who want to be observers', 'People wey wan be observer')}
@@ -68,15 +66,19 @@ export function ObserverApprovals({ token }: { token: string }) {
         </p>
       </div>
       {list.isError && (
-        <p role='alert' className='font-medium text-destructive'>
-          {plainError(list.error, t)}
+        <LoadProblem
+          error={list.error}
+          busy={list.isFetching}
+          onRetry={() => void list.refetch()}
+        />
+      )}
+      {list.isPending && <LoadingRows rows={2} />}
+      {list.data?.items.length === 0 && (
+        <p className='border-y py-5'>
+          {t('Nobody has asked yet.', 'Nobody never ask.')}
         </p>
       )}
-      {list.isLoading && <p>{t('Loading...', 'Dey load...')}</p>}
-      {list.data?.items.length === 0 && (
-        <p>{t('Nobody has asked yet.', 'Nobody never ask.')}</p>
-      )}
-      <ul className='divide-y'>
+      <ul className='divide-y border-b'>
         {list.data?.items.map((person) => (
           <li
             key={person.user_id}
@@ -92,17 +94,21 @@ export function ObserverApprovals({ token }: { token: string }) {
                 {person.email}
                 {person.polling_unit_code && ` · ${person.polling_unit_code}`}
               </p>
-              <Badge variant='outline' className='mt-1'>
+              <ToneBadge
+                tone={person.observer_status === 'approved' ? 'good' : 'quiet'}
+                className='mt-1.5'
+              >
                 {t(
                   STATUS_WORDS[person.observer_status].en,
                   STATUS_WORDS[person.observer_status].pcm
                 )}
-              </Badge>
+              </ToneBadge>
             </div>
             <div className='flex gap-2'>
               {person.observer_status !== 'approved' && (
                 <Button
                   data-testid='approve-observer'
+                  variant='secondary'
                   disabled={decide.isPending}
                   onClick={() => setAsking(person)}
                 >
@@ -113,7 +119,7 @@ export function ObserverApprovals({ token }: { token: string }) {
               {person.observer_status !== 'declined' && (
                 <Button
                   data-testid='decline-observer'
-                  variant='outline'
+                  variant='ghost'
                   disabled={decide.isPending}
                   onClick={() => decide.mutate({ person, decision: 'decline' })}
                 >

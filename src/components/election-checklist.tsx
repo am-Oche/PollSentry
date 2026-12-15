@@ -6,9 +6,8 @@ import {
   type ChecklistRole,
 } from '@/data/election-checklist'
 import { type HelpLang } from '@/data/voter-help'
-import { ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { PillPicker } from '@/components/pill-picker'
+import { Segmented } from '@/components/segmented'
 
 // Only the ids of ticked items are stored, and only on this device.
 const STORAGE_KEY = 'pollsentry_checklist_v1'
@@ -58,21 +57,17 @@ export function ElectionChecklist({ lang }: { lang: HelpLang }) {
       id='checklist'
       data-testid='election-checklist'
       aria-labelledby='checklist-title'
-      className='scroll-mt-20 space-y-5 rounded-3xl border glass bg-card p-4 sm:p-6'
+      className='scroll-mt-28 space-y-6'
     >
       <div className='space-y-1'>
-        <h2
-          id='checklist-title'
-          className='flex items-center gap-2 text-2xl font-bold tracking-tight'
-        >
-          <ListChecks aria-hidden className='size-6 shrink-0 text-brand' />
+        <h2 id='checklist-title' className='text-lg font-bold'>
           {s('title')}
         </h2>
         <p className='text-sm text-muted-foreground'>{s('saved')}</p>
-        <p className='text-xs text-muted-foreground'>{s('draft')}</p>
+        <p className='text-sm text-muted-foreground'>{s('draft')}</p>
       </div>
 
-      <PillPicker
+      <Segmented
         label={s('role')}
         testId='checklist-role'
         value={role}
@@ -81,14 +76,14 @@ export function ElectionChecklist({ lang }: { lang: HelpLang }) {
           { value: 'voter', label: s('voter') },
           { value: 'observer', label: s('observer') },
         ]}
-        className='grid grid-cols-2'
+        className='max-w-sm'
       />
 
       <div className='space-y-1'>
         <p
           data-testid='checklist-progress'
           aria-live='polite'
-          className='text-base font-semibold tabular-nums'
+          className='font-semibold tabular-nums'
         >
           {s('done')}: {doneCount}/{ids.length}
         </p>
@@ -101,13 +96,15 @@ export function ElectionChecklist({ lang }: { lang: HelpLang }) {
       </div>
 
       {CHECKLIST_PHASES.map((phase) => (
-        <fieldset key={phase} className='space-y-2'>
-          <legend className='mb-2 text-base font-bold'>{s(phase)}</legend>
+        <fieldset key={phase} className='divide-y border-b'>
+          <legend className='w-full border-b pb-2 font-semibold'>
+            {s(phase)}
+          </legend>
           {phases[phase].map((item) => (
             <label
               key={item.id}
               data-testid={`checklist-item-${item.id}`}
-              className='flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-input bg-card px-4 py-2.5 text-base font-medium has-checked:border-brand has-checked:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring'
+              className='flex min-h-14 cursor-pointer items-center gap-3 py-3 has-checked:text-muted-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring'
             >
               <input
                 type='checkbox'
@@ -127,7 +124,6 @@ export function ElectionChecklist({ lang }: { lang: HelpLang }) {
         data-testid='checklist-clear'
         disabled={doneCount === 0}
         onClick={() => update(ticks.filter((id) => !ids.includes(id)))}
-        className='w-full'
       >
         {s('clear')}
       </Button>

@@ -75,3 +75,17 @@ Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs
 - **Questions:**
   1. **Answered (13 Dec 2026): observers need team approval.** Voter sign up stays open. Added on request: `POST /auth/observer-request`, `GET /admin/observers`, `PATCH /admin/observers/{user_id}/access`, and `403 SAME_PERSON_FORBIDDEN` when the reporter's second account (same mailbox or same phone) acts on their report. Team admins now see the name and email of people who ask. Still open: a person with two emails **and** two phones cannot be caught by the app, so the team must know each observer. How will the team check who a person is?
   2. An All-Clear must come from someone other than the reporter, but the observer who confirmed may also send it. Should it need a third person?
+
+## 15. Font licence for the phone redesign (15 Dec 2026)
+- **`AGENTS.md` §5:** only MIT / Apache / BSD dependencies.
+- **Redesign plan:** self-host Be Vietnam Pro. Its licence is the SIL Open Font License (OFL-1.1). It is free to use and self-host, but it is not on the list. Inter, the font in use now, is also OFL.
+- **Answered (15 Dec 2026): yes, fonts may use OFL-1.1.** Be Vietnam Pro and Inter are now served by the app itself, so the app no longer asks Google for fonts.
+- Be Vietnam Pro has no ɓ ɗ ƙ (Hausa), ṣ (Yoruba) or ṅ (Igbo). Text in those three languages therefore uses Inter. English and Pidgin use Be Vietnam Pro.
+
+## 16. Backend needs found in the web app redesign (15 Dec 2026)
+The frontend does not fake any of these. Each needs a backend decision first.
+- **Unread alerts on every device:** "New" and "Unread" are kept on this phone only. A second phone shows the same alert as new.
+- **Push notifications:** a person sees a new alert only when the app is open.
+- **Time of confirmation:** `GET /alerts` and `GET /incidents` do not return when the observer confirmed, so "How we know this" shows only the report time and the alert time.
+- **"I could not verify this":** an observer can confirm or reject. There is no way to save "I went, but I could not tell".
+- **Safe offline sending:** a report is never queued and sent later. That needs a server key that stops the same report arriving twice.

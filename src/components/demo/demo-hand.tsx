@@ -10,7 +10,9 @@ export function findVisible(selector: string): HTMLElement | null {
 }
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const isMenu = (el: Element) => Boolean(el.closest('header, nav, aside'))
+/** Things that stand still on the screen, so they need no scrolling */
+const isMenu = (el: Element) =>
+  Boolean(el.closest('header, nav, aside, [data-docked]'))
 
 /** The part of the screen between the top bar and the guide card */
 function freeRoom(box: DOMRect) {
@@ -19,11 +21,11 @@ function freeRoom(box: DOMRect) {
   const card = document
     .querySelector('[data-testid=demo-tour]')
     ?.getBoundingClientRect()
-  // The phone's bottom bar also covers the page. On a laptop it has no size.
-  const bar = document
-    .querySelector('[data-testid=bottom-nav]')
-    ?.getBoundingClientRect()
-  const end = (bar?.height ? bar.top : window.innerHeight) - 14
+  // The bar at the bottom also covers the page. On a laptop the menu has no size.
+  const bar = findVisible(
+    '[data-testid=bottom-nav], [data-docked]'
+  )?.getBoundingClientRect()
+  const end = (bar?.top ?? window.innerHeight) - 14
   const beside = !card || box.right <= card.left || box.left >= card.right
   if (beside) return { top, bottom: end }
   // The card is normally at the bottom. When it stepped aside it may be on top.
@@ -168,7 +170,7 @@ export function DemoHand({ mark }: { mark: HandMark | null }) {
       const left = Math.max(box.left - 5, 3)
       const right = Math.min(box.right + 5, window.innerWidth - 3)
       const seen = bottom - top > 16
-      const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 14
+      const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 8
       Object.assign(line.style, {
         opacity: seen ? '1' : '0',
         transform: `translate(${left}px, ${top}px)`,

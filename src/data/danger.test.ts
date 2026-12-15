@@ -4,7 +4,6 @@ import type { DangerLevel } from '@/lib/api'
 
 const incident = {
   danger_level: 'Low' as DangerLevel,
-  category: 'late_start' as const,
   status: 'reported' as const,
   has_all_clear: false,
 }
@@ -18,10 +17,9 @@ describe('map pin colours', () => {
     }
   })
 
-  it('shows a fight in red, and a finished or rejected problem in grey', () => {
-    const fight = { ...incident, category: 'violence_intimidation' as const }
-    expect(pinLook(fight)).toEqual(DANGER_LOOK.Critical)
-    const closed = pinLook({ ...fight, has_all_clear: true })
+  it('shows a finished or rejected problem in grey, whatever its danger word', () => {
+    const critical = { ...incident, danger_level: 'Critical' as const }
+    const closed = pinLook({ ...critical, has_all_clear: true })
     expect(closed).not.toEqual(DANGER_LOOK.Critical)
     expect(pinLook({ ...incident, status: 'rejected' })).toEqual(closed)
   })

@@ -20,6 +20,7 @@ import { Route as ConfirmRouteImport } from './routes/confirm'
 import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as MyReportIndexRouteImport } from './routes/my-report.index'
 import { Route as MyReportIdRouteImport } from './routes/my-report.$id'
 
 const SignUpRoute = SignUpRouteImport.update({
@@ -77,6 +78,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MyReportIndexRoute = MyReportIndexRouteImport.update({
+  id: '/my-report/',
+  path: '/my-report/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MyReportIdRoute = MyReportIdRouteImport.update({
   id: '/my-report/$id',
   path: '/my-report/$id',
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/my-report/$id': typeof MyReportIdRoute
+  '/my-report/': typeof MyReportIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/my-report/$id': typeof MyReportIdRoute
+  '/my-report': typeof MyReportIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/my-report/$id': typeof MyReportIdRoute
+  '/my-report/': typeof MyReportIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/my-report/$id'
+    | '/my-report/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/my-report/$id'
+    | '/my-report'
   id:
     | '__root__'
     | '/'
@@ -169,6 +180,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/my-report/$id'
+    | '/my-report/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -184,6 +196,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   MyReportIdRoute: typeof MyReportIdRoute
+  MyReportIndexRoute: typeof MyReportIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -265,6 +278,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/my-report/': {
+      id: '/my-report/'
+      path: '/my-report'
+      fullPath: '/my-report/'
+      preLoaderRoute: typeof MyReportIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/my-report/$id': {
       id: '/my-report/$id'
       path: '/my-report/$id'
@@ -288,6 +308,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   MyReportIdRoute: MyReportIdRoute,
+  MyReportIndexRoute: MyReportIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

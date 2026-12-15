@@ -1,31 +1,43 @@
-import type { DangerLevel, ProblemCategory, ReportStatus } from '@/lib/api'
+import type { DangerLevel, ReportStatus } from '@/lib/api'
 
 export interface PinLook {
   bg: string
   fg: string
+  /** Pin border, white when not given */
+  edge?: string
 }
 
 /** Colours for the danger word the API sends. The word is always shown too. */
 export const DANGER_LOOK: Record<DangerLevel, PinLook> = {
-  Unconfirmed: { bg: '#fde68a', fg: '#1c1400' },
-  Low: { bg: '#facc15', fg: '#1c1400' },
-  Medium: { bg: '#f59e0b', fg: '#1c1400' },
-  High: { bg: '#f97316', fg: '#1c0a00' },
-  Critical: { bg: '#b91c1c', fg: '#ffffff' },
+  // Hollow: nobody has confirmed it, so it must never look as strong as an alert
+  Unconfirmed: {
+    bg: 'var(--pin-open)',
+    fg: 'var(--pin-open-text)',
+    edge: 'var(--pin-open-edge)',
+  },
+  Low: { bg: 'var(--danger-low)', fg: 'var(--danger-text)' },
+  Medium: { bg: 'var(--danger-medium)', fg: 'var(--danger-text)' },
+  High: { bg: 'var(--danger-high)', fg: 'var(--danger-text)' },
+  Critical: { bg: 'var(--danger-critical)', fg: 'var(--pin-text)' },
 }
 
-const CLOSED: PinLook = { bg: '#6b7280', fg: '#ffffff' }
-export const ALL_GOOD: PinLook = { bg: '#15803d', fg: '#ffffff' }
+const CLOSED: PinLook = { bg: 'var(--pin-closed)', fg: 'var(--pin-text)' }
+export const ALL_GOOD: PinLook = {
+  bg: 'var(--pin-good)',
+  fg: 'var(--pin-text)',
+}
+export const PLAIN_PIN: PinLook = {
+  bg: 'var(--pin-unit)',
+  fg: 'var(--pin-text)',
+}
 
-/** Pin colour only. Violence is always red; finished or rejected is grey. */
+/** Pin colour only: the API's danger word, or grey when finished or rejected. */
 export function pinLook(incident: {
   danger_level: DangerLevel
-  category: ProblemCategory
   status: ReportStatus
   has_all_clear: boolean
 }): PinLook {
   if (incident.has_all_clear || incident.status === 'rejected') return CLOSED
-  if (incident.category === 'violence_intimidation') return DANGER_LOOK.Critical
   return DANGER_LOOK[incident.danger_level]
 }
 
@@ -44,6 +56,16 @@ export function pinPulse(incident: {
   return DANGER_LOOK[incident.danger_level].bg
 }
 
+/** Which pin lies on top: live alert, confirmed, not confirmed, finished */
+export function pinPriority(incident: {
+  status: ReportStatus
+  has_all_clear: boolean
+}): number {
+  if (incident.has_all_clear || incident.status === 'rejected') return 1
+  if (incident.status === 'alerted') return 4
+  return incident.status === 'confirmed' ? 3 : 2
+}
+
 /** Map legend, in words. */
 export const PIN_LEGEND: (PinLook & { en: string; pcm: string })[] = [
   { ...ALL_GOOD, en: 'All good here', pcm: 'All good here' },
@@ -53,8 +75,8 @@ export const PIN_LEGEND: (PinLook & { en: string; pcm: string })[] = [
   { ...DANGER_LOOK.High, en: 'High', pcm: 'High' },
   {
     ...DANGER_LOOK.Critical,
-    en: 'Critical, or a fight',
-    pcm: 'Critical, or fight',
+    en: 'Critical',
+    pcm: 'Critical',
   },
   { ...CLOSED, en: 'Finished or rejected', pcm: 'Don finish or dem reject am' },
 ]

@@ -1,20 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { CATEGORY_WORDS } from '@/data/labels'
-import { ArrowLeft, ChevronRight, UserCheck } from 'lucide-react'
+import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { formatWitnessLabel, getReports, type ReportSummary } from '@/lib/api'
-import { plainError } from '@/lib/plain-error'
+import { timeAgo } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CategoryChip } from '@/components/category-icon'
+import { CategoryIcon } from '@/components/category-icon'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
 import { ObserverCheckIn } from '@/components/observer-checkin'
 import { ObserverDashboard } from '@/components/observer-dashboard'
 import { PageHeading } from '@/components/page-heading'
 import { ReportReview } from '@/components/report-review'
-import { StatusBadge } from '@/components/status-badge'
+import { AllClearBadge, StatusBadge } from '@/components/status-badge'
 
 type ConfirmTab = 'check' | 'checkin' | 'dashboard'
 interface ConfirmSearch {
@@ -36,60 +37,76 @@ export const Route = createFileRoute('/confirm')({
 
 function ReportList({
   title,
+  note,
   reports,
   openId,
 }: {
   title: string
+  note?: string
   reports: ReportSummary[]
   openId?: string
 }) {
   const { lang, t } = useLanguage()
-  const { user } = useSession()
   if (!reports.length) return null
   return (
-    <section className='space-y-2'>
-      <h2 className='font-bold'>
+    <section>
+      <h2 className='font-semibold'>
         {title} ({reports.length})
       </h2>
-      <ul className='space-y-2'>
-        {reports.map((report) => (
-          <li key={report.id}>
-            <Link
-              to='/confirm'
-              search={{ report: report.id }}
-              data-testid='report-row'
-              data-report={report.id}
-              aria-current={openId === report.id ? 'true' : undefined}
-              className={cn(
-                'flex items-center gap-3 rounded-3xl border glass bg-card p-4 transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring',
-                openId === report.id && 'border-primary ring-1 ring-primary'
-              )}
-            >
-              <CategoryChip category={report.category} />
-              <span className='min-w-0 flex-1 space-y-1.5'>
-                <span className='block leading-snug font-bold'>
-                  {report.polling_unit_name}
-                </span>
-                <span className='block text-sm text-muted-foreground'>
-                  {t(
-                    CATEGORY_WORDS[report.category].en,
-                    CATEGORY_WORDS[report.category].pcm
-                  )}{' '}
-                  · {formatWitnessLabel(report.witness_count ?? 0, lang)}
-                </span>
-                <span className='flex flex-wrap gap-1.5'>
-                  <StatusBadge status={report.status} />
-                  {user?.id === report.reporter_id && (
-                    <span className='text-sm font-semibold text-sun-text'>
-                      {t('Your own report', 'Your own report')}
+      {note && <p className='text-sm text-muted-foreground'>{note}</p>}
+      <ul className='mt-2 divide-y border-y'>
+        {reports.map((report) => {
+          const chosen = openId === report.id
+          const witnesses = report.witness_count ?? 0
+          return (
+            <li key={report.id}>
+              <Link
+                to='/confirm'
+                search={{ report: report.id }}
+                data-testid='report-row'
+                data-report={report.id}
+                aria-current={chosen ? 'true' : undefined}
+                className={cn(
+                  'flex items-start gap-3 py-3 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset lg:border-s-4 lg:border-transparent lg:ps-3 lg:pe-2',
+                  chosen && 'bg-accent lg:border-primary'
+                )}
+              >
+                <CategoryIcon
+                  category={report.category}
+                  className='mt-0.5 size-5 shrink-0 text-muted-foreground'
+                />
+                <span className='min-w-0 flex-1'>
+                  <span className='block font-semibold break-words'>
+                    {report.polling_unit_name}
+                  </span>
+                  <span className='block text-sm text-muted-foreground'>
+                    {t(
+                      CATEGORY_WORDS[report.category].en,
+                      CATEGORY_WORDS[report.category].pcm
+                    )}{' '}
+                    · {timeAgo(report.created_at, t)}
+                  </span>
+                  {witnesses > 0 && (
+                    <span className='block text-sm text-muted-foreground'>
+                      {formatWitnessLabel(witnesses, lang)}
                     </span>
                   )}
+                  <span className='mt-1.5 block'>
+                    {report.has_all_clear ? (
+                      <AllClearBadge />
+                    ) : (
+                      <StatusBadge status={report.status} />
+                    )}
+                  </span>
                 </span>
-              </span>
-              <ChevronRight aria-hidden className='size-5 shrink-0' />
-            </Link>
-          </li>
-        ))}
+                <ChevronRight
+                  aria-hidden
+                  className='mt-0.5 size-5 shrink-0 text-muted-foreground lg:hidden'
+                />
+              </Link>
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -97,43 +114,71 @@ function ReportList({
 
 function CheckTab({ openId }: { openId?: string }) {
   const { t } = useLanguage()
-  const { demo, token } = useSession()
+  const { demo, token, user } = useSession()
   const reportsQuery = useQuery({
     queryKey: ['reports', 'confirm-screen', demo, Boolean(token)],
     queryFn: () => getReports(undefined, token),
   })
   const reports = reportsQuery.data?.items ?? []
-  const waiting = (r: ReportSummary) =>
-    r.status === 'reported' || r.status === 'confirmed'
+  const isOwn = (r: ReportSummary) => Boolean(user && r.reporter_id === user.id)
+  const others = reports.filter((r) => !isOwn(r))
+  const byStatus = (...statuses: ReportSummary['status'][]) =>
+    others.filter((r) => statuses.includes(r.status))
 
   return (
-    <div className='lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-8'>
+    <div className='lg:grid lg:grid-cols-[minmax(0,22rem)_minmax(0,44rem)] lg:gap-10'>
       {/* Phone: the list, or one report. Laptop: both. */}
-      <div className={cn('space-y-6', openId && 'max-lg:hidden')}>
+      <div className={cn('space-y-8', openId && 'max-lg:hidden')}>
+        {reportsQuery.isPending && <LoadingRows rows={4} />}
         {reportsQuery.isError && (
-          <p role='alert' className='rounded-3xl border border-destructive p-4'>
-            {plainError(reportsQuery.error, t)}
-          </p>
+          <LoadProblem
+            error={reportsQuery.error}
+            busy={reportsQuery.isFetching}
+            onRetry={() => void reportsQuery.refetch()}
+          />
         )}
         {reportsQuery.isSuccess && !reports.length && (
-          <p>{t('No reports yet.', 'No report yet.')}</p>
+          <p data-testid='confirm-empty' className='border-y py-5'>
+            {t(
+              'No report to check now. New ones show here.',
+              'No report to check now. New one go show here.'
+            )}
+          </p>
         )}
         <ReportList
-          title={t('Waiting for you', 'E dey wait for you')}
-          reports={reports.filter(waiting)}
+          title={t('Waiting to be checked', 'E dey wait make you check am')}
+          reports={byStatus('reported')}
+          openId={openId}
+        />
+        <ReportList
+          title={t('Confirmed, alert not sent', 'Don confirm, alert never go')}
+          reports={byStatus('confirmed')}
+          openId={openId}
+        />
+        <ReportList
+          title={t('Your own reports', 'Your own reports')}
+          note={t(
+            'A different observer must check these.',
+            'Another observer must check these ones.'
+          )}
+          reports={reports.filter(isOwn)}
           openId={openId}
         />
         <ReportList
           title={t('Alerted or rejected', 'Alert don go, or dem reject am')}
-          reports={reports.filter((r) => !waiting(r))}
+          reports={byStatus('alerted', 'rejected', 'rejection_pending_review')}
           openId={openId}
         />
       </div>
 
-      <div className={cn(!openId && 'max-lg:hidden')}>
+      <div className={cn('min-w-0', !openId && 'max-lg:hidden')}>
         {openId ? (
           <>
-            <Button asChild variant='ghost' className='-ms-4 mb-2 lg:hidden'>
+            <Button
+              asChild
+              variant='ghost'
+              className='-ms-3 mb-2 px-3 lg:hidden'
+            >
               <Link to='/confirm' data-testid='back-to-list'>
                 <ArrowLeft />
                 {t('All reports', 'All reports')}
@@ -142,7 +187,7 @@ function CheckTab({ openId }: { openId?: string }) {
             <ReportReview key={openId} reportId={openId} />
           </>
         ) : (
-          <p className='rounded-3xl border border-dashed p-10 text-center text-muted-foreground'>
+          <p className='py-10 text-center text-muted-foreground'>
             {t(
               'Choose a report from the list.',
               'Choose one report from the list.'
@@ -158,12 +203,8 @@ function ObserversOnly() {
   const { t } = useLanguage()
   const { user } = useSession()
   return (
-    <div
-      data-testid='observers-only'
-      className='mx-auto max-w-xl rounded-4xl border glass bg-card p-6 text-center'
-    >
-      <UserCheck aria-hidden className='mx-auto size-12 text-brand' />
-      <h1 className='mt-3 text-2xl font-bold'>
+    <div data-testid='observers-only' className='max-w-xl'>
+      <h1 className='text-2xl font-bold'>
         {t('This page is for observers', 'This page na for observers')}
       </h1>
       <p className='mt-2 text-muted-foreground'>
@@ -204,8 +245,8 @@ function ConfirmScreen() {
       <div className={cn(report && 'max-lg:hidden')}>
         <PageHeading title={t('Check and confirm', 'Check am, confirm am')}>
           {t(
-            'You cannot confirm your own report. The alert opens only after you confirm and check the notice.',
-            'You no fit confirm your own report. Alert go open only after you confirm and check notice.'
+            'Look, confirm, check the notice, then send the alert. You cannot confirm your own report.',
+            'Look am, confirm am, check notice, then send alert. You no fit confirm your own report.'
           )}
         </PageHeading>
       </div>
@@ -217,13 +258,7 @@ function ConfirmScreen() {
           })
         }
       >
-        <TabsList
-          className={cn(
-            'grid w-full sm:w-fit',
-            isObserver ? 'grid-cols-3' : 'grid-cols-2',
-            report && 'max-lg:hidden'
-          )}
-        >
+        <TabsList className={cn(report && 'max-lg:hidden')}>
           <TabsTrigger value='check'>{t('To check', 'To check')}</TabsTrigger>
           {isObserver && (
             <TabsTrigger value='checkin'>

@@ -8,44 +8,41 @@ import {
 } from 'lucide-react'
 import type { ReportStatus } from '@/lib/api'
 
-/** Words, icon and colours for a report status: badges and lists. */
+export type StatusTone = 'quiet' | 'good' | 'alert'
+
+/** Words, icon and tone for a report status: tags and lists. */
 export const REPORT_STATUS: Record<
   ReportStatus,
-  { en: string; pcm: string; icon: LucideIcon; bg: string; fg: string }
+  { en: string; pcm: string; icon: LucideIcon; tone: StatusTone }
 > = {
   reported: {
     en: 'Not confirmed yet',
     pcm: 'Never confirm',
     icon: CircleHelp,
-    bg: '#f1f2ee',
-    fg: '#14201a',
+    tone: 'quiet',
   },
   confirmed: {
     en: 'Confirmed',
     pcm: 'Don confirm',
     icon: CheckCircle2,
-    bg: '#fff1bf',
-    fg: '#3d2c00',
+    tone: 'good',
   },
   alerted: {
     en: 'Alert sent',
     pcm: 'Alert don go',
     icon: BellRing,
-    bg: '#0b5a3a',
-    fg: '#ffffff',
+    tone: 'alert',
   },
   rejection_pending_review: {
     en: 'Waiting for 2nd review',
     pcm: 'Dey wait 2nd review',
     icon: CircleDashed,
-    bg: '#f1f2ee',
-    fg: '#14201a',
+    tone: 'quiet',
   },
   rejected: {
     en: 'Rejected',
     pcm: 'Dem reject am',
     icon: CircleX,
-    bg: '#e5e7eb',
-    fg: '#374151',
+    tone: 'quiet',
   },
 }

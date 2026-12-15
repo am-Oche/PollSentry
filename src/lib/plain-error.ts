@@ -1,15 +1,32 @@
 type T = (en: string, pcm: string) => string
 
-/** Turns any failed request into one plain sentence. Never pretends it worked. */
-export function plainError(err: unknown, t: T): string {
+/**
+ * Turns any failed request into one plain sentence. Never pretends it worked.
+ * Only a failed save says "Nothing was saved": use readError for loading.
+ */
+export const plainError = (err: unknown, t: T) => explain(err, t, true)
+
+/** The same for a page or a list that did not load */
+export const readError = (err: unknown, t: T) => explain(err, t, false)
+
+/** The phone has no network, or the server did not answer at all */
+export const isOffline = (err: unknown) =>
+  !navigator.onLine || err instanceof TypeError
+
+function explain(err: unknown, t: T, saving: boolean): string {
   // The real and the sample-data clients throw different classes with one shape
   const { code, status } = (err ?? {}) as { code?: string; status?: number }
   if (!code || !status) {
     return err instanceof TypeError
-      ? t(
-          'We cannot reach the PollSentry server. Nothing was saved. Check your internet and try again.',
-          'We no fit reach PollSentry server. Nothing save. Check your internet, try again.'
-        )
+      ? saving
+        ? t(
+            'We cannot reach the PollSentry server. Nothing was saved. Check your internet and try again.',
+            'We no fit reach PollSentry server. Nothing save. Check your internet, try again.'
+          )
+        : t(
+            'We cannot reach the PollSentry server. Check your internet and try again.',
+            'We no fit reach PollSentry server. Check your internet, try again.'
+          )
       : err instanceof Error
         ? err.message
         : t('Something went wrong. Try again.', 'Something no work. Try again.')
@@ -59,10 +76,15 @@ export function plainError(err: unknown, t: T): string {
       )
   }
   if (status >= 500) {
-    return t(
-      'The PollSentry server has a problem. Nothing was saved. Try again later.',
-      'PollSentry server get problem. Nothing save. Try again later.'
-    )
+    return saving
+      ? t(
+          'The PollSentry server has a problem. Nothing was saved. Try again later.',
+          'PollSentry server get problem. Nothing save. Try again later.'
+        )
+      : t(
+          'The PollSentry server has a problem. Try again later.',
+          'PollSentry server get problem. Try again later.'
+        )
   }
   return (err as Error).message
 }

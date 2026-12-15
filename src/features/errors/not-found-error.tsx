@@ -1,25 +1,23 @@
-import { useNavigate, useRouter } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
+import { useLanguage } from '@/context/language-provider'
 import { Button } from '@/components/ui/button'
 
 export function NotFoundError() {
-  const navigate = useNavigate()
-  const { history } = useRouter()
+  const { t } = useLanguage()
   return (
-    <div className='h-svh'>
-      <div className='m-auto flex h-full w-full flex-col items-center justify-center gap-2'>
-        <h1 className='text-[7rem] leading-tight font-bold'>404</h1>
-        <span className='font-medium'>Oops! Page Not Found!</span>
-        <p className='text-center text-muted-foreground'>
-          It seems like the page you're looking for <br />
-          does not exist or might have been removed.
-        </p>
-        <div className='mt-6 flex gap-4'>
-          <Button variant='outline' onClick={() => history.go(-1)}>
-            Go Back
-          </Button>
-          <Button onClick={() => navigate({ to: '/' })}>Back to Home</Button>
-        </div>
-      </div>
+    <div className='mx-auto max-w-xl py-12'>
+      <h1 className='text-2xl font-bold'>
+        {t('We cannot find this page', 'We no see this page')}
+      </h1>
+      <p className='mt-2 text-muted-foreground'>
+        {t(
+          'The link may be old, or typed wrong.',
+          'The link fit don old, or dem type am wrong.'
+        )}
+      </p>
+      <Button asChild size='lg' className='mt-6'>
+        <Link to='/home'>{t('Go to Home', 'Go Home')}</Link>
+      </Button>
     </div>
   )
 }

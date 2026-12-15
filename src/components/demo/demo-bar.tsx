@@ -1,15 +1,22 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { TOUR_STEPS } from '@/data/demo-tour'
 import { ROLE_WORDS } from '@/data/labels'
-import { FlaskConical, RotateCcw, X } from 'lucide-react'
+import { Check, ChevronDown, Footprints, RotateCcw, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useDemoStore } from '@/stores/demo-store'
 import type { Role } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
-import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useDemoControls } from '@/hooks/use-demo-controls'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 const ROLE_HOME = {
   voter: '/home',
@@ -18,12 +25,12 @@ const ROLE_HOME = {
 } as const
 
 const SMALL_BUTTON =
-  'inline-flex min-h-12 min-w-12 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold outline-none hover:bg-black/10 focus-visible:ring-[3px] focus-visible:ring-black disabled:opacity-60'
+  'inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold whitespace-nowrap outline-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-60'
 
 /** Always says "sample data" and which person you are pretending to be */
 export function DemoBar() {
   const { t } = useLanguage()
-  const { role, setRole, tour } = useDemoStore()
+  const { role, setRole, tour, setTour } = useDemoStore()
   const { reset, leave } = useDemoControls()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -47,84 +54,87 @@ export function DemoBar() {
     void navigate({ to: ROLE_HOME[next] })
   }
 
+  const roleWord = (item: Role) =>
+    item === 'admin' ? 'Admin' : t(ROLE_WORDS[item].en, ROLE_WORDS[item].pcm)
+
   return (
     <div
       data-testid='demo-mode-banner'
-      className='rounded-3xl border border-white/60 bg-sun text-black shadow-lg'
+      className='border-t bg-sun-soft text-foreground'
     >
-      <div className='flex flex-wrap items-center justify-between gap-x-2 px-4'>
-        <p
-          role='status'
-          className='flex items-center gap-1.5 text-sm font-medium whitespace-nowrap'
-        >
-          <FlaskConical
-            aria-hidden
-            className={cn('size-5 shrink-0', tour.open && 'max-sm:hidden')}
-          />
-          <span>
-            <strong>DEMO</strong> · {t('Sample data', 'Sample data')}
+      <div className='mx-auto flex h-11 items-center justify-between gap-2 ps-4 pe-2 lg:px-8'>
+        <p role='status' className='truncate text-sm'>
+          <span className='font-semibold'>Demo</span>
+          <span className='max-[359px]:sr-only'>
+            {' · '}
+            {t('Sample data', 'Sample data')}
           </span>
         </p>
-        {tour.open && (
-          <span
-            data-testid='demo-role-now'
-            className='rounded-full bg-black px-3 py-1 text-sm font-semibold whitespace-nowrap text-white sm:hidden'
-          >
-            {role === 'admin'
-              ? 'Admin'
-              : t(ROLE_WORDS[role].en, ROLE_WORDS[role].pcm)}
-          </span>
-        )}
-        <div className='flex items-center'>
-          <button
-            type='button'
-            data-testid='reset-demo-button'
-            disabled={resetting}
-            onClick={handleReset}
-            className={cn(SMALL_BUTTON, tour.open && 'max-sm:hidden')}
-          >
-            <RotateCcw aria-hidden className='size-4' />
-            {t('Reset', 'Reset')}
-          </button>
+        <div className='flex shrink-0 items-center'>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger
+              data-testid='demo-role-now'
+              aria-label={t(
+                `You are: ${roleWord(role)}. Change person`,
+                `You be: ${roleWord(role)}. Change person`
+              )}
+              className={SMALL_BUTTON}
+            >
+              {roleWord(role)}
+              <ChevronDown aria-hidden className='size-4' />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end' className='min-w-52'>
+              {(['voter', 'observer', 'admin'] as const).map((item) => (
+                <DropdownMenuItem
+                  key={item}
+                  data-testid={`demo-role-${item}`}
+                  onSelect={() => become(item)}
+                  className='min-h-12 text-base'
+                >
+                  {roleWord(item)}
+                  {role === item && (
+                    <Check
+                      aria-label={t('You are this now', 'Na you be this now')}
+                      className='ms-auto'
+                    />
+                  )}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                data-testid='reset-demo-button'
+                disabled={resetting}
+                onSelect={() => void handleReset()}
+                className='min-h-12 text-base'
+              >
+                <RotateCcw aria-hidden />
+                {t('Reset demo data', 'Reset demo data')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {!tour.open && (
+            <button
+              type='button'
+              data-testid='tour-open'
+              aria-label={t('Show demo guide', 'Show demo guide')}
+              onClick={() => setTour({ open: true })}
+              className={SMALL_BUTTON}
+            >
+              <Footprints aria-hidden className='size-4' />
+              {Math.min(tour.step, TOUR_STEPS.length - 1) + 1}/
+              {TOUR_STEPS.length}
+            </button>
+          )}
           <button
             type='button'
             data-testid='demo-mode-toggle'
+            aria-label={t('Leave the demo', 'Comot from demo')}
             onClick={leave}
             className={SMALL_BUTTON}
           >
-            <X aria-hidden className='size-4' />
-            {t('Leave', 'Comot')}
+            <X aria-hidden className='size-5' />
+            <span className='max-sm:hidden'>{t('Leave', 'Comot')}</span>
           </button>
-        </div>
-        <div
-          role='group'
-          aria-label={t('You are now', 'Who you be now')}
-          className={cn(
-            'flex w-full items-center gap-1 pb-2 sm:w-auto sm:pb-0',
-            // The guide needs the room on a phone. Hide it to change person.
-            tour.open && 'max-sm:hidden'
-          )}
-        >
-          <span className='me-1 text-sm font-semibold'>
-            {t('You are:', 'You be:')}
-          </span>
-          {(['voter', 'observer', 'admin'] as const).map((item) => (
-            <button
-              key={item}
-              type='button'
-              data-testid={`demo-role-${item}`}
-              aria-pressed={role === item}
-              onClick={() => become(item)}
-              className={cn(
-                'min-h-12 flex-1 rounded-full px-3 text-sm font-semibold whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-black',
-                role === item ? 'bg-black text-white' : 'hover:bg-black/10'
-              )}
-            >
-              {item === 'admin'
-                ? 'Admin'
-                : t(ROLE_WORDS[item].en, ROLE_WORDS[item].pcm)}
-            </button>
-          ))}
         </div>
       </div>
     </div>

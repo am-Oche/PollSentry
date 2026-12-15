@@ -4,7 +4,8 @@ import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { ApiStatus } from '@/components/layout/api-status'
 import { BrandLink } from '@/components/layout/brand-link'
-import { LangSwitch, LangToggle } from '@/components/layout/lang-switch'
+import { LangToggle } from '@/components/layout/lang-switch'
+import { OfflineStrip } from '@/components/layout/offline-strip'
 import { TryDemoButton } from '@/components/layout/try-demo-button'
 import { SkipToMain } from '@/components/skip-to-main'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -16,16 +17,14 @@ export function SiteShell() {
   return (
     <>
       <SkipToMain />
-      <header className='sticky top-0 z-40 px-2 pt-2 sm:px-4 sm:pt-3'>
-        <div className='mx-auto flex h-15 max-w-6xl items-center justify-between gap-1 rounded-full glass-bar px-2 min-[380px]:ps-3'>
+      <header className='sticky top-0 z-40 border-b bg-popover'>
+        <div className='mx-auto flex h-14 max-w-[70rem] items-center justify-between gap-2 px-4 lg:h-16'>
           <BrandLink />
-          <div className='flex shrink-0 items-center gap-1.5 sm:gap-2'>
-            <TryDemoButton />
+          <div className='flex shrink-0 items-center gap-1 sm:gap-2'>
             <LangToggle />
-            <LangSwitch className='max-sm:hidden' />
-            <ThemeSwitch className='max-[350px]:hidden' />
+            <ThemeSwitch className='max-sm:hidden' />
             {user ? (
-              <Button asChild className='max-sm:hidden'>
+              <Button asChild variant='outline' className='max-sm:hidden'>
                 <Link to='/home'>{t('Open app', 'Open app')}</Link>
               </Button>
             ) : (
@@ -33,19 +32,21 @@ export function SiteShell() {
                 <Button asChild variant='ghost' className='max-sm:hidden'>
                   <Link to='/sign-in'>{t('Sign in', 'Login')}</Link>
                 </Button>
-                <Button asChild className='max-sm:hidden'>
+                <Button asChild variant='ghost' className='max-sm:hidden'>
                   <Link to='/sign-up'>{t('Sign up', 'Register')}</Link>
                 </Button>
               </>
             )}
+            <TryDemoButton />
           </div>
         </div>
+        <OfflineStrip />
       </header>
-      <main id='content' className='px-4'>
+      <main id='content' className='mx-auto max-w-[70rem] px-4'>
         <Outlet />
       </main>
-      <footer className='mt-16 px-2 pb-3 sm:px-4'>
-        <div className='mx-auto flex max-w-6xl flex-col gap-2 rounded-4xl glass-bar px-5 py-5 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between'>
+      <footer className='mt-12 border-t'>
+        <div className='mx-auto flex max-w-[70rem] flex-col gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between'>
           <p>
             {t(
               'PollSentry is not INEC and does not send reports to INEC.',

@@ -13,7 +13,7 @@ import {
 } from '@tanstack/react-table'
 import { CATEGORY_WORDS, SEVERITY_WORDS } from '@/data/labels'
 import { REPORT_STATUS } from '@/data/report-status'
-import { Download, ShieldAlert } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   exportEvidencePack,
@@ -25,17 +25,12 @@ import {
   type Severity,
 } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
+import { fullTime, timeAgo } from '@/lib/time-ago'
 import { useLanguage } from '@/context/language-provider'
+import { PHONE, useMediaQuery } from '@/hooks/use-is-phone'
 import { useSession } from '@/hooks/use-session'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -43,6 +38,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import {
   Table,
   TableBody,
@@ -56,9 +57,11 @@ import {
   DataTablePagination,
 } from '@/components/data-table'
 import { DataTableViewOptions } from '@/components/data-table/view-options'
+import { Facts } from '@/components/facts'
+import { FilterPanel } from '@/components/filter-panel'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
 import { ObserverApprovals } from '@/components/observer-approvals'
 import { PageHeading } from '@/components/page-heading'
-import { StatTile } from '@/components/stat-tile'
 import { StatusBadge } from '@/components/status-badge'
 
 export const Route = createFileRoute('/admin')({
@@ -66,7 +69,7 @@ export const Route = createFileRoute('/admin')({
 })
 
 function AdminScreen() {
-  const { lang, t } = useLanguage()
+  const { t } = useLanguage()
   const { demo, role, token } = useSession()
 
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all')
@@ -74,6 +77,11 @@ function AdminScreen() {
   const [lgaFilter, setLgaFilter] = useState('all')
   const [sorting, setSorting] = useState<SortingState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const isPhone = useMediaQuery(PHONE)
+  // The detail pane needs this much room beside the table and the side menu
+  const isWide = useMediaQuery('(min-width: 1280px)')
   const [exportingId, setExportingId] = useState<string | null>(null)
 
   const isAdmin = role === 'admin'
@@ -131,111 +139,56 @@ function AdminScreen() {
   const reports = reportsQuery.data?.items ?? []
   const statusCounts = reportsQuery.data?.status_counts ?? {}
 
-  const columns = useMemo<ColumnDef<ReportSummary>[]>(
-    () => [
+  const columns = useMemo<ColumnDef<ReportSummary>[]>(() => {
+    const header =
+      (title: string): ColumnDef<ReportSummary>['header'] =>
+      ({ column }) => <DataTableColumnHeader column={column} title={title} />
+    return [
       {
         accessorKey: 'polling_unit_name',
-        header: ({ column }) => (
-          <DataTableColumnHeader
-            column={column}
-            title={t('Polling Unit', 'Polling Unit')}
-          />
-        ),
+        header: header(t('Polling unit', 'Polling unit')),
+        enableHiding: false,
         cell: ({ row }) => (
-          <div className='max-w-52 truncate font-medium'>
-            <div>{row.original.polling_unit_name}</div>
-            <div className='text-xs text-muted-foreground'>
-              {row.original.polling_unit_code} · {row.original.lga}
-            </div>
-          </div>
+          <button
+            type='button'
+            aria-pressed={row.original.id === openId}
+            onClick={() => setOpenId(row.original.id)}
+            className='min-h-11 w-full text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
+          >
+            <span className='block font-semibold'>
+              {row.original.polling_unit_name}
+            </span>
+            <span className='block text-muted-foreground'>
+              {row.original.lga}
+            </span>
+          </button>
         ),
       },
       {
         accessorKey: 'category',
-        header: ({ column }) => (
-          <DataTableColumnHeader
-            column={column}
-            title={t('Problem', 'Wahala')}
-          />
-        ),
-        cell: ({ row }) => (
-          <span>
-            {t(
-              CATEGORY_WORDS[row.original.category].en,
-              CATEGORY_WORDS[row.original.category].pcm
-            )}
-          </span>
-        ),
+        header: header(t('Problem', 'Wahala')),
+        cell: ({ row }) =>
+          t(
+            CATEGORY_WORDS[row.original.category].en,
+            CATEGORY_WORDS[row.original.category].pcm
+          ),
       },
       {
         accessorKey: 'status',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='Status' />
-        ),
+        header: header('Status'),
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
-        accessorKey: 'severity',
-        header: ({ column }) => (
-          <DataTableColumnHeader
-            column={column}
-            title={t('How serious', 'How e serious')}
-          />
-        ),
+        accessorKey: 'created_at',
+        header: header(t('Reported', 'Time')),
         cell: ({ row }) => (
-          <Badge variant='outline'>
-            {t(
-              SEVERITY_WORDS[row.original.severity].en,
-              SEVERITY_WORDS[row.original.severity].pcm
-            )}
-          </Badge>
-        ),
-      },
-      {
-        accessorKey: 'witness_count',
-        header: ({ column }) => (
-          <DataTableColumnHeader
-            column={column}
-            title={t('Saw it too', 'See am too')}
-          />
-        ),
-        cell: ({ row }) => (
-          <span className='text-xs font-medium text-muted-foreground'>
-            {formatWitnessLabel(row.original.witness_count ?? 0, lang)}
+          <span className='whitespace-nowrap text-muted-foreground'>
+            {timeAgo(row.original.created_at, t)}
           </span>
         ),
       },
-      {
-        accessorKey: 'photo_sha256',
-        header: t('Photo fingerprint', 'Photo fingerprint'),
-        cell: ({ row }) => (
-          <code className='text-xs text-muted-foreground'>
-            {row.original.photo_sha256
-              ? `${row.original.photo_sha256.slice(0, 12)}...`
-              : 'none'}
-          </code>
-        ),
-      },
-      {
-        id: 'actions',
-        header: t('Proof file', 'Proof file'),
-        cell: ({ row }) => (
-          <Button
-            type='button'
-            size='sm'
-            variant='outline'
-            disabled={demo || exportingId === row.original.id}
-            onClick={() => handleExportEvidencePack(row.original.id)}
-          >
-            <Download className='size-4' />
-            {t('Save proof file', 'Save proof file')}
-          </Button>
-        ),
-      },
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [exportingId, t, demo, token]
-  )
+    ]
+  }, [t, openId])
 
   const table = useReactTable({
     data: reports,
@@ -253,17 +206,13 @@ function AdminScreen() {
 
   if (!isAdmin) {
     return (
-      <div
-        data-testid='team-only'
-        className='mx-auto max-w-xl rounded-4xl border glass bg-card p-6 text-center'
-      >
-        <ShieldAlert aria-hidden className='mx-auto size-12 text-sun-text' />
-        <h1 className='mt-3 text-2xl font-bold'>
-          {t(
+      <div data-testid='team-only' className='max-w-xl'>
+        <PageHeading
+          title={t(
             'This page is for the PollSentry team',
             'This page na for PollSentry team'
           )}
-        </h1>
+        />
         <Button asChild size='lg' className='mt-5'>
           {role ? (
             <Link to='/home'>{t('Go to Home', 'Go Home')}</Link>
@@ -275,8 +224,23 @@ function AdminScreen() {
     )
   }
 
+  const opened = reports.find((r) => r.id === openId)
+  const rows = table.getRowModel().rows
+  const filterCount = [statusFilter, severityFilter, lgaFilter].filter(
+    (value) => value !== 'all'
+  ).length
+  const detail = opened && (
+    <AdminReport
+      report={opened}
+      // Proof files come from the real server only
+      canExport={!demo}
+      exporting={exportingId === opened.id}
+      onExport={() => void handleExportEvidencePack(opened.id)}
+    />
+  )
+
   return (
-    <div className='mx-auto max-w-6xl space-y-6'>
+    <div className='space-y-8'>
       <PageHeading title={t('Team admin', 'Team admin')}>
         {demo
           ? t(
@@ -290,235 +254,423 @@ function AdminScreen() {
       </PageHeading>
 
       {/* Live status counts from GET /admin/reports */}
-      <div
+      <dl
         data-testid='admin-totals'
-        className='grid grid-cols-2 gap-3 md:grid-cols-5'
+        className='grid grid-cols-2 gap-x-6 gap-y-3 border-y py-4 sm:grid-cols-5'
       >
-        <StatTile
-          label={t('All reports', 'All reports')}
-          value={reportsQuery.data?.total}
-          className='max-md:col-span-2'
-        />
-        {(['reported', 'confirmed', 'alerted', 'rejected'] as const).map(
-          (st) => (
-            <StatTile
-              key={st}
-              label={t(REPORT_STATUS[st].en, REPORT_STATUS[st].pcm)}
-              value={reportsQuery.data && (statusCounts[st] ?? 0)}
-            />
-          )
-        )}
-      </div>
+        {[
+          {
+            name: t('All reports', 'All reports'),
+            value: reportsQuery.data?.total,
+          },
+          ...(['reported', 'confirmed', 'alerted', 'rejected'] as const).map(
+            (st) => ({
+              name: t(REPORT_STATUS[st].en, REPORT_STATUS[st].pcm),
+              value: reportsQuery.data && (statusCounts[st] ?? 0),
+            })
+          ),
+        ].map(({ name, value }) => (
+          <div key={name}>
+            <dt className='text-sm text-muted-foreground'>{name}</dt>
+            <dd className='text-lg font-bold tabular-nums'>{value ?? '—'}</dd>
+          </div>
+        ))}
+      </dl>
 
       {!demo && <ObserverApprovals token={token} />}
 
-      {reportsQuery.isError && (
-        <p role='alert' className='rounded-3xl border border-destructive p-4'>
-          {plainError(reportsQuery.error, t)}
-        </p>
-      )}
-
-      {/* Filters + Column visibility toolbar */}
-      <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div className='flex flex-wrap gap-3 max-sm:w-full'>
-          <Select
-            value={statusFilter}
-            onValueChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
-          >
-            <SelectTrigger
-              aria-label={t('Filter by status', 'Filter by status')}
-              className='w-full sm:w-44'
+      <section aria-labelledby='reports-title'>
+        <div className='flex flex-wrap items-center justify-between gap-3'>
+          <h2 id='reports-title' className='text-lg font-bold'>
+            {t('Reports', 'Reports')}
+          </h2>
+          <div className='flex gap-2'>
+            <FilterPanel
+              open={filterOpen}
+              onOpenChange={setFilterOpen}
+              title={t('Filter reports', 'Filter reports')}
+              label={
+                filterCount
+                  ? `${t('Filter', 'Filter')} (${filterCount})`
+                  : t('Filter', 'Filter')
+              }
+              active={filterCount > 0}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>
-                {t('Every status', 'Every status')}
-              </SelectItem>
-              {(Object.keys(REPORT_STATUS) as ReportStatus[]).map((st) => (
-                <SelectItem key={st} value={st}>
-                  {t(REPORT_STATUS[st].en, REPORT_STATUS[st].pcm)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={severityFilter}
-            onValueChange={(v) => setSeverityFilter(v as 'all' | Severity)}
-          >
-            <SelectTrigger
-              aria-label={t('Filter by severity', 'Filter by severity')}
-              className='w-full sm:w-44'
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>{t('Any level', 'Any level')}</SelectItem>
-              {(Object.keys(SEVERITY_WORDS) as Severity[]).map((level) => (
-                <SelectItem key={level} value={level}>
-                  {t(SEVERITY_WORDS[level].en, SEVERITY_WORDS[level].pcm)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={lgaFilter} onValueChange={setLgaFilter}>
-            <SelectTrigger
-              aria-label={t('Filter by LGA', 'Filter by LGA')}
-              className='w-full sm:w-44'
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>
-                {t('Every area', 'Every area')}
-              </SelectItem>
-              <SelectItem value='AMAC'>AMAC</SelectItem>
-              <SelectItem value='Bwari'>Bwari</SelectItem>
-              <SelectItem value='Gwagwalada'>Gwagwalada</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <DataTableViewOptions table={table} />
-      </div>
-
-      {/* shadcn-admin Data Table */}
-      <div className='space-y-4'>
-        <div className='overflow-hidden rounded-2xl border'>
-          <Table>
-            <TableHeader>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <TableRow key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <TableHead key={header.id}>
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext()
-                          )}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows.length ? (
-                table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id}>
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext()
-                        )}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell
-                    colSpan={columns.length}
-                    className='h-24 text-center text-muted-foreground'
+              <div className='space-y-4'>
+                <PickOne
+                  label='Status'
+                  value={statusFilter}
+                  onChange={(v) => setStatusFilter(v as 'all' | ReportStatus)}
+                  options={[
+                    ['all', t('Every status', 'Every status')],
+                    ...(Object.keys(REPORT_STATUS) as ReportStatus[]).map(
+                      (st): [string, string] => [
+                        st,
+                        t(REPORT_STATUS[st].en, REPORT_STATUS[st].pcm),
+                      ]
+                    ),
+                  ]}
+                />
+                <PickOne
+                  label={t('The reporter said', 'The person wey report talk')}
+                  value={severityFilter}
+                  onChange={(v) => setSeverityFilter(v as 'all' | Severity)}
+                  options={[
+                    ['all', t('Any level', 'Any level')],
+                    ...(Object.keys(SEVERITY_WORDS) as Severity[]).map(
+                      (level): [string, string] => [
+                        level,
+                        t(SEVERITY_WORDS[level].en, SEVERITY_WORDS[level].pcm),
+                      ]
+                    ),
+                  ]}
+                />
+                <PickOne
+                  label={t('Area (LGA)', 'Area (LGA)')}
+                  value={lgaFilter}
+                  onChange={setLgaFilter}
+                  options={[
+                    ['all', t('Every area', 'Every area')],
+                    ['AMAC', 'AMAC'],
+                    ['Bwari', 'Bwari'],
+                    ['Gwagwalada', 'Gwagwalada'],
+                  ]}
+                />
+                {filterCount > 0 && (
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    className='-ms-3 px-3'
+                    onClick={() => {
+                      setStatusFilter('all')
+                      setSeverityFilter('all')
+                      setLgaFilter('all')
+                    }}
                   >
-                    {reportsQuery.isLoading
-                      ? t('Loading reports...', 'Loading reports...')
-                      : t('No matching reports.', 'No matching reports.')}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                    {t('Clear filter', 'Clear filter')}
+                  </Button>
+                )}
+              </div>
+            </FilterPanel>
+            {!isPhone && <DataTableViewOptions table={table} />}
+          </div>
         </div>
 
-        <DataTablePagination table={table} />
-      </div>
+        <div className='mt-4'>
+          {reportsQuery.isPending && <LoadingRows rows={5} />}
+          {reportsQuery.isError && (
+            <LoadProblem
+              error={reportsQuery.error}
+              busy={reportsQuery.isFetching}
+              onRetry={() => void reportsQuery.refetch()}
+            />
+          )}
+          {reportsQuery.isSuccess && !rows.length && (
+            <p className='border-y py-5'>
+              {filterCount
+                ? t('No matching reports.', 'No matching reports.')
+                : t('No reports yet.', 'No report yet.')}
+            </p>
+          )}
+
+          {rows.length > 0 && (
+            <div className='xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-8'>
+              <div className='space-y-4'>
+                {isPhone ? (
+                  <ul className='divide-y border-y'>
+                    {rows.map(({ id, original: r }) => (
+                      <li key={id}>
+                        <button
+                          type='button'
+                          data-testid='admin-row'
+                          onClick={() => setOpenId(r.id)}
+                          className='flex w-full items-start gap-3 py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+                        >
+                          <span className='min-w-0 flex-1'>
+                            <span className='block font-semibold break-words'>
+                              {r.polling_unit_name}
+                            </span>
+                            <span className='block text-sm text-muted-foreground'>
+                              {t(
+                                CATEGORY_WORDS[r.category].en,
+                                CATEGORY_WORDS[r.category].pcm
+                              )}{' '}
+                              · {timeAgo(r.created_at, t)}
+                            </span>
+                            <span className='mt-1.5 block'>
+                              <StatusBadge status={r.status} />
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className='overflow-x-auto rounded-xl border bg-card'>
+                    <Table>
+                      <TableHeader>
+                        {table.getHeaderGroups().map((headerGroup) => (
+                          <TableRow key={headerGroup.id}>
+                            {headerGroup.headers.map((header) => (
+                              <TableHead key={header.id}>
+                                {flexRender(
+                                  header.column.columnDef.header,
+                                  header.getContext()
+                                )}
+                              </TableHead>
+                            ))}
+                          </TableRow>
+                        ))}
+                      </TableHeader>
+                      <TableBody>
+                        {rows.map((row) => (
+                          <TableRow
+                            key={row.id}
+                            data-testid='admin-row'
+                            data-state={
+                              row.original.id === openId
+                                ? 'selected'
+                                : undefined
+                            }
+                            className='cursor-pointer'
+                            onClick={() => setOpenId(row.original.id)}
+                          >
+                            {row.getVisibleCells().map((cell) => (
+                              <TableCell key={cell.id}>
+                                {flexRender(
+                                  cell.column.columnDef.cell,
+                                  cell.getContext()
+                                )}
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+                {reports.length > 10 && <DataTablePagination table={table} />}
+              </div>
+
+              {isWide && (
+                <aside className='sticky top-24 rounded-xl border bg-card p-5'>
+                  {detail || (
+                    <p className='text-muted-foreground'>
+                      {t(
+                        'Choose a report to see its details.',
+                        'Choose one report make you see the details.'
+                      )}
+                    </p>
+                  )}
+                </aside>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {!isWide && (
+        <Sheet
+          open={Boolean(opened)}
+          onOpenChange={(open) => !open && setOpenId(null)}
+        >
+          <SheetContent
+            side={isPhone ? 'bottom' : 'right'}
+            className='max-h-svh overflow-y-auto p-4 pb-6'
+          >
+            <SheetTitle className='min-h-10 pe-12 text-sm text-muted-foreground'>
+              {t('Report', 'Report')}
+            </SheetTitle>
+            <SheetDescription className='sr-only'>
+              {t('Details of one report', 'Details for one report')}
+            </SheetDescription>
+            {detail}
+          </SheetContent>
+        </Sheet>
+      )}
 
       {/* Who checked in: team only, never in the demo */}
       {!demo && (
-        <Card>
-          <CardHeader>
-            <CardTitle className='text-lg'>
-              {t('Observer check-ins', 'Observer check-ins')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Only the team sees who checked in. Voters never do.',
-                'Na only team dey see who check in. Voters no fit see am.'
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className='overflow-hidden rounded-2xl border'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('Observer', 'Observer')}</TableHead>
-                    <TableHead>{t('Polling Unit', 'Polling Unit')}</TableHead>
-                    <TableHead>{t('Checked In', 'Checked In')}</TableHead>
-                    <TableHead>{t('Status / Out', 'Status / Out')}</TableHead>
-                    <TableHead>GPS</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {checkinsQuery.data?.items.length ? (
-                    checkinsQuery.data.items.map((ci) => (
-                      <TableRow key={ci.id}>
-                        <TableCell className='font-medium'>
-                          {ci.observer_email}
-                        </TableCell>
-                        <TableCell>
-                          <div>{ci.polling_unit_name}</div>
-                          <div className='text-xs text-muted-foreground'>
-                            {ci.polling_unit_code}
-                          </div>
-                        </TableCell>
-                        <TableCell className='text-xs'>
-                          {new Date(ci.checked_in_at).toLocaleString()}
-                        </TableCell>
-                        <TableCell>
-                          {ci.is_active ? (
-                            <Badge className='bg-primary text-primary-foreground'>
-                              Active
-                            </Badge>
-                          ) : (
-                            <span className='text-xs text-muted-foreground'>
-                              Out:{' '}
-                              {ci.checked_out_at
-                                ? new Date(ci.checked_out_at).toLocaleString()
-                                : '—'}
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className='text-xs text-muted-foreground'>
-                          {ci.latitude !== null && ci.longitude !== null
-                            ? `${ci.latitude}, ${ci.longitude}`
-                            : 'None'}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell
-                        colSpan={5}
-                        className='h-16 text-center text-muted-foreground'
-                      >
-                        {t(
-                          'No observer check-ins yet.',
-                          'No observer check-ins yet.'
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+        <section aria-labelledby='checkins-title'>
+          <h2 id='checkins-title' className='text-lg font-bold'>
+            {t('Observer check-ins', 'Observer check-ins')}
+          </h2>
+          <p className='text-sm text-muted-foreground'>
+            {t(
+              'Only the team sees who checked in. Voters never do.',
+              'Na only team dey see who check in. Voters no fit see am.'
+            )}
+          </p>
+          <div className='mt-4'>
+            {checkinsQuery.isPending && <LoadingRows rows={2} />}
+            {checkinsQuery.isError && (
+              <LoadProblem
+                error={checkinsQuery.error}
+                busy={checkinsQuery.isFetching}
+                onRetry={() => void checkinsQuery.refetch()}
+              />
+            )}
+            {checkinsQuery.data?.items.length === 0 && (
+              <p className='border-y py-5'>
+                {t('No observer check-ins yet.', 'No observer check-ins yet.')}
+              </p>
+            )}
+            {Boolean(checkinsQuery.data?.items.length) && (
+              <ul className='divide-y border-y text-sm'>
+                {checkinsQuery.data?.items.map((ci) => (
+                  <li
+                    key={ci.id}
+                    className='grid gap-x-6 gap-y-0.5 py-3 md:grid-cols-[1.2fr_1.4fr_1fr_1fr]'
+                  >
+                    <span className='font-semibold break-all'>
+                      {ci.observer_email}
+                    </span>
+                    <span className='break-words'>{ci.polling_unit_name}</span>
+                    <span className='text-muted-foreground'>
+                      {t('In', 'In')} {fullTime(ci.checked_in_at)}
+                      <span className='block'>
+                        {ci.latitude !== null && ci.longitude !== null
+                          ? `GPS ${ci.latitude}, ${ci.longitude}`
+                          : t('No GPS', 'No GPS')}
+                      </span>
+                    </span>
+                    <span
+                      className={
+                        ci.is_active
+                          ? 'font-semibold text-brand'
+                          : 'text-muted-foreground'
+                      }
+                    >
+                      {ci.is_active
+                        ? t('There now', 'Dey there now')
+                        : `${t('Out', 'Out')} ${ci.checked_out_at ? fullTime(ci.checked_out_at) : '—'}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
       )}
+    </div>
+  )
+}
+
+function PickOne({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  options: [value: string, label: string][]
+}) {
+  return (
+    <div className='space-y-2'>
+      <Label>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(([key, name]) => (
+            <SelectItem key={key} value={key}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
+/** One report for the team: the facts, its fingerprint, and the proof file */
+function AdminReport({
+  report,
+  canExport,
+  exporting,
+  onExport,
+}: {
+  report: ReportSummary
+  canExport: boolean
+  exporting: boolean
+  onExport: () => void
+}) {
+  const { lang, t } = useLanguage()
+  return (
+    <div data-testid='admin-detail'>
+      <h3 className='text-lg leading-snug font-bold break-words'>
+        {report.polling_unit_name}
+      </h3>
+      <p className='mt-2'>
+        <StatusBadge status={report.status} />
+      </p>
+      <p className='mt-3 text-sm'>{report.what_happened}</p>
+      <Facts
+        className='mt-4 border-y'
+        items={[
+          {
+            name: t('Code', 'Code'),
+            value: `${report.polling_unit_code} · ${report.lga}`,
+          },
+          {
+            name: t('Problem', 'Wahala'),
+            value: t(
+              CATEGORY_WORDS[report.category].en,
+              CATEGORY_WORDS[report.category].pcm
+            ),
+          },
+          {
+            name: t('The reporter said', 'The person wey report talk'),
+            value: t(
+              SEVERITY_WORDS[report.severity].en,
+              SEVERITY_WORDS[report.severity].pcm
+            ),
+          },
+          {
+            name: t('Reported', 'Time'),
+            value: fullTime(report.created_at),
+          },
+          {
+            name: t('Saw it too', 'See am too'),
+            value: formatWitnessLabel(report.witness_count ?? 0, lang),
+          },
+          {
+            name: t('Photo fingerprint', 'Photo fingerprint'),
+            value: report.photo_sha256 ? (
+              <code className='text-xs break-all'>{report.photo_sha256}</code>
+            ) : (
+              t('No photo', 'No photo')
+            ),
+          },
+        ]}
+      />
+      <div className='mt-4 grid gap-2'>
+        <Button asChild>
+          <Link to='/confirm' search={{ report: report.id }}>
+            {t('Open report', 'Open report')}
+          </Link>
+        </Button>
+        <Button
+          type='button'
+          variant='outline'
+          disabled={!canExport || exporting}
+          onClick={onExport}
+        >
+          <Download />
+          {t('Save proof file', 'Save proof file')}
+        </Button>
+        {!canExport && (
+          <p className='text-sm text-muted-foreground'>
+            {t(
+              'Proof files are only in the real app.',
+              'Proof file dey only for the real app.'
+            )}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

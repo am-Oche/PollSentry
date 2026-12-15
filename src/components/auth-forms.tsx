@@ -62,7 +62,7 @@ function FormError({ children }: { children: string }) {
     <p
       role='alert'
       data-testid='auth-error'
-      className='rounded-2xl border border-destructive p-3 text-sm font-medium text-destructive'
+      className='border-s-4 border-destructive ps-3 text-sm font-semibold text-destructive'
     >
       {children}
     </p>
@@ -165,7 +165,7 @@ export function SignUpForm({ onDone }: FormProps) {
       }}
     >
       <fieldset>
-        <legend className='mb-2 text-sm font-medium'>
+        <legend className='mb-2 text-sm font-semibold'>
           {t('Who are you?', 'Who you be?')}
         </legend>
         <div className='grid grid-cols-2 gap-2'>
@@ -174,14 +174,14 @@ export function SignUpForm({ onDone }: FormProps) {
               key={item.value}
               data-testid={`signup-role-${item.value}`}
               className={cn(
-                'flex cursor-pointer flex-col gap-1 rounded-2xl border p-3.5 transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring',
+                'flex cursor-pointer flex-col gap-1 rounded-lg border p-3 has-focus-visible:ring-[3px] has-focus-visible:ring-ring',
                 role === item.value
-                  ? 'border-primary bg-secondary ring-1 ring-primary'
-                  : 'border-input hover:bg-muted'
+                  ? 'border-primary bg-secondary shadow-[inset_0_0_0_1px_var(--primary)]'
+                  : 'border-input hover:bg-accent'
               )}
             >
               <span className='flex items-center justify-between'>
-                <item.icon aria-hidden className='size-6 text-brand' />
+                <item.icon aria-hidden className='size-5 text-brand' />
                 <input
                   type='radio'
                   name='signup-role'
@@ -199,7 +199,7 @@ export function SignUpForm({ onDone }: FormProps) {
         {role === 'observer' && (
           <p
             data-testid='observer-approval-note'
-            className='mt-2 rounded-2xl border border-sun bg-sun/15 p-3 text-sm font-medium'
+            className='mt-2 border-s-4 border-sun bg-sun-soft py-2 ps-3 pe-2 text-sm'
           >
             {t(
               'The PollSentry team must approve you first. Until then you can report like a voter. Use one account only.',

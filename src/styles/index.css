@@ -1,5 +1,9 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource-variable/inter/wght.css';
 @import './theme.css';
 
 @custom-variant dark (&:is(.dark *));
@@ -11,39 +15,16 @@
     scrollbar-color: var(--border) transparent;
   }
   html {
-    @apply overflow-x-hidden bg-background font-inter;
-    /* Single-storey a: easier to read, and closer to handwriting */
-    font-feature-settings: 'cv11';
+    @apply overflow-x-hidden bg-background font-vietnam;
+  }
+  /* Be Vietnam Pro has no ɓ ɗ ƙ ṣ ṅ. One font for the whole word is easier to read. */
+  :lang(ha),
+  :lang(yo),
+  :lang(ig) {
+    @apply font-inter;
   }
   body {
     @apply min-h-svh w-full text-foreground;
-  }
-
-  /* Soft green and yellow light behind the glass: clear shapes, so you can see
-     that the cards are see-through. No image, no motion. */
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(
-        clamp(11rem, 26vw, 24rem) 34rem at 66% -3rem,
-        var(--glow-green),
-        transparent 72%
-      ),
-      radial-gradient(
-        clamp(13rem, 26vw, 26rem) 24rem at 2% 34%,
-        var(--glow-sun),
-        transparent 72%
-      ),
-      radial-gradient(
-        clamp(13rem, 30vw, 30rem) 26rem at 102% 62%,
-        var(--glow-lime),
-        transparent 72%
-      ),
-      linear-gradient(to top, var(--glow-floor), transparent 46%);
   }
 
   /* Override Radix scroll locking for sticky headers */
@@ -72,93 +53,20 @@
   padding-inline: 2rem;
 }
 
-/* Glass card: see-through fill (bg-card), soft light across it, real blur behind,
-   a bright edge with a highlight on top, and a soft green shadow so it floats. */
-@utility glass {
-  border-color: var(--glass-edge);
-  background-image: var(--glass-sheen);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    var(--glass-shadow);
-  -webkit-backdrop-filter: blur(16px) saturate(1.5);
-  backdrop-filter: blur(16px) saturate(1.5);
-  @media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
-    border-color: var(--input);
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+/* One object on the page: white, a thin line, no shadow. Rows inside use divide-y. */
+@utility panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  color: var(--card-foreground);
 }
 
-/* Glass bar: top, side and bottom bars. Content slides under them, so more blur. */
-@utility glass-bar {
-  border: 1px solid var(--glass-edge);
+/* Anything that lies over the map or the page: sheet, menu, map button */
+@utility floating {
+  border: 1px solid var(--border);
   background: var(--popover);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    var(--glass-shadow);
-  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    background: var(--glass-bar);
-    -webkit-backdrop-filter: blur(22px) saturate(1.7);
-    backdrop-filter: blur(22px) saturate(1.7);
-  }
-  @media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
-    border-color: var(--input);
-    background: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
-/* Glass sheet: lies over the map or over reading text, so it is less see-through */
-@utility glass-sheet {
-  border: 1px solid var(--glass-edge);
-  background: var(--popover);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    var(--glass-shadow);
-  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    background: var(--glass-sheet);
-    -webkit-backdrop-filter: blur(22px) saturate(1.6);
-    backdrop-filter: blur(22px) saturate(1.6);
-  }
-  @media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
-    background: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
-/* The one deep green card on a screen, like the card in a wallet. Text is white. */
-@utility wallet {
-  border: 1px solid rgb(255 255 255 / 24%);
-  background:
-    radial-gradient(
-      20rem 13rem at 100% 0%,
-      rgb(242 183 5 / 30%),
-      transparent 70%
-    ),
-    linear-gradient(
-      115deg,
-      transparent 42%,
-      rgb(255 255 255 / 9%) 42.3%,
-      rgb(255 255 255 / 2%) 66%,
-      transparent 66.3%
-    ),
-    linear-gradient(150deg, #0c6a45, #084730 58%, #06382a);
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 34%),
-    0 26px 50px -22px rgb(6 56 42 / 75%);
-}
-
-/* Round frosted button or icon holder on top of a glass card */
-@utility glass-chip {
-  border: 1px solid var(--glass-edge);
-  background: var(--popover);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    0 8px 18px -10px rgb(11 70 45 / 45%);
+  color: var(--popover-foreground);
+  box-shadow: var(--float);
 }
 
 @utility no-scrollbar {
@@ -171,13 +79,9 @@
   scrollbar-width: none; /* Firefox */
 }
 
-@utility faded-bottom {
-  @apply after:pointer-events-none after:absolute after:inset-s-0 after:bottom-0 after:hidden after:h-32 after:w-full after:rounded-b-2xl after:bg-[linear-gradient(180deg,transparent_10%,var(--background)_70%)] md:after:block;
-}
-
 /* Big headline. The line height leaves room for Yoruba and Igbo marks. */
 @utility text-display {
-  letter-spacing: -0.03em;
+  letter-spacing: -0.015em;
   line-height: 1.18;
 }
 
@@ -196,8 +100,8 @@
 .ps-map.leaflet-container .leaflet-bar {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 1rem;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  border-radius: 0.5rem;
+  box-shadow: var(--float);
 }
 .ps-map.leaflet-container .leaflet-bar a {
   width: 48px;
@@ -211,24 +115,21 @@
 .ps-map.leaflet-container .leaflet-bar a.leaflet-disabled {
   color: var(--input);
 }
-.ps-map .leaflet-tooltip {
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--popover);
-  color: var(--popover-foreground);
-  font-size: 13px;
+/* Where the top bar and the bottom sheet end, so map buttons and the map credit
+   stay visible. Set by LeafletMap. */
+.ps-map .leaflet-top {
+  top: var(--map-top, 0);
 }
-.ps-map .leaflet-tooltip::before {
-  display: none;
+.ps-map .leaflet-bottom {
+  bottom: var(--map-bottom, 0);
 }
-
-/* Pin: a drop with the number inside and the word under it */
+/* Pin: a drop with the picture inside. Only the chosen pin shows its word. */
 /* Both names: Leaflet's own style would put the pin beside its polling unit */
 .ps-pin.leaflet-marker-icon {
   display: flex;
   flex-direction: column;
   align-items: center;
-  border-radius: 1rem;
+  border-radius: 0.5rem;
 }
 .ps-pin:focus-visible {
   outline: 3px solid var(--ring);
@@ -239,13 +140,13 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border: 2px solid #fff;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--pin-edge, #fff);
   border-radius: 50% 50% 50% 4px;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
-  font-size: 17px;
-  font-weight: 800;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
+  font-size: 16px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   transform: rotate(-45deg);
 }
@@ -254,8 +155,8 @@
 }
 .ps-pin-dot svg {
   display: block;
-  width: 25px;
-  height: 25px;
+  width: 20px;
+  height: 20px;
 }
 /* Steady, slow ring: "a confirmed problem is here". Behind the pin, never taps. */
 .ps-pin-pulse {
@@ -263,9 +164,9 @@
   top: 0;
   left: 50%;
   z-index: -1;
-  width: 42px;
-  height: 42px;
-  margin-left: -21px;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
   border: 6px solid var(--pulse);
   border-radius: 9999px;
   background: color-mix(in srgb, var(--pulse) 45%, transparent);
@@ -300,97 +201,53 @@
 .ps-pin-count {
   position: absolute;
   top: -5px;
-  right: 1px;
-  min-width: 21px;
-  padding: 0 5px;
-  border: 2px solid #111;
+  right: 2px;
+  min-width: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--pin-unit);
   border-radius: 9999px;
-  background: #fff;
-  color: #111;
+  background: var(--pin-text);
+  color: var(--pin-unit);
   font-size: 12px;
-  font-weight: 800;
-  line-height: 17px;
+  font-weight: 700;
+  line-height: 18px;
   text-align: center;
 }
 .ps-pin-word {
-  margin-top: 11px;
-  padding: 1px 7px;
-  border: 1px solid rgb(0 0 0 / 25%);
-  border-radius: 9999px;
-  background: #fff;
-  color: #111;
+  margin-top: 10px;
+  padding: 2px 8px;
+  border-radius: 0.5rem;
+  background: var(--pin-unit);
+  color: var(--pin-text);
   font-size: 12px;
   font-weight: 700;
-  line-height: 17px;
+  line-height: 18px;
   white-space: nowrap;
 }
 .ps-pin-selected .ps-pin-dot {
   box-shadow:
-    0 0 0 4px #111,
-    0 2px 6px rgb(0 0 0 / 45%);
-}
-.ps-pin-selected .ps-pin-word {
-  background: #111;
-  color: #fff;
-}
-.dark .ps-pin-selected .ps-pin-dot {
-  box-shadow: 0 0 0 4px var(--sun);
+    0 0 0 3px var(--sun),
+    0 0 0 5px var(--pin-unit);
 }
 
-/* Picture choices: a ring, a tick and a solid fill show the choice without any motion */
-.ps-pick[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 3px var(--sun),
-    0 12px 30px -10px rgb(11 107 69 / 55%);
-}
-.ps-pick-icon {
+/* Several places too close together at this zoom. A tap zooms in. */
+.ps-cluster.leaflet-marker-icon {
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 1.1rem;
-  background: var(--secondary);
-  color: var(--brand);
+  border: 4px solid var(--cluster-edge);
+  border-radius: 9999px;
+  background: var(--pin-text);
+  box-shadow:
+    0 0 0 1px var(--pin-unit),
+    0 1px 4px rgb(0 0 0 / 40%);
+  color: var(--pin-unit);
+  font-size: 16px;
+  font-weight: 700;
 }
-.ps-pick[aria-pressed='true'] .ps-pick-icon {
-  background: var(--sun);
-  color: #14201a;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ps-pick,
-  .ps-pick-icon {
-    transition:
-      transform 180ms ease-out,
-      background-color 180ms ease-out,
-      box-shadow 180ms ease-out;
-  }
-  .ps-pick[aria-pressed='true'] {
-    transform: scale(1.025);
-  }
-  .ps-pick:active {
-    transform: scale(0.98);
-  }
-  .ps-pick[aria-pressed='true'] .ps-pick-icon {
-    animation: ps-pop 420ms ease-out;
-  }
-  @media (hover: hover) {
-    .ps-pick:hover .ps-pick-icon {
-      transform: translateY(-3px) rotate(-4deg);
-    }
-  }
-}
-@keyframes ps-pop {
-  0% {
-    transform: scale(0.82);
-  }
-  55% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
-  }
+.ps-cluster:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /* While the guide is talking, pop-up messages would cover what it shows */
@@ -411,8 +268,7 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   border: 3px solid var(--sun);
   box-shadow:
     0 0 0 1.5px rgb(16 36 26 / 70%),
-    inset 0 0 0 1px rgb(16 36 26 / 45%),
-    0 0 26px 2px rgb(242 183 5 / 55%);
+    inset 0 0 0 1px rgb(16 36 26 / 45%);
   transition: opacity 200ms ease-out;
 }
 .ps-hand {
@@ -498,10 +354,10 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   appearance: none;
   display: grid;
   place-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
   flex-shrink: 0;
-  border: 2px solid var(--muted-foreground);
+  border: 2px solid var(--input);
   border-radius: 0.5rem;
   background: var(--popover);
 }
@@ -511,8 +367,8 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
 }
 .ps-check:checked::after {
   content: '';
-  width: 0.45rem;
-  height: 0.9rem;
+  width: 0.4rem;
+  height: 0.8rem;
   margin-top: -0.2rem;
   border: solid var(--primary-foreground);
   border-width: 0 3px 3px 0;
@@ -528,7 +384,7 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   appearance: none;
   display: block;
   width: 100%;
-  height: 0.75rem;
+  height: 0.25rem;
   overflow: hidden;
   border: 0;
   border-radius: 999px;

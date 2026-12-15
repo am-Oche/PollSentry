@@ -1,114 +1,116 @@
 :root {
   color-scheme: light;
-  --radius: 1rem;
-  --background: #faf9f6;
-  --foreground: #10241a;
-  /* See-through white. Use --popover for anything that floats over other content. */
-  --card: rgb(255 255 255 / 46%);
-  --card-foreground: #14201a;
+  --radius: 0.5rem;
+  --background: #fafaf7;
+  --foreground: #17201b;
+  --card: #ffffff;
+  --card-foreground: #17201b;
   --popover: #ffffff;
-  --popover-foreground: #14201a;
-  --primary: #0b5a3a;
+  --popover-foreground: #17201b;
+  --surface-muted: #f3f4f1;
+  --primary: #0b5d3b;
+  --primary-hover: #094e31;
   --primary-foreground: #ffffff;
-  --secondary: #eaf1ec;
-  --secondary-foreground: #0b4a30;
-  --muted: rgb(11 90 58 / 7%);
-  --muted-foreground: #435049;
-  --accent: #e6f0e9;
-  --accent-foreground: #0b4a30;
-  --destructive: #b91c1c;
-  --border: rgb(11 70 45 / 14%);
-  --glass-edge: rgb(255 255 255 / 92%);
-  --glass-sheen: linear-gradient(
-    155deg,
-    rgb(255 255 255 / 62%),
-    rgb(255 255 255 / 22%) 55%,
-    rgb(226 243 232 / 40%)
-  );
-  --glass-bar: rgb(255 255 255 / 66%);
-  --glass-sheet: rgb(252 252 249 / 84%);
-  --glass-shadow:
-    0 0 0 1px rgb(11 90 58 / 5%), 0 2px 5px rgb(11 70 45 / 5%),
-    0 22px 44px -20px rgb(11 70 45 / 34%);
-  --glow-green: rgb(20 140 88 / 36%);
-  --glow-lime: rgb(120 190 110 / 30%);
-  --glow-sun: rgb(250 200 40 / 36%);
-  --glow-floor: rgb(20 130 84 / 24%);
+  --secondary: #e7f2eb;
+  --secondary-foreground: #0b5d3b;
+  --muted: #f3f4f1;
+  --muted-foreground: #5c665f;
+  --accent: #f3f4f1;
+  --accent-foreground: #17201b;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #dde3de;
+  /* Form borders need 3:1 against white, so they are darker than dividers */
   --input: #87938c;
-  --ring: #c48a00;
-  --brand: #0b6b45;
-  --sun: #f2b705;
+  /* A deeper yellow than --sun: a focus ring must be seen on white */
+  --ring: #b58100;
+  --brand: #0b5d3b;
+  --sun: #d9a441;
+  --sun-foreground: #17201b;
+  --sun-soft: #fbf3de;
   --sun-text: #7a5200;
-  --chart-1: #0b6b45;
-  --chart-2: #f2b705;
-  --chart-3: #0f766e;
-  --chart-4: #ca8a04;
-  --chart-5: #14201a;
+  --float: 0 1px 2px rgb(23 32 27 / 8%), 0 6px 20px rgb(23 32 27 / 12%);
 
-  --sidebar: var(--background);
+  /* The danger word always comes from the API. These are only its colours. */
+  --danger-low: #facc15;
+  --danger-medium: #f59e0b;
+  --danger-high: #f97316;
+  --danger-critical: #b42318;
+  --danger-text: #1c1400;
+  --pin-open: #ffffff;
+  --pin-open-text: #4b5750;
+  --pin-open-edge: #6b766f;
+  --pin-closed: #6b7280;
+  --pin-good: #15803d;
+  --pin-text: #ffffff;
+  --pin-unit: #17201b;
+
+  --chart-1: #0b5d3b;
+  --chart-2: #d9a441;
+  --chart-3: #5c665f;
+  --chart-4: #9a6700;
+  --chart-5: #17201b;
+
+  --sidebar: var(--surface-muted);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--accent);
-  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0a110d;
-  --foreground: #f0f3f0;
-  --card: rgb(200 255 224 / 5%);
-  --card-foreground: #f0f3f0;
-  --popover: #1a2720;
-  --popover-foreground: #f0f3f0;
+  --background: #101512;
+  --foreground: #eef2ef;
+  --card: #171e1a;
+  --card-foreground: #eef2ef;
+  --popover: #1a221d;
+  --popover-foreground: #eef2ef;
+  --surface-muted: #141a17;
   --primary: #62cf98;
+  --primary-hover: #7bdaa9;
   --primary-foreground: #06210f;
-  --secondary: #20332a;
-  --secondary-foreground: #e0ebe3;
-  --muted: rgb(215 255 232 / 9%);
-  --muted-foreground: #adb8b0;
-  --accent: #28382e;
-  --accent-foreground: #f0f3f0;
+  --secondary: #1d3328;
+  --secondary-foreground: #9fe3c0;
+  --muted: #1f2823;
+  --muted-foreground: #a9b5ad;
+  --accent: #232d27;
+  --accent-foreground: #eef2ef;
   --destructive: #ff8f86;
-  --border: rgb(205 255 226 / 16%);
-  --glass-edge: rgb(205 255 226 / 24%);
-  --glass-sheen: linear-gradient(
-    155deg,
-    rgb(205 255 226 / 13%),
-    rgb(205 255 226 / 3%) 55%,
-    rgb(98 207 152 / 7%)
-  );
-  --glass-bar: rgb(20 34 27 / 62%);
-  --glass-sheet: rgb(20 30 24 / 88%);
-  --glass-shadow:
-    0 0 0 1px rgb(0 0 0 / 22%), 0 24px 48px -20px rgb(0 0 0 / 80%);
-  --glow-green: rgb(40 170 110 / 42%);
-  --glow-lime: rgb(60 140 90 / 30%);
-  --glow-sun: rgb(242 183 5 / 15%);
-  --glow-floor: rgb(30 130 85 / 26%);
+  --destructive-foreground: #2a0604;
+  --border: #2c3831;
   --input: #78847b;
-  --ring: #f2b705;
+  --ring: #e8b84f;
   --brand: #62cf98;
-  --sun: #f2b705;
-  --sun-text: #f6cb4a;
+  --sun-soft: #33290f;
+  --sun-text: #f0c767;
+  --float: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 20px rgb(0 0 0 / 45%);
   --chart-1: #62cf98;
-  --chart-2: #f2b705;
-  --chart-3: #a7f3d0;
-  --chart-4: #facc15;
-  --chart-5: #f0f3f0;
+  --chart-3: #a9b5ad;
+  --chart-4: #e8b84f;
+  --chart-5: #eef2ef;
 }
 
 @theme inline {
-  --font-inter: 'Inter', 'Segoe UI', 'Noto Sans', Roboto, system-ui, sans-serif;
+  /* Inter comes second: it has the letters Be Vietnam Pro does not have */
+  --font-vietnam:
+    'Be Vietnam Pro', 'Inter Variable', 'Segoe UI', 'Noto Sans', Roboto,
+    system-ui, sans-serif;
+  --font-inter:
+    'Inter Variable', 'Segoe UI', 'Noto Sans', Roboto, system-ui, sans-serif;
   --font-manrope:
     'Manrope', 'Segoe UI', 'Noto Sans', Roboto, system-ui, sans-serif;
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Three corners only: 8 controls, 12 panels, 16 the top of a sheet */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --shadow-float: var(--float);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -130,6 +132,11 @@
   --color-brand: var(--brand);
   --color-sun: var(--sun);
   --color-sun-text: var(--sun-text);
+  --color-sun-soft: var(--sun-soft);
+  --color-sun-foreground: var(--sun-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-surface-muted: var(--surface-muted);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

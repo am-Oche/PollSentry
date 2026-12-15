@@ -15,13 +15,21 @@ const BARS: Record<DangerLevel, number> = {
 
 export function DangerBadge({
   level,
+  wordOnly = false,
   ...props
-}: { level: DangerLevel } & React.ComponentProps<'span'>) {
+}: {
+  level: DangerLevel
+  /** In a column that is already called Danger */
+  wordOnly?: boolean
+} & React.ComponentProps<'span'>) {
   const { t } = useLanguage()
   const { bg, fg } = DANGER_LOOK[level]
   return (
     <Badge
       variant='outline'
+      className={
+        level === 'Unconfirmed' ? 'border-input' : 'border-transparent'
+      }
       style={{ backgroundColor: bg, color: fg }}
       {...props}
     >
@@ -37,7 +45,8 @@ export function DangerBadge({
           />
         ))}
       </span>
-      {t('Danger', 'Danger')}: {level}
+      {!wordOnly && `${t('Danger', 'Danger')}: `}
+      {level}
     </Badge>
   )
 }

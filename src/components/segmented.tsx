@@ -1,29 +1,32 @@
 import { cn } from '@/lib/utils'
 
-interface PillPickerProps<T extends string> {
+interface SegmentedProps<T extends string> {
   label: string
   options: { value: T; label: string }[]
-  value: T
+  value: T | null
   onChange: (value: T) => void
   /** Test ids become `${testId}-${value}` */
   testId?: string
   className?: string
 }
 
-/** One-of-many pills. The chosen one is solid, so it never relies on colour. */
-export function PillPicker<T extends string>({
+/** One of a few. The chosen one is bold with a thick edge, so it never relies on colour. */
+export function Segmented<T extends string>({
   label,
   options,
   value,
   onChange,
   testId,
   className,
-}: PillPickerProps<T>) {
+}: SegmentedProps<T>) {
   return (
     <div
       role='group'
       aria-label={label}
-      className={cn('flex flex-wrap gap-2', className)}
+      className={cn(
+        'grid auto-cols-fr grid-flow-col divide-x divide-input rounded-lg border border-input bg-card',
+        className
+      )}
     >
       {options.map((option) => (
         <button
@@ -33,10 +36,10 @@ export function PillPicker<T extends string>({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'min-h-12 rounded-full border px-4 text-sm font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring',
+            'min-h-12 min-w-0 px-1 text-sm outline-none first:rounded-s-[7px] last:rounded-e-[7px] focus-visible:z-10 focus-visible:ring-[3px] focus-visible:ring-ring',
             value === option.value
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-input bg-card hover:bg-accent'
+              ? 'bg-secondary font-semibold text-secondary-foreground shadow-[inset_0_0_0_2px_var(--primary)]'
+              : 'hover:bg-accent'
           )}
         >
           {option.label}

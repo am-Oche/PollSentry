@@ -1,48 +1,51 @@
 import { ExternalLink } from 'lucide-react'
 import { type NoticeCheckResponse } from '@/lib/api'
+import { fullTime } from '@/lib/time-ago'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
+import { Facts } from '@/components/facts'
+import { NoticeBox } from '@/components/notice-box'
 
 /** Notice Checker result. Everything shown comes from the API; nothing is guessed. */
 export function NoticeSource({ check }: { check: NoticeCheckResponse }) {
   const { t } = useLanguage()
   const matched = check.result === 'matched'
   const notRecorded = t('Source not recorded', 'Source not recorded')
-  const label = 'text-xs font-semibold text-muted-foreground'
 
   return (
-    <div
-      data-testid='notice-source'
-      className={`space-y-3 rounded-2xl border p-3.5 text-sm ${
-        matched ? 'border-brand bg-accent' : 'bg-muted'
-      }`}
-    >
-      <p className='font-semibold'>
+    <div data-testid='notice-source' className='space-y-2'>
+      <NoticeBox className={cn(matched && 'border-primary')}>
+        <strong>
+          {matched
+            ? t('Matched.', 'Matched.')
+            : t('Unverified.', 'Unverified.')}
+        </strong>{' '}
         {matched
           ? t(
-              'Matched: we have a saved notice on this topic. Open it and compare it with the report.',
-              'Matched: we get saved notice for dis matter. Open am, compare am with the report.'
+              'We have a saved notice on this topic. Open it and compare it with the report.',
+              'We get saved notice for dis matter. Open am, compare am with the report.'
             )
           : t(
-              'Unverified: no saved notice matches this report. That does not mean the report is false.',
-              'Unverified: no saved notice match dis report. E no mean say the report na lie.'
+              'No saved notice matches this report. That does not mean the report is false.',
+              'No saved notice match dis report. E no mean say the report na lie.'
             )}
-      </p>
-      <dl className='space-y-2'>
-        <div>
-          <dt className={label}>{t('Notice source', 'Notice source')}</dt>
-          <dd>{check.notice_title || notRecorded}</dd>
-        </div>
-        <div>
-          <dt className={label}>{t('Source link', 'Source link')}</dt>
-          <dd>
-            {check.source_url ? (
+      </NoticeBox>
+      <Facts
+        items={[
+          {
+            name: t('Notice source', 'Notice source'),
+            value: check.notice_title || notRecorded,
+          },
+          {
+            name: t('Source link', 'Source link'),
+            value: check.source_url ? (
               <>
-                {check.source_domain && <span>{check.source_domain}</span>}
+                {check.source_domain}
                 <a
                   href={check.source_url}
                   target='_blank'
                   rel='noreferrer'
-                  className='flex min-h-12 items-center text-sm break-all underline'
+                  className='flex min-h-11 items-center break-all text-brand underline underline-offset-4'
                 >
                   {check.source_url}
                   <ExternalLink aria-hidden className='ms-2 size-4 shrink-0' />
@@ -50,27 +53,20 @@ export function NoticeSource({ check }: { check: NoticeCheckResponse }) {
               </>
             ) : (
               notRecorded
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className={label}>{t('Date checked', 'Day dem check am')}</dt>
-          <dd>{new Date(check.checked_at).toLocaleString()}</dd>
-        </div>
-        {check.audit_hash && (
-          <div>
-            <dt className={label}>
-              {t(
-                'Log hash of this check (not of the notice)',
-                'Log hash for dis check (no be for the notice)'
-              )}
-            </dt>
-            <dd>
+            ),
+          },
+          {
+            name: t('Date checked', 'Day dem check am'),
+            value: fullTime(check.checked_at),
+          },
+          !!check.audit_hash && {
+            name: t('Log hash of this check', 'Log hash for dis check'),
+            value: (
               <code className='text-xs break-all'>{check.audit_hash}</code>
-            </dd>
-          </div>
-        )}
-      </dl>
+            ),
+          },
+        ]}
+      />
     </div>
   )
 }

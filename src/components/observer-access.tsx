@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { Clock, Eye, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { getMe, requestObserverAccess } from '@/lib/api'
@@ -35,7 +34,6 @@ export function ObserverAccess() {
   const error = ask.error ?? check.error
   const look = {
     none: {
-      icon: Eye,
       title: t('Do you want to be an observer?', 'You wan be observer?'),
       text: t(
         'Use this same account. The PollSentry team must approve you first.',
@@ -43,7 +41,6 @@ export function ObserverAccess() {
       ),
     },
     pending: {
-      icon: Clock,
       title: t('Waiting for the team', 'Dey wait for team'),
       text: t(
         'You asked to be an observer. For now you can report like any voter.',
@@ -51,7 +48,6 @@ export function ObserverAccess() {
       ),
     },
     declined: {
-      icon: XCircle,
       title: t('The team did not approve you', 'Team no approve you'),
       text: t(
         'You cannot confirm reports. You can still send your own.',
@@ -66,24 +62,20 @@ export function ObserverAccess() {
     <section
       data-testid='observer-access'
       data-status={status}
-      className='space-y-3 rounded-3xl border glass bg-card p-4'
+      className='space-y-3'
     >
-      <div className='flex gap-3'>
-        <look.icon aria-hidden className='size-7 shrink-0 text-brand' />
-        <div>
-          <h2 className='font-bold'>{look.title}</h2>
-          <p className='text-muted-foreground'>{look.text}</p>
-        </div>
+      <div>
+        <h2 className='text-lg font-bold'>{look.title}</h2>
+        <p className='text-muted-foreground'>{look.text}</p>
       </div>
       {error && (
-        <p role='alert' className='font-medium text-destructive'>
+        <p role='alert' className='font-semibold text-destructive'>
           {plainError(error, t)}
         </p>
       )}
       {status === 'none' && (
         <Button
           variant='outline'
-          className='w-full'
           disabled={ask.isPending}
           onClick={() => ask.mutate()}
         >
@@ -93,7 +85,6 @@ export function ObserverAccess() {
       {status === 'pending' && (
         <Button
           variant='outline'
-          className='w-full'
           disabled={check.isPending}
           onClick={() => check.mutate()}
         >

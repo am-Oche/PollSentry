@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
   DEMO_UNIT,
   DEMO_WORDS,
@@ -17,7 +17,6 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
-  Footprints,
   Pause,
   Play,
   RotateCcw,
@@ -117,7 +116,7 @@ async function reachStage(
 }
 
 const CONTROL =
-  'inline-flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl glass-chip text-xs font-semibold outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50'
+  'inline-flex h-12 min-w-12 items-center justify-center gap-1.5 rounded-lg border border-input bg-popover px-3 text-sm font-semibold outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50'
 
 /** Guided demo: a voice and a card tell the story while the app moves along. */
 export function DemoTour() {
@@ -125,6 +124,7 @@ export function DemoTour() {
   const { role, tour, setTour, setRole } = useDemoStore()
   const { reset } = useDemoControls()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const queryClient = useQueryClient()
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const cardRef = useRef<HTMLElement | null>(null)
@@ -183,7 +183,7 @@ export function DemoTour() {
       case 'end':
         return navigate({ to: '/confirm', search: { report: reportId! } })
       case 'map':
-        return navigate({ to: '/map' })
+        return navigate({ to: '/home' })
       default:
         return navigate({ to: '/home' })
     }
@@ -429,29 +429,10 @@ export function DemoTour() {
     }
   }, [])
 
-  const place =
-    'fixed z-30 bottom-[calc(5.1rem+env(safe-area-inset-bottom))] lg:bottom-3 lg:right-3'
-  const aside = 'fixed z-30 top-34 lg:top-auto lg:bottom-3 lg:left-72'
+  // On a phone the Home sheet lives at the bottom, so there the card goes on top
+  const onTop = asideAt === index || pathname === '/home'
 
-  if (!tour.open) {
-    return (
-      <Button
-        type='button'
-        data-testid='tour-open'
-        onClick={() => setTour({ open: true })}
-        className={`${place} right-3 text-foreground glass-sheet hover:bg-popover`}
-      >
-        <Footprints />
-        <span className='max-sm:sr-only'>
-          {t('Show demo guide', 'Show demo guide')}
-        </span>
-        <span aria-hidden className='sm:hidden'>
-          {t('Guide', 'Guide')}
-        </span>
-        {index + 1}/{TOUR_STEPS.length}
-      </Button>
-    )
-  }
+  if (!tour.open) return null
 
   return (
     <>
@@ -464,8 +445,17 @@ export function DemoTour() {
         data-playing={playing}
         data-aside={asideAt === index}
         className={cn(
-          'inset-x-4 max-h-[46svh] overflow-y-auto rounded-3xl px-3 pt-1.5 pb-2 text-popover-foreground glass-sheet lg:w-84',
-          asideAt === index ? aside : cn(place, 'lg:left-auto')
+          // Phone: a docked strip, edge to edge, so the page ends at its edge like at the menu
+          'fixed inset-x-0 z-30 max-h-[46svh] overflow-y-auto border-y bg-popover px-4 pt-1 pb-4',
+          'lg:top-auto lg:w-84 lg:rounded-xl lg:px-3 lg:pb-3 lg:floating',
+          // Clear of the bar with Back and Next
+          pathname === '/report' ? 'mb-2 lg:bottom-28 lg:mb-0' : 'lg:bottom-3',
+          onTop
+            ? 'top-[6.25rem]'
+            : 'bottom-[calc(4rem+env(safe-area-inset-bottom))]',
+          asideAt === index
+            ? 'lg:right-auto lg:left-64'
+            : 'lg:right-3 lg:left-auto'
         )}
       >
         {/* One player for every step: phones allow sound only on a player already started */}
@@ -477,7 +467,7 @@ export function DemoTour() {
           onError={() => setSilentStep(index)}
         />
         <div className='flex items-center justify-between gap-2'>
-          <p className='text-xs font-semibold text-sun-text'>
+          <p className='text-xs text-muted-foreground'>
             {t('Demo guide', 'Demo guide')} {index + 1}/{TOUR_STEPS.length} ·{' '}
             {t(ROLE_WORDS[role].en, ROLE_WORDS[role].pcm)}
           </p>
@@ -490,15 +480,15 @@ export function DemoTour() {
               setPlaying(false)
               setTour({ open: false })
             }}
-            className='-my-2.5 -me-2 inline-flex min-h-12 items-center gap-1 rounded-full px-3 text-xs font-semibold outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring'
+            className='-my-2.5 -me-2 inline-flex min-h-12 items-center gap-1 rounded-lg px-3 text-xs font-semibold outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring'
           >
             {t('Hide', 'Hide')}
             <ChevronDown aria-hidden className='size-4' />
           </button>
         </div>
-        <div aria-hidden className='h-1 overflow-hidden rounded-full bg-muted'>
+        <div aria-hidden className='h-1 overflow-hidden bg-muted'>
           <div
-            className='h-full rounded-full bg-sun'
+            className='h-full bg-primary'
             style={{ width: `${((index + 1) / TOUR_STEPS.length) * 100}%` }}
           />
         </div>
@@ -546,41 +536,33 @@ export function DemoTour() {
           </p>
         )}
 
-        {needsTap && (
-          <Button
-            type='button'
-            size='lg'
-            data-testid='tour-play-voice'
-            onClick={togglePlay}
-            className='mt-2 w-full font-bold'
-          >
-            <Play className='size-5' />
-            {t('Play Demo Voice', 'Play Demo Voice')}
-          </Button>
-        )}
-
-        <div
-          className={cn(
-            'mt-2 grid gap-1.5',
-            needsTap ? 'grid-cols-3' : 'grid-cols-4'
-          )}
-        >
+        <div className='mt-2 flex gap-1.5'>
           <button
             type='button'
             data-testid='tour-back'
+            aria-label={t('Back', 'Back')}
             disabled={index === 0 || busy}
             onClick={() => goTo(index - 1)}
             className={CONTROL}
           >
-            <ArrowLeft aria-hidden className='size-4' />
-            {t('Back', 'Back')}
+            <ArrowLeft aria-hidden className='size-5' />
           </button>
-          {!needsTap && (
+          {needsTap ? (
+            <Button
+              type='button'
+              data-testid='tour-play-voice'
+              onClick={togglePlay}
+              className='min-w-0 flex-1 px-2'
+            >
+              <Play className='size-5' />
+              {t('Play Demo Voice', 'Play Demo Voice')}
+            </Button>
+          ) : (
             <button
               type='button'
               data-testid='tour-play'
               onClick={togglePlay}
-              className={cn(CONTROL, '!border-primary text-brand')}
+              className={cn(CONTROL, 'flex-1')}
             >
               {playing ? (
                 <Pause aria-hidden className='size-5' />
@@ -593,12 +575,12 @@ export function DemoTour() {
           <button
             type='button'
             data-testid='tour-restart'
+            aria-label={t('Restart', 'Restart')}
             disabled={busy}
             onClick={restart}
             className={CONTROL}
           >
             <RotateCcw aria-hidden className='size-5' />
-            {t('Restart', 'Restart')}
           </button>
           <button
             type='button'
@@ -614,10 +596,7 @@ export function DemoTour() {
               setPlaying(false)
               setTour({ open: false })
             }}
-            className={cn(
-              CONTROL,
-              'border-sun !bg-sun bg-none text-black hover:bg-sun/90'
-            )}
+            className={CONTROL}
           >
             {isLast ? (
               <Check aria-hidden className='size-5' />

@@ -25,17 +25,18 @@ import {
   sendAllClear,
 } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
+import { fullTime } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { CategoryChip } from '@/components/category-icon'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
+import { NoticeBox } from '@/components/notice-box'
 import { NoticeSource } from '@/components/notice-source'
 import { PhotoVerifyButton } from '@/components/photo-verify'
-import { StatusBadge } from '@/components/status-badge'
+import { AllClearBadge, StatusBadge } from '@/components/status-badge'
 
 function Step({
   number,
@@ -53,32 +54,33 @@ function Step({
       data-testid={`review-step-${number}`}
       data-state={state}
       className={cn(
-        'space-y-3 rounded-3xl border p-4 sm:p-5',
-        'glass bg-card',
-        state === 'now' && 'ring-2 ring-primary'
+        'flex gap-4 py-5',
+        state === 'locked' && 'text-muted-foreground'
       )}
     >
-      <h3 className='flex items-center gap-3 text-lg font-bold'>
-        <span
-          aria-hidden
-          className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full',
-            state === 'locked'
-              ? 'border border-input text-muted-foreground'
-              : 'bg-primary text-primary-foreground'
-          )}
-        >
-          {state === 'done' ? (
-            <Check className='size-5' />
-          ) : state === 'locked' ? (
-            <Lock className='size-4' />
-          ) : (
-            number
-          )}
-        </span>
-        {title}
-      </h3>
-      {children}
+      <span
+        aria-hidden
+        className={cn(
+          'flex size-8 shrink-0 items-center justify-center rounded-full border text-sm font-semibold',
+          {
+            done: 'border-primary bg-primary text-primary-foreground',
+            now: 'border-2 border-primary text-brand',
+            locked: 'border-input',
+          }[state]
+        )}
+      >
+        {state === 'done' ? (
+          <Check className='size-4' />
+        ) : state === 'locked' ? (
+          <Lock className='size-4' />
+        ) : (
+          number
+        )}
+      </span>
+      <div className='min-w-0 flex-1 space-y-3'>
+        <h3 className='pt-0.5 text-lg leading-snug font-bold'>{title}</h3>
+        {children}
+      </div>
     </li>
   )
 }
@@ -121,15 +123,17 @@ export function ReportReview({ reportId }: { reportId: string }) {
     onError: (err) => toast.error(plainError(err, t)),
   })
 
-  if (detailQuery.isError) {
+  if (detailQuery.isError && !detailQuery.data) {
     return (
-      <p role='alert' className='rounded-3xl border border-destructive p-4'>
-        {plainError(detailQuery.error, t)}
-      </p>
+      <LoadProblem
+        error={detailQuery.error}
+        busy={detailQuery.isFetching}
+        onRetry={() => void detailQuery.refetch()}
+      />
     )
   }
   if (!detailQuery.data) {
-    return <p role='status'>{t('Loading...', 'Dey load...')}</p>
+    return <LoadingRows rows={4} />
   }
 
   const { report, notice_check, all_clear, confirmations } = detailQuery.data
@@ -161,31 +165,31 @@ export function ReportReview({ reportId }: { reportId: string }) {
   return (
     <article data-testid='report-review' data-report={report.id}>
       <header>
-        <StatusBadge status={status} />
-        <div
+        {cleared ? <AllClearBadge /> : <StatusBadge status={status} />}
+        <h2
           data-testid='review-place'
-          className='mt-2 flex items-center gap-3'
+          className='mt-2 text-2xl leading-tight font-bold break-words'
         >
-          <CategoryChip category={report.category} />
-          <h2 className='text-2xl leading-tight font-bold sm:text-3xl'>
-            {report.polling_unit_name}
-          </h2>
-        </div>
+          {report.polling_unit_name}
+        </h2>
         <p className='mt-1 text-muted-foreground'>
-          {t(category.en, category.pcm)} · {t(severity.en, severity.pcm)} ·{' '}
-          {new Date(report.created_at).toLocaleString([], {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })}
+          {t(category.en, category.pcm)} · {fullTime(report.created_at)}
+        </p>
+        {/* The reporter's own choice. The danger word comes from the count, not from this. */}
+        <p
+          data-testid='reporter-severity'
+          className='text-sm text-muted-foreground'
+        >
+          {t('The reporter said:', 'The person wey report talk say:')}{' '}
+          {t(severity.en, severity.pcm)}
         </p>
         {report.is_anonymous && (
-          <Badge
-            variant='outline'
+          <p
             data-testid='anonymous-badge'
-            className='mt-2'
+            className='text-sm text-muted-foreground'
           >
             {t('Anonymous report', 'Anonymous report')}
-          </Badge>
+          </p>
         )}
       </header>
 
@@ -193,7 +197,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
         <nav
           aria-label={t('Same problem', 'Same wahala')}
           data-testid='report-group'
-          className='mt-4 rounded-3xl bg-muted p-4'
+          className='mt-5 border-y py-4'
         >
           <p className='font-semibold'>
             {t(
@@ -206,7 +210,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
               <Button
                 key={id}
                 asChild
-                variant={id === reportId ? 'default' : 'outline'}
+                variant={id === reportId ? 'secondary' : 'outline'}
               >
                 <Link
                   to='/confirm'
@@ -221,24 +225,24 @@ export function ReportReview({ reportId }: { reportId: string }) {
         </nav>
       )}
 
-      <div className='mt-4 space-y-3'>
+      <div className='mt-5 space-y-4'>
         <p
           data-testid='review-words'
-          className='rounded-3xl border glass bg-card p-4 text-lg leading-relaxed'
+          className='text-lg leading-relaxed break-words'
         >
           {report.what_happened}
         </p>
         {status === 'rejected' && report.rejection_reason && (
-          <p className='rounded-3xl border border-destructive p-4'>
+          <NoticeBox>
             <strong>{t('Why it was rejected:', 'Why dem reject am:')}</strong>{' '}
             {report.rejection_reason}
-          </p>
+          </NoticeBox>
         )}
         {photo && (
           <img
             src={photo}
             alt={t('Photo from the report', 'Photo wey come with the report')}
-            className='max-h-80 w-full rounded-3xl border object-cover'
+            className='max-h-80 w-full rounded-xl border object-cover'
           />
         )}
         {report.photo_sha256 && (
@@ -250,7 +254,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
           />
         )}
         {video && (
-          <video controls src={video} className='max-h-72 w-full rounded-3xl' />
+          <video controls src={video} className='max-h-72 w-full rounded-xl' />
         )}
         {voice && <audio controls src={voice} className='w-full' />}
         <p
@@ -269,15 +273,15 @@ export function ReportReview({ reportId }: { reportId: string }) {
       </div>
 
       {role === 'admin' && (
-        <p className='mt-4 rounded-3xl bg-muted p-4 font-medium'>
+        <NoticeBox className='mt-5'>
           {t(
             'You are on the team. Only observers can confirm, alert or send All-Clear.',
             'You be team. Na only observer fit confirm, alert or send All-Clear.'
           )}
-        </p>
+        </NoticeBox>
       )}
 
-      <ol className='mt-6 space-y-3'>
+      <ol className='mt-6 divide-y border-y'>
         <Step
           number={1}
           title={
@@ -290,15 +294,12 @@ export function ReportReview({ reportId }: { reportId: string }) {
           state={confirmed || closed ? 'done' : 'now'}
         >
           {isOwn && !confirmed && !closed && (
-            <p
-              data-testid='own-report-blocked'
-              className='rounded-2xl border-2 border-sun p-3 font-semibold'
-            >
+            <NoticeBox tone='careful' data-testid='own-report-blocked'>
               {t(
                 'You sent this report, so you cannot confirm it. A different observer must.',
                 'Na you send this report, so you no fit confirm am. Another observer must do am.'
               )}
-            </p>
+            </NoticeBox>
           )}
           {(status === 'reported' ||
             (status === 'confirmed' && canConfirm)) && (
@@ -320,6 +321,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
               <Button
                 type='button'
                 size='lg'
+                variant={canConfirm && !confirmed ? 'default' : 'outline'}
                 data-testid='confirm-button'
                 className='w-full'
                 disabled={!canConfirm || action.isPending}
@@ -347,7 +349,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
               type='button'
               variant='ghost'
               data-testid='reject-open'
-              className='w-full text-destructive'
+              className='-ms-3 px-3 text-destructive'
               onClick={() => setRejecting(true)}
             >
               <Ban />
@@ -355,7 +357,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
             </Button>
           )}
           {canReject && rejecting && (
-            <div className='space-y-2 border-t pt-3'>
+            <div className='space-y-2 border-t pt-4'>
               <Label htmlFor='reject-reason'>
                 {t('Why are you rejecting it?', 'Why you dey reject am?')}
               </Label>
@@ -414,9 +416,15 @@ export function ReportReview({ reportId }: { reportId: string }) {
           )}
           <Button
             type='button'
-            variant={notice_check ? 'ghost' : confirmed ? 'default' : 'outline'}
+            variant={
+              notice_check
+                ? 'ghost'
+                : confirmed && canCheckNotice
+                  ? 'default'
+                  : 'outline'
+            }
             data-testid='notice-button'
-            className='w-full'
+            className={notice_check ? '-ms-3 px-3' : 'w-full'}
             disabled={!canCheckNotice || action.isPending}
             onClick={() =>
               action.mutate({
@@ -443,20 +451,26 @@ export function ReportReview({ reportId }: { reportId: string }) {
         >
           {status !== 'alerted' && (
             <>
-              <p className='text-muted-foreground'>
-                {confirmed && notice_check && needsMatch
+              <p data-testid='alert-help' className='text-muted-foreground'>
+                {canAlert
                   ? t(
-                      'A fake-notice alert needs a matched official notice first.',
-                      'Alert for fake notice need official notice wey match first.'
+                      'Voters see it at once, without any name. You cannot take it back. Only an All-Clear can end it.',
+                      'Voters go see am sharp sharp, no name inside. You no fit take am back. Na only All-Clear fit end am.'
                     )
-                  : t(
-                      'Opens after the report is confirmed and the notice check has run.',
-                      'E go open after report don confirm and notice check don run.'
-                    )}
+                  : confirmed && notice_check && needsMatch
+                    ? t(
+                        'A fake-notice alert needs a matched official notice first.',
+                        'Alert for fake notice need official notice wey match first.'
+                      )
+                    : t(
+                        'Opens after the report is confirmed and the notice check has run.',
+                        'E go open after report don confirm and notice check don run.'
+                      )}
               </p>
               <Button
                 type='button'
                 size='lg'
+                variant={canAlert ? 'default' : 'outline'}
                 data-testid='alert-button'
                 className='w-full'
                 disabled={!canAlert || action.isPending}
@@ -509,6 +523,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
                 <Button
                   type='button'
                   size='lg'
+                  variant={canClear ? 'default' : 'outline'}
                   data-testid='send-all-clear-button'
                   className='w-full'
                   disabled={!canClear || action.isPending}

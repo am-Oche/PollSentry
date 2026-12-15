@@ -2,11 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router'
 import {
   BellRing,
-  CheckCircle2,
-  Circle,
+  Check,
   Clock,
   Inbox,
-  MapPin,
   RefreshCw,
   Share2,
   ShieldCheck,
@@ -19,17 +17,12 @@ import {
   type ApiError,
   type FollowStepKey,
 } from '@/lib/api'
-import { plainError } from '@/lib/plain-error'
+import { fullTime } from '@/lib/time-ago'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
 import { PageHeading } from '@/components/page-heading'
 import { WithdrawReport } from '@/components/withdraw-report'
 
@@ -92,7 +85,7 @@ function MyReportScreen() {
     }
   }
 
-  if (statusQuery.isError) {
+  if (statusQuery.isError && !data) {
     const err = statusQuery.error
     const { code } = err as Partial<ApiError>
     const message =
@@ -111,33 +104,34 @@ function MyReportScreen() {
                 'Sign in to follow your report.',
                 'Abeg login first to follow your report.'
               )
-            : plainError(err, t)
+            : ''
 
     return (
-      <div className='mx-auto max-w-2xl space-y-4'>
-        <h1 className='text-3xl text-display font-bold sm:text-4xl'>
-          My Report
-        </h1>
-        <Card>
-          <CardContent className='py-6'>
-            <p
-              className='text-sm text-muted-foreground'
-              data-testid='my-report-error'
-            >
-              {message}
-            </p>
-            <div className='mt-4 flex flex-wrap gap-2'>
-              <Button asChild variant='outline'>
-                <Link to='/report'>
-                  {t('Report a problem', 'Report wahala')}
-                </Link>
-              </Button>
-              <Button asChild variant='ghost'>
-                <Link to='/home'>{t('Back home', 'Go back home')}</Link>
-              </Button>
+      <div className='mx-auto max-w-2xl space-y-8'>
+        <PageHeading title={t('My Report', 'My Report')} />
+        <div data-testid='my-report-error'>
+          {message ? (
+            <div className='space-y-4 border-y py-5'>
+              <p>{message}</p>
+              <div className='flex flex-wrap gap-2'>
+                {code === 'UNAUTHORIZED' && (
+                  <Button asChild>
+                    <Link to='/sign-in'>{t('Sign in', 'Login')}</Link>
+                  </Button>
+                )}
+                <Button asChild variant='outline'>
+                  <Link to='/home'>{t('Back home', 'Go back home')}</Link>
+                </Button>
+              </div>
             </div>
-          </CardContent>
-        </Card>
+          ) : (
+            <LoadProblem
+              error={err}
+              busy={statusQuery.isFetching}
+              onRetry={() => void statusQuery.refetch()}
+            />
+          )}
+        </div>
         <WithdrawReport linkCode={linkCode} />
       </div>
     )
@@ -145,136 +139,116 @@ function MyReportScreen() {
 
   if (!data) {
     return (
-      <div className='mx-auto max-w-2xl space-y-4'>
-        <h1 className='text-3xl text-display font-bold sm:text-4xl'>
-          My Report
-        </h1>
-        <Card>
-          <CardContent className='py-6 text-sm text-muted-foreground'>
-            {t('Loading your report status...', 'Dey load your status...')}
-          </CardContent>
-        </Card>
+      <div className='mx-auto max-w-2xl space-y-8'>
+        <PageHeading title={t('My Report', 'My Report')} />
+        <LoadingRows rows={5} />
       </div>
     )
   }
 
   const statusLabel = followLabel(data.status_label, lang)
-  const createdAt = new Date(data.created_at)
 
   return (
-    <div className='mx-auto max-w-2xl space-y-4'>
-      <PageHeading title={t('My Report', 'My Report')}>
-        {t(
-          'Follow your own report. Nobody sees your name here.',
-          'Follow your own report. Nobody dey see your name here.'
-        )}
-      </PageHeading>
-
+    <div className='mx-auto max-w-2xl space-y-8'>
       {/* The status word comes from the API only */}
-      <section className='rounded-4xl p-5 wallet sm:p-7'>
-        <p className='font-semibold opacity-90' data-testid='my-report-unit'>
-          {data.polling_unit_name}
-        </p>
+      <header>
+        <h1 className='text-sm font-semibold text-muted-foreground'>
+          {t('My Report', 'My Report')}
+        </h1>
         <p
-          className='mt-1 text-3xl leading-tight font-bold'
+          className='mt-1 text-2xl leading-tight font-bold'
           data-testid='my-report-status'
           data-status={data.status}
         >
           {statusLabel}
         </p>
-        <p className='mt-2 text-sm opacity-90'>
-          {t('Reported', 'You report am')} {createdAt.toLocaleString()}
+        <p className='mt-2' data-testid='my-report-unit'>
+          {data.polling_unit_name}
+        </p>
+        <p className='text-sm text-muted-foreground'>
+          {t('Reported', 'You report am')} {fullTime(data.created_at)}
           {data.labels_draft &&
             ` ${t('(draft translation)', '(draft translation)')}`}
         </p>
-      </section>
+      </header>
 
-      {/* Timeline */}
-      <Card>
-        <CardHeader className='pb-2'>
-          <CardTitle className='text-xl'>
-            {t('What happens next', 'Wetin go happen next')}
-          </CardTitle>
-          <CardDescription>
-            {t(
-              'One person alone can never trigger an alert. A different observer must confirm.',
-              'One person alone no fit trigger alert. Another observer must confirm.'
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ol className='space-y-0' data-testid='my-report-timeline'>
-            {data.steps.map((step, index) => {
-              const Icon = STEP_ICON[step.key]
-              const isDone = step.state === 'done'
-              const isCurrent = step.state === 'current'
-              return (
-                <li
-                  key={step.key}
-                  data-testid={`my-report-step-${step.key}`}
-                  data-state={step.state}
-                  className='flex gap-3'
-                >
-                  <div className='flex flex-col items-center'>
-                    <span
-                      className={[
-                        'flex size-10 shrink-0 items-center justify-center rounded-full border',
-                        isDone
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : isCurrent
-                            ? 'border-sun bg-sun text-black'
-                            : 'border-border bg-popover text-muted-foreground',
-                      ].join(' ')}
-                    >
-                      {isDone ? (
-                        <CheckCircle2 className='size-4' />
-                      ) : isCurrent ? (
-                        <Icon className='size-4' />
-                      ) : (
-                        <Circle className='size-4' />
-                      )}
-                    </span>
-                    {index < data.steps.length - 1 && (
-                      <span className='w-px flex-1 bg-border' />
+      <section aria-labelledby='next-title'>
+        <h2 id='next-title' className='text-lg font-bold'>
+          {t('What happens next', 'Wetin go happen next')}
+        </h2>
+        <p className='text-sm text-muted-foreground'>
+          {t(
+            'One person alone can never trigger an alert. A different observer must confirm.',
+            'One person alone no fit trigger alert. Another observer must confirm.'
+          )}
+        </p>
+        <ol className='mt-4' data-testid='my-report-timeline'>
+          {data.steps.map((step, index) => {
+            const Icon = STEP_ICON[step.key]
+            const isDone = step.state === 'done'
+            const isCurrent = step.state === 'current'
+            const isLast = index === data.steps.length - 1
+            return (
+              <li
+                key={step.key}
+                data-testid={`my-report-step-${step.key}`}
+                data-state={step.state}
+                aria-current={isCurrent ? 'step' : undefined}
+                className='flex gap-3'
+              >
+                <span className='flex flex-col items-center'>
+                  <span
+                    className={cn(
+                      'flex size-8 shrink-0 items-center justify-center rounded-full border border-input text-muted-foreground',
+                      isDone &&
+                        'border-primary bg-primary text-primary-foreground',
+                      isCurrent && 'border-2 border-primary bg-card text-brand'
                     )}
-                  </div>
-                  <div
-                    className={
-                      index < data.steps.length - 1 ? 'pt-2 pb-6' : 'pt-2'
-                    }
                   >
-                    <p
-                      className={[
-                        'text-base font-semibold',
-                        isDone || isCurrent
-                          ? 'text-foreground'
-                          : 'text-muted-foreground',
-                      ].join(' ')}
-                    >
-                      {followLabel(step.labels, lang)}
-                    </p>
-                    {isCurrent && (
-                      <p className='text-xs text-muted-foreground'>
-                        {t('Now', 'Now')}
-                      </p>
+                    {isDone ? (
+                      <Check aria-hidden className='size-4' />
+                    ) : (
+                      <Icon aria-hidden className='size-4' />
                     )}
-                  </div>
-                </li>
-              )
-            })}
-          </ol>
-        </CardContent>
-      </Card>
-
-      <WithdrawReport linkCode={linkCode} status={data.status} />
+                  </span>
+                  {!isLast && (
+                    <span
+                      className={cn(
+                        'w-0.5 flex-1',
+                        isDone ? 'bg-primary' : 'bg-border'
+                      )}
+                    />
+                  )}
+                </span>
+                <p
+                  className={cn(
+                    'pt-1',
+                    !isLast && 'pb-6',
+                    isCurrent && 'font-semibold',
+                    !isDone && !isCurrent && 'text-muted-foreground'
+                  )}
+                >
+                  {followLabel(step.labels, lang)}
+                  {isCurrent && (
+                    <span className='block text-sm font-normal text-muted-foreground'>
+                      {t('We are here now', 'Na here we dey now')}
+                    </span>
+                  )}
+                </p>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
 
       <div className='grid gap-2 sm:flex sm:flex-wrap'>
         <Button
           type='button'
+          variant='outline'
           onClick={handleShare}
           data-testid='my-report-share'
         >
-          <Share2 className='size-4' />
+          <Share2 />
           {t('Share status', 'Share status')}
         </Button>
         <Button
@@ -283,14 +257,8 @@ function MyReportScreen() {
           onClick={() => statusQuery.refetch()}
           data-testid='my-report-refresh'
         >
-          <RefreshCw className='size-4' />
+          <RefreshCw />
           {t('Check again', 'Check again')}
-        </Button>
-        <Button asChild variant='outline'>
-          <Link to='/map'>
-            <MapPin className='size-4' />
-            {t('Open map', 'Open map')}
-          </Link>
         </Button>
         <Button asChild variant='ghost'>
           <Link to='/report'>
@@ -298,6 +266,8 @@ function MyReportScreen() {
           </Link>
         </Button>
       </div>
+
+      <WithdrawReport linkCode={linkCode} status={data.status} />
     </div>
   )
 }

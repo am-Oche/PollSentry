@@ -12,9 +12,10 @@ export function TryDemoButton() {
   return (
     <Button
       type='button'
+      variant='outline'
       data-testid='top-demo-button'
       onClick={start}
-      className='bg-sun px-3.5 font-bold text-black hover:bg-sun/90 sm:px-5'
+      className='px-3'
     >
       {t('Try demo', 'Try demo')}
     </Button>

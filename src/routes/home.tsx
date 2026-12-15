@@ -1,237 +1,453 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
-  BellRing,
-  CheckCircle2,
-  ChevronRight,
-  HelpCircle,
-  LayoutDashboard,
-  ListChecks,
-  MapPin,
-  MapPinCheck,
-  Megaphone,
-  ShieldCheck,
-  type LucideIcon,
-} from 'lucide-react'
-import { getAlerts } from '@/lib/api'
-import { plainError } from '@/lib/plain-error'
+  ALL_GOOD,
+  pinLook,
+  pinPriority,
+  pinPulse,
+  PLAIN_PIN,
+} from '@/data/danger'
+import { CATEGORY_WORDS } from '@/data/labels'
+import {
+  MAP_FILTERS,
+  matchesFilter,
+  sortIncidents,
+  type MapFilter,
+  type Place,
+} from '@/data/map-filters'
+import { REPORT_STATUS } from '@/data/report-status'
+import { sheetHeights, type SheetStop } from '@/data/sheet-stops'
+import { Check, LocateFixed, Search } from 'lucide-react'
+import { toast } from 'sonner'
+import { useDemoStore } from '@/stores/demo-store'
+import {
+  formatReportCount,
+  getIncidents,
+  getPollingUnits,
+  type IncidentSummary,
+} from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
+import { useIsPhone } from '@/hooks/use-is-phone'
 import { useMyUnit } from '@/hooks/use-my-unit'
+import { usePublicAlerts } from '@/hooks/use-nav-counts'
 import { useSession } from '@/hooks/use-session'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DangerBadge } from '@/components/danger-badge'
-import { MyReports } from '@/components/my-reports'
+import { FilterPanel } from '@/components/filter-panel'
+import { LocationPrimer } from '@/components/home/location-primer'
+import { MapLegend } from '@/components/home/map-legend'
+import { PlaceDetail } from '@/components/home/place-detail'
+import { ReportList } from '@/components/home/report-list'
+import { UnitFinder } from '@/components/home/unit-finder'
+import {
+  LeafletMap,
+  type MapFocus,
+  type MapPin,
+} from '@/components/leaflet-map'
+import { MapSheet } from '@/components/map-sheet'
 
 export const Route = createFileRoute('/home')({
+  validateSearch: (search: Record<string, unknown>): { find?: true } =>
+    search.find === true ? { find: true } : {},
   component: HomeScreen,
 })
 
-const TILE =
-  'flex min-h-32 flex-col items-center gap-3 glass rounded-3xl border bg-card px-2 py-4 text-center transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring'
+const unitPinId = (code: string) => `unit:${code}`
+const CONTROLS_HEIGHT = 48
+/** The chosen pin with its word, plus a little air */
+const PIN_ROOM = 96
 
-function TileText({ icon: Icon, name }: { icon: LucideIcon; name: string }) {
-  return (
-    <>
-      <span className='flex size-14 items-center justify-center rounded-full text-brand glass-chip'>
-        <Icon aria-hidden className='size-6' />
-      </span>
-      <span className='text-sm leading-tight font-semibold sm:text-base'>
-        {name}
-      </span>
-    </>
+/** Pixels the bars take from the map. Measured, because the bars change height. */
+function useRoom(isPhone: boolean) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const guideStep = useDemoStore((s) =>
+    s.enabled && s.tour.open ? s.tour.step : -1
   )
+  const [room, setRoom] = useState({ height: 700, header: 64, guide: 0 })
+
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root || !isPhone) return
+    const header = document.querySelector('[data-testid=app-header]')
+    const card =
+      guideStep < 0 ? null : document.querySelector('[data-testid=demo-tour]')
+    const measure = () =>
+      setRoom({
+        height: root.clientHeight,
+        header: Math.round(header?.getBoundingClientRect().bottom ?? 0),
+        guide: Math.round(card?.getBoundingClientRect().bottom ?? 0),
+      })
+    const observer = new ResizeObserver(measure)
+    for (const el of [root, header, card]) if (el) observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [isPhone, guideStep])
+
+  return { rootRef, room }
 }
 
 function HomeScreen() {
   const { lang, t } = useLanguage()
-  const { demo, user, role, token } = useSession()
+  const { demo, token } = useSession()
+  const { find } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const isPhone = useIsPhone()
   const myUnit = useMyUnit()
+  const { rootRef, room } = useRoom(isPhone)
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
 
-  const alertsQuery = useQuery({
-    queryKey: ['alerts', lang, 'all', demo, Boolean(token)],
-    queryFn: () => getAlerts({ lang }, token),
+  const [filter, setFilter] = useState<MapFilter>('all')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [stops, setStops] = useState<
+    Record<'list' | 'detail' | 'find', SheetStop>
+  >({ list: 'peek', detail: 'half', find: 'full' })
+  const [here, setHere] = useState<Place>()
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [primerOpen, setPrimerOpen] = useState(false)
+  const [focus, setFocus] = useState<MapFocus>()
+  const from: Place | undefined = here ?? myUnit
+
+  const incidentsQuery = useQuery({
+    queryKey: ['incidents', 'all', 'all', demo, Boolean(token)],
+    queryFn: () => getIncidents(undefined, token),
   })
-  const alerts = (alertsQuery.data?.items ?? []).slice(0, 3)
-  const firstName = user?.full_name?.split(' ')[0]
+  const unitsQuery = useQuery({
+    queryKey: ['polling-units-map-presence', demo],
+    queryFn: () => getPollingUnits(),
+  })
+  const alertsQuery = usePublicAlerts()
+
+  const all = useMemo(
+    () => sortIncidents(incidentsQuery.data?.items ?? [], from),
+    [incidentsQuery.data, from]
+  )
+  const shown = useMemo(
+    () => all.filter((inc) => matchesFilter(inc, filter, from)),
+    [all, filter, from]
+  )
+  const units = useMemo(() => unitsQuery.data?.items ?? [], [unitsQuery.data])
+
+  const selected = shown.find((inc) => inc.incident_key === selectedId)
+  const selectedUnit = units.find((unit) =>
+    selected
+      ? unit.code === selected.polling_unit_code
+      : unitPinId(unit.code) === selectedId
+  )
+  const alertFor = (inc: IncidentSummary) =>
+    alertsQuery.data?.items.find(
+      (alert) =>
+        inc.report_ids.includes(alert.report_id) &&
+        (alert.alert_type === 'all_clear') === inc.has_all_clear
+    )
+
+  const pins = useMemo<MapPin[]>(
+    () => [
+      ...shown.map((inc) => ({
+        id: inc.incident_key,
+        latitude: inc.latitude,
+        longitude: inc.longitude,
+        category: inc.category,
+        count: inc.report_count,
+        unit: inc.polling_unit_code,
+        word: inc.has_all_clear ? 'All-Clear' : inc.danger_level,
+        label: `${inc.polling_unit_name}. ${t(CATEGORY_WORDS[inc.category].en, CATEGORY_WORDS[inc.category].pcm)}. ${formatReportCount(inc.report_count, lang)}. Danger: ${inc.danger_level}. ${t(REPORT_STATUS[inc.status].en, REPORT_STATUS[inc.status].pcm)}`,
+        ...pinLook(inc),
+        pulse: pinPulse(inc),
+        priority: pinPriority(inc),
+      })),
+      ...units
+        .filter(
+          (unit) =>
+            (filter === 'all' && unit.all_good?.total) ||
+            unitPinId(unit.code) === selectedId
+        )
+        .map((unit): MapPin => {
+          const place = {
+            id: unitPinId(unit.code),
+            latitude: unit.latitude,
+            longitude: unit.longitude,
+          }
+          const good = unit.all_good?.total
+          return good
+            ? {
+                ...place,
+                mark: String(good),
+                word: 'All good',
+                label: `${unit.name}. All good here: ${good}`,
+                ...ALL_GOOD,
+              }
+            : {
+                ...place,
+                category: 'place',
+                word: t('Polling unit', 'Polling unit'),
+                label: unit.name,
+                ...PLAIN_PIN,
+              }
+        }),
+    ],
+    [shown, units, filter, selectedId, lang, t]
+  )
+
+  function closeFinder() {
+    if (find) void navigate({ search: {}, replace: true })
+  }
+
+  function open(id: string) {
+    setSelectedId(id)
+    setStops((old) => ({ ...old, detail: 'half' }))
+    closeFinder()
+    requestAnimationFrame(() =>
+      headingRef.current?.focus({ preventScroll: true })
+    )
+  }
+
+  function choose(next: MapFilter) {
+    if (next === 'nearby' && !from) {
+      setPrimerOpen(true)
+      return
+    }
+    setSelectedId(null)
+    setFilter(next)
+    closeFinder()
+  }
+
+  /** Only after the person said yes to our own question */
+  function locate() {
+    setPrimerOpen(false)
+    const failed = () => {
+      toast.info(
+        t(
+          'Your phone did not share its location. The map still works.',
+          'Your phone no share location. The map still dey work.'
+        )
+      )
+    }
+    if (!navigator.geolocation) {
+      failed()
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords: { latitude, longitude } }) => {
+        setHere({ latitude, longitude })
+        setFilter('nearby')
+        setFocus({ latitude, longitude, at: Date.now() })
+      },
+      failed,
+      { timeout: 15_000 }
+    )
+  }
+
+  // How much of the map is free, and how tall the sheet may be
+  const controlsTop = room.header + 8
+  const top = Math.max(controlsTop + CONTROLS_HEIGHT, room.guide)
+  const mode = find ? 'find' : selected || selectedUnit ? 'detail' : 'list'
+  const heights = sheetHeights(
+    room.height,
+    mode === 'detail'
+      ? room.height - top - PIN_ROOM
+      : room.height - Math.max(room.header, room.guide) - 8
+  )
+  const stop = stops[mode]
+  // A full list hides the map anyway: do not push the map around for it
+  const bottom = heights[mode !== 'detail' && stop === 'full' ? 'half' : stop]
+  const cover = useMemo(
+    () => (isPhone ? { top, bottom } : { top: 0, bottom: 0 }),
+    [isPhone, top, bottom]
+  )
+
+  const filterName = MAP_FILTERS.find((item) => item.value === filter)!
+  const controls = (
+    <div className='flex gap-2'>
+      <Button
+        asChild
+        variant='outline'
+        className='min-w-0 flex-1 justify-start px-3 font-normal text-muted-foreground max-lg:border-border max-lg:shadow-float'
+      >
+        <Link to='/home' search={{ find: true }}>
+          <Search className='size-5' />
+          <span className='truncate'>
+            {t('Find a polling unit', 'Find polling unit')}
+          </span>
+        </Link>
+      </Button>
+      <FilterPanel
+        open={filterOpen}
+        onOpenChange={setFilterOpen}
+        title={t('Show on the map', 'Show for map')}
+        label={
+          filter === 'all'
+            ? t('Filter', 'Filter')
+            : t(filterName.en, filterName.pcm)
+        }
+        active={filter !== 'all'}
+        className='max-lg:border-border max-lg:shadow-float'
+      >
+        <ul className='divide-y'>
+          {MAP_FILTERS.map((item) => {
+            const on = filter === item.value
+            // No number when we do not know a place to measure from
+            const count =
+              incidentsQuery.isSuccess && (item.value !== 'nearby' || from)
+                ? all.filter((i) => matchesFilter(i, item.value, from)).length
+                : null
+            return (
+              <li key={item.value}>
+                <button
+                  type='button'
+                  aria-pressed={on}
+                  data-testid={`filter-${item.value}`}
+                  onClick={() => {
+                    setFilterOpen(false)
+                    choose(item.value)
+                  }}
+                  className={cn(
+                    'flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring',
+                    on && 'font-semibold text-brand'
+                  )}
+                >
+                  <Check
+                    aria-hidden
+                    className={cn('size-5', !on && 'invisible')}
+                  />
+                  <span className='flex-1'>{t(item.en, item.pcm)}</span>
+                  {count !== null && (
+                    <span className='text-muted-foreground tabular-nums'>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </FilterPanel>
+    </div>
+  )
+
+  const content =
+    mode === 'find' ? (
+      <UnitFinder
+        units={units}
+        loaded={unitsQuery.isSuccess}
+        onClose={closeFinder}
+        onPick={(unit) => {
+          setFilter('all')
+          open(unitPinId(unit.code))
+        }}
+      />
+    ) : mode === 'detail' ? (
+      <PlaceDetail
+        incident={selected}
+        unit={selectedUnit}
+        alert={selected && alertFor(selected)}
+        headingRef={headingRef}
+        onClose={() => setSelectedId(null)}
+      />
+    ) : (
+      <ReportList
+        state={
+          incidentsQuery.isError || unitsQuery.isError
+            ? 'failed'
+            : incidentsQuery.isPending
+              ? 'loading'
+              : 'ready'
+        }
+        all={all}
+        shown={shown}
+        filter={filter}
+        from={from}
+        units={units}
+        onOpen={open}
+        onShowAll={() => choose('all')}
+        error={incidentsQuery.error ?? unitsQuery.error}
+        onRetry={() => {
+          void incidentsQuery.refetch()
+          void unitsQuery.refetch()
+        }}
+      />
+    )
 
   return (
-    <div className='mx-auto max-w-4xl space-y-8'>
-      <header>
-        <h1 className='text-3xl text-display font-bold sm:text-4xl'>
-          {firstName
-            ? t(`Hello, ${firstName}`, `How far, ${firstName}`)
-            : t('Hello', 'How far')}
-        </h1>
-        {myUnit ? (
-          <p className='mt-1 flex items-center gap-1.5 text-muted-foreground'>
-            <MapPin aria-hidden className='size-4 shrink-0' />
-            {myUnit.name}
-          </p>
-        ) : (
-          !user && (
-            <p className='mt-1 text-muted-foreground'>
-              {t(
-                'You can read alerts and the map without an account.',
-                'You fit read alerts and map without account.'
-              )}
-            </p>
-          )
-        )}
-      </header>
+    <div
+      ref={rootRef}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && mode === 'detail') setSelectedId(null)
+      }}
+      className='max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-lg:overflow-hidden lg:grid lg:h-full lg:grid-cols-[24rem_minmax(0,1fr)]'
+    >
+      <h1 className='sr-only'>{t('Map of reports', 'Map of reports')}</h1>
 
-      {role !== 'admin' && (
-        <section className='rounded-4xl p-6 wallet'>
-          <h2 className='text-2xl leading-tight font-bold'>
-            {t('Did you see a problem?', 'You see any wahala?')}
-          </h2>
-          <p className='mt-1 opacity-90'>
-            {t(
-              'Tell us in four short steps. Voters never see your name.',
-              'Tell us for four short steps. Voters no go see your name.'
-            )}
-          </p>
-          <Button
-            asChild
-            size='lg'
-            className='mt-5 h-14 w-full bg-sun text-base font-bold text-black hover:bg-sun/90 sm:w-auto sm:px-8'
+      {!isPhone && (
+        <div className='flex min-h-0 flex-col border-e bg-card'>
+          <div className='border-b p-4'>{controls}</div>
+          <div
+            data-testid='home-panel'
+            className='min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8'
           >
-            <Link to='/report' data-testid='home-report'>
-              <Megaphone className='size-5' />
-              {t('Report a problem', 'Report wahala')}
-            </Link>
-          </Button>
-        </section>
-      )}
-
-      {role === 'observer' && (
-        <section aria-labelledby='observer-tools'>
-          <h2 id='observer-tools' className='text-xl font-bold'>
-            {t('Your observer work', 'Your observer work')}
-          </h2>
-          <div className='mt-3 grid grid-cols-3 gap-3'>
-            <Link to='/confirm' className={TILE}>
-              <TileText
-                icon={CheckCircle2}
-                name={t('Confirm reports', 'Confirm reports')}
-              />
-            </Link>
-            <Link to='/confirm' search={{ tab: 'checkin' }} className={TILE}>
-              <TileText icon={MapPinCheck} name={t('Check-In', 'Check-In')} />
-            </Link>
-            <Link to='/confirm' search={{ tab: 'dashboard' }} className={TILE}>
-              <TileText
-                icon={LayoutDashboard}
-                name={t('Dashboard', 'Dashboard')}
-              />
-            </Link>
+            {content}
           </div>
-        </section>
-      )}
-
-      {role === 'admin' && (
-        <section aria-labelledby='admin-tools'>
-          <h2 id='admin-tools' className='text-xl font-bold'>
-            {t('Team work', 'Team work')}
-          </h2>
-          <div className='mt-3 grid grid-cols-2 gap-3'>
-            <Link to='/admin' className={TILE}>
-              <TileText
-                icon={ShieldCheck}
-                name={t('All reports', 'All reports')}
-              />
-            </Link>
-            <Link to='/confirm' search={{ tab: 'dashboard' }} className={TILE}>
-              <TileText
-                icon={LayoutDashboard}
-                name={t('Dashboard', 'Dashboard')}
-              />
-            </Link>
-          </div>
-        </section>
-      )}
-
-      <section aria-labelledby='latest-title'>
-        <div className='flex items-center justify-between gap-3'>
-          <h2 id='latest-title' className='text-xl font-bold'>
-            {t('Latest alerts', 'Latest alerts')}
-          </h2>
-          <Button asChild variant='ghost'>
-            <Link to='/alerts'>
-              {t('See all', 'See all')}
-              <ChevronRight />
-            </Link>
-          </Button>
         </div>
-        {alertsQuery.isError ? (
-          <p
-            role='alert'
-            className='mt-2 rounded-3xl border border-destructive p-4'
+      )}
+
+      <div className='max-lg:absolute max-lg:inset-0 lg:relative lg:min-h-0'>
+        <LeafletMap
+          className='h-full'
+          pins={pins}
+          selectedId={selectedId}
+          onSelect={open}
+          cover={cover}
+          focus={focus}
+        />
+        {!(isPhone && selectedId) && <MapLegend bottom={cover.bottom + 28} />}
+        <Button
+          type='button'
+          size='icon'
+          variant='outline'
+          data-testid='locate-button'
+          aria-label={
+            here || !myUnit
+              ? t('Show where I am', 'Show where I dey')
+              : t('Show my polling unit', 'Show my polling unit')
+          }
+          onClick={() => {
+            if (from) {
+              const { latitude, longitude } = from
+              setFocus({ latitude, longitude, at: Date.now() })
+            } else setPrimerOpen(true)
+          }}
+          style={{ bottom: cover.bottom + 28 }}
+          className='absolute right-4 z-10 border-border shadow-float'
+        >
+          <LocateFixed className='size-5' />
+        </Button>
+      </div>
+
+      {isPhone && (
+        <>
+          <div
+            className='absolute inset-x-4 z-10'
+            style={{ top: controlsTop, height: CONTROLS_HEIGHT }}
           >
-            {plainError(alertsQuery.error, t)}
-          </p>
-        ) : alertsQuery.isSuccess && !alerts.length ? (
-          <p className='mt-2 rounded-3xl border glass bg-card p-4'>
-            {t('No alert now.', 'No alert now.')}
-          </p>
-        ) : (
-          <ul className='mt-2 space-y-3'>
-            {alerts.map((alert) => (
-              <li
-                key={`${alert.alert_type}-${alert.id}`}
-                data-testid='home-alert'
-                className='space-y-2 rounded-3xl border glass bg-card p-4'
-              >
-                <div className='flex flex-wrap items-center gap-2'>
-                  {alert.alert_type === 'all_clear' ? (
-                    <Badge className='bg-emerald-700 text-white'>
-                      <CheckCircle2 />
-                      ALL-CLEAR
-                    </Badge>
-                  ) : (
-                    <>
-                      <Badge className='bg-sun text-black'>
-                        <BellRing />
-                        ALERT
-                      </Badge>
-                      {alert.danger_level && (
-                        <DangerBadge level={alert.danger_level} />
-                      )}
-                    </>
-                  )}
-                </div>
-                <p className='font-bold'>{alert.polling_unit_name}</p>
-                <p lang={alert.lang}>{alert.text}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            {controls}
+          </div>
+          <MapSheet
+            label={t('Reports', 'Reports')}
+            stop={stop}
+            heights={heights}
+            onStop={(next) => setStops((old) => ({ ...old, [mode]: next }))}
+            contentKey={`${mode}:${selectedId}`}
+          >
+            {content}
+          </MapSheet>
+        </>
+      )}
 
-      <MyReports />
-
-      <section aria-labelledby='help-title'>
-        <h2 id='help-title' className='text-xl font-bold'>
-          {t('For voting day', 'For voting day')}
-        </h2>
-        <div className='mt-3 grid grid-cols-3 gap-3'>
-          <Link to='/map' className={TILE}>
-            <TileText
-              icon={MapPin}
-              name={t('Polling unit map', 'Polling unit map')}
-            />
-          </Link>
-          <Link to='/help' hash='checklist' className={TILE}>
-            <TileText
-              icon={ListChecks}
-              name={t('My checklist', 'My checklist')}
-            />
-          </Link>
-          <Link to='/help' hash='questions' className={TILE}>
-            <TileText icon={HelpCircle} name={t('Voter help', 'Voter help')} />
-          </Link>
-        </div>
-      </section>
+      <LocationPrimer
+        open={primerOpen}
+        onOpenChange={setPrimerOpen}
+        onAllow={locate}
+      />
     </div>
   )
 }
