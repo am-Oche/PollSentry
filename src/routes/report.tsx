@@ -23,7 +23,6 @@ import {
 } from '@/stores/report-draft-store'
 import { createReport, getPollingUnits } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
-import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
 import { AuthDialog } from '@/components/auth-dialog'
@@ -139,6 +138,11 @@ function ReportScreen() {
   const step = guide ? wanted : allowedStep(wanted, draft)
   const at = order.indexOf(step)
   const { unit, category, severity } = draft
+  // Back slides the other way
+  const [moved, setMoved] = useState({ at, way: '' })
+  if (moved.at !== at) {
+    setMoved({ at, way: at > moved.at ? 'ps-forward' : 'ps-back' })
+  }
   const started = draft !== EMPTY_DRAFT && (category || unit || draft.words)
 
   useEffect(() => {
@@ -214,17 +218,12 @@ function ReportScreen() {
     onSuccess: async (res) => {
       void queryClient.invalidateQueries({ queryKey: ['reports'] })
       void queryClient.invalidateQueries({ queryKey: ['incidents'] })
-      toast.success(
-        t(
-          'Report sent. A different person must confirm it now.',
-          'Report don go. Another person must confirm am now.'
-        )
-      )
       // The private code travels after '#', which browsers never send to a server
       await navigate({
         to: '/my-report/$id',
         params: { id: res.report.id },
         hash: res.withdraw_code,
+        state: { justSent: true },
         replace: true,
       })
       clear()
@@ -351,10 +350,12 @@ function ReportScreen() {
         </div>
         <div aria-hidden className='grid grid-cols-4 gap-1'>
           {order.map((name, i) => (
-            <span
-              key={name}
-              className={cn('h-1', i <= at ? 'bg-primary' : 'bg-border')}
-            />
+            <span key={name} className='h-1 bg-border'>
+              <span
+                className='ps-grow block h-full bg-primary'
+                style={{ '--grow-x': i <= at ? 1 : 0 } as React.CSSProperties}
+              />
+            </span>
           ))}
         </div>
         <h2
@@ -367,44 +368,50 @@ function ReportScreen() {
         </h2>
       </div>
 
-      {step === 'picture' && (
-        <ReportProblemStep
-          category={category}
-          severity={severity}
-          onCategory={(picked) => answer({ category: picked })}
-          onSeverity={(picked) => answer({ severity: picked })}
-          showNext={!guide}
-        />
-      )}
+      <div key={step} className={moved.way}>
+        {step === 'picture' && (
+          <ReportProblemStep
+            category={category}
+            severity={severity}
+            onCategory={(picked) => answer({ category: picked })}
+            onSeverity={(picked) => answer({ severity: picked })}
+            showNext={!guide}
+          />
+        )}
 
-      {step === 'unit' && (
-        <ReportUnitStep
-          selected={unit}
-          onSelect={(picked) => answer({ unit: picked })}
-        >
-          {unit && category && !guide && (
-            <AlreadyReported unit={unit} category={category} onJoined={clear} />
-          )}
-        </ReportUnitStep>
-      )}
+        {step === 'unit' && (
+          <ReportUnitStep
+            selected={unit}
+            onSelect={(picked) => answer({ unit: picked })}
+          >
+            {unit && category && !guide && (
+              <AlreadyReported
+                unit={unit}
+                category={category}
+                onJoined={clear}
+              />
+            )}
+          </ReportUnitStep>
+        )}
 
-      {step === 'proof' && (
-        <ReportProofStep
-          draft={draft}
-          onChange={answer}
-          recording={recording}
-          onRecording={setRecording}
-        />
-      )}
+        {step === 'proof' && (
+          <ReportProofStep
+            draft={draft}
+            onChange={answer}
+            recording={recording}
+            onRecording={setRecording}
+          />
+        )}
 
-      {step === 'send' && (
-        <ReportCheckStep
-          draft={draft}
-          whatHappened={whatHappened}
-          onChange={answer}
-          onFix={(name) => open(name, true)}
-        />
-      )}
+        {step === 'send' && (
+          <ReportCheckStep
+            draft={draft}
+            whatHappened={whatHappened}
+            onChange={answer}
+            onFix={(name) => open(name, true)}
+          />
+        )}
+      </div>
 
       <ReportBar
         problem={problem?.step === step ? problem.text : ''}

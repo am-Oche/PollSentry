@@ -56,6 +56,18 @@ export function pinPulse(incident: {
   return DANGER_LOOK[incident.danger_level].bg
 }
 
+/** Broken edge while nobody confirmed it, a still green tick after the All-Clear */
+export function pinState(incident: {
+  status: ReportStatus
+  has_all_clear: boolean
+}): 'open' | 'over' | undefined {
+  if (incident.has_all_clear) return 'over'
+  return incident.status === 'reported' ||
+    incident.status === 'rejection_pending_review'
+    ? 'open'
+    : undefined
+}
+
 /** Which pin lies on top: live alert, confirmed, not confirmed, finished */
 export function pinPriority(incident: {
   status: ReportStatus

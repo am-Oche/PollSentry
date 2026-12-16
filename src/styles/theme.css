@@ -1,5 +1,10 @@
 :root {
   color-scheme: light;
+  --t-press: 140ms;
+  --t-fast: 180ms;
+  --t-standard: 240ms;
+  --t-sheet: 320ms;
+  --t-exit: 160ms;
   --radius: 0.5rem;
   --background: #fafaf7;
   --foreground: #17201b;
@@ -92,6 +97,16 @@
   --chart-3: #a9b5ad;
   --chart-4: #e8b84f;
   --chart-5: #eef2ef;
+}
+
+/* Motion. Slow enough to see, never slower than 400ms, never a bounce. */
+@theme {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: var(--ease-out);
+  --animate-pulse: ps-breathe 1.8s var(--ease-in-out) infinite;
 }
 
 @theme inline {

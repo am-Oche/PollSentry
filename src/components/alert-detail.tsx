@@ -1,5 +1,6 @@
+import { Link } from '@tanstack/react-router'
 import { CATEGORY_WORDS } from '@/data/labels'
-import { BellRing, CheckCircle2, Eye, Share2, Volume2 } from 'lucide-react'
+import { BellRing, CheckCircle2, Eye, Map, Share2, Volume2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   formatReportCount,
@@ -16,18 +17,26 @@ import { useWitness } from '@/hooks/use-witness'
 import { Button } from '@/components/ui/button'
 import { DangerBadge } from '@/components/danger-badge'
 import { Facts } from '@/components/facts'
+import { Lifecycle } from '@/components/lifecycle'
 import { NoticeBox } from '@/components/notice-box'
 
 interface AlertDetailProps {
   alert: PublicAlert
   /** The All-Clear for the same report, when this is the first alert */
   allClear?: PublicAlert
+  /** The first alert, when this is the All-Clear */
+  first?: PublicAlert
   /** The problem on the map, for when it was first reported */
   incident?: IncidentSummary
 }
 
 /** One alert or All-Clear, opened. Never a name, phone number or original photo. */
-export function AlertDetail({ alert, allClear, incident }: AlertDetailProps) {
+export function AlertDetail({
+  alert,
+  allClear,
+  first,
+  incident,
+}: AlertDetailProps) {
   const { lang, t } = useLanguage()
   const witness = useWitness()
   const isAllClear = alert.alert_type === 'all_clear'
@@ -87,7 +96,7 @@ export function AlertDetail({ alert, allClear, incident }: AlertDetailProps) {
         {alert.text}
       </p>
 
-      <div className='mt-6 flex flex-wrap gap-2 max-sm:[&>button]:flex-1'>
+      <div className='mt-6 flex flex-wrap gap-2 max-sm:[&>*]:flex-1'>
         {!isAllClear && (
           <Button
             type='button'
@@ -125,6 +134,14 @@ export function AlertDetail({ alert, allClear, incident }: AlertDetailProps) {
             {t('Hear this alert', 'Hear this alert')}
           </Button>
         )}
+        {incident && (
+          <Button asChild variant='outline'>
+            <Link to='/home' search={{ report: alert.report_id }}>
+              <Map />
+              {t('See on map', 'See am for map')}
+            </Link>
+          </Button>
+        )}
         <Button
           type='button'
           variant='outline'
@@ -137,16 +154,28 @@ export function AlertDetail({ alert, allClear, incident }: AlertDetailProps) {
         </Button>
       </div>
 
+      {incident && (
+        <Lifecycle
+          className='mt-8'
+          reported={incident.first_reported_at}
+          confirmed={{ done: true }}
+          alerted={{
+            done: true,
+            at: isAllClear ? first?.created_at : alert.created_at,
+          }}
+          allClear={{
+            done: isAllClear || Boolean(allClear),
+            at: isAllClear ? alert.created_at : allClear?.created_at,
+          }}
+        />
+      )}
+
       <h3 className='mt-8 text-lg font-bold'>
         {t('How we know this', 'How we take know')}
       </h3>
       <Facts
         className='mt-2 border-y'
         items={[
-          incident && {
-            name: t('First reported', 'First report'),
-            value: fullTime(incident.first_reported_at),
-          },
           {
             name: t('Reports', 'Reports'),
             value: formatReportCount(alert.report_count ?? 1, lang),
@@ -164,10 +193,6 @@ export function AlertDetail({ alert, allClear, incident }: AlertDetailProps) {
               ? t('All-Clear sent', 'All-Clear don go')
               : t('Alert sent', 'Alert don go'),
             value: fullTime(alert.created_at),
-          },
-          allClear && {
-            name: t('All-Clear sent', 'All-Clear don go'),
-            value: fullTime(allClear.created_at),
           },
           {
             name: t('Saw it too', 'See am too'),

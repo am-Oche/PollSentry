@@ -35,6 +35,19 @@ export function groupPins<T extends PinSpot>(
   return groups
 }
 
+const DANGER_ORDER = ['Low', 'Medium', 'High', 'Critical']
+
+/** Confirmed problems that are still on in this group, and the most serious of them */
+export function liveInGroup<T extends { pulse?: string; word: string }>(
+  group: T[]
+): { live: number; worst?: T } {
+  const live = group.filter((pin) => pin.pulse)
+  const [worst] = [...live].sort(
+    (a, b) => DANGER_ORDER.indexOf(b.word) - DANGER_ORDER.indexOf(a.word)
+  )
+  return { live: live.length, worst }
+}
+
 /** More than one place in it, so a tap can zoom in and pull it apart */
 export const isCluster = (group: PinSpot[]) =>
   group.some((pin) => pin.x !== group[0].x || pin.y !== group[0].y)

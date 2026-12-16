@@ -42,6 +42,9 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// iPhones show the pressed look of a button only when the page listens for touches
+document.addEventListener('touchstart', () => {}, { passive: true })
+
 // Load the other pages' code early. If the network drops later, a tap on the
 // menu still opens the page and its own "no internet" message.
 window.addEventListener('load', () => {

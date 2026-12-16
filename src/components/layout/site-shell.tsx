@@ -1,4 +1,4 @@
-import { Link, Outlet } from '@tanstack/react-router'
+import { Link, Outlet, useLocation } from '@tanstack/react-router'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { ThemeSwitch } from '@/components/theme-switch'
 export function SiteShell() {
   const { t } = useLanguage()
   const { user } = useSession()
+  const { pathname } = useLocation()
   return (
     <>
       <SkipToMain />
@@ -43,7 +44,9 @@ export function SiteShell() {
         <OfflineStrip />
       </header>
       <main id='content' className='mx-auto max-w-[70rem] px-4'>
-        <Outlet />
+        <div key={pathname} className='ps-page'>
+          <Outlet />
+        </div>
       </main>
       <footer className='mt-12 border-t'>
         <div className='mx-auto flex max-w-[70rem] flex-col gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between'>

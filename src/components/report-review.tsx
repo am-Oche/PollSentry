@@ -6,7 +6,6 @@ import { REPORT_STATUS } from '@/data/report-status'
 import {
   Ban,
   BellRing,
-  Check,
   CheckCircle2,
   Eye,
   FileSearch,
@@ -32,10 +31,12 @@ import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Lifecycle } from '@/components/lifecycle'
 import { LoadingRows, LoadProblem } from '@/components/load-problem'
 import { NoticeBox } from '@/components/notice-box'
 import { NoticeSource } from '@/components/notice-source'
 import { PhotoVerifyButton } from '@/components/photo-verify'
+import { StageMark } from '@/components/stage-mark'
 import { AllClearBadge, StatusBadge } from '@/components/status-badge'
 
 function Step({
@@ -58,25 +59,9 @@ function Step({
         state === 'locked' && 'text-muted-foreground'
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          'flex size-8 shrink-0 items-center justify-center rounded-full border text-sm font-semibold',
-          {
-            done: 'border-primary bg-primary text-primary-foreground',
-            now: 'border-2 border-primary text-brand',
-            locked: 'border-input',
-          }[state]
-        )}
-      >
-        {state === 'done' ? (
-          <Check className='size-4' />
-        ) : state === 'locked' ? (
-          <Lock className='size-4' />
-        ) : (
-          number
-        )}
-      </span>
+      <StageMark state={state === 'locked' ? 'later' : state}>
+        {state === 'locked' ? <Lock className='size-4' /> : number}
+      </StageMark>
       <div className='min-w-0 flex-1 space-y-3'>
         <h3 className='pt-0.5 text-lg leading-snug font-bold'>{title}</h3>
         {children}
@@ -111,8 +96,13 @@ export function ReportReview({ reportId }: { reportId: string }) {
 
   // The server decides. This only sends the request and shows its answer.
   const action = useMutation({
-    mutationFn: ({ send }: { send: () => Promise<unknown>; done: string }) =>
-      send(),
+    mutationFn: ({
+      send,
+    }: {
+      name: 'confirm' | 'reject' | 'notice' | 'alert' | 'all-clear'
+      send: () => Promise<unknown>
+      done: string
+    }) => send(),
     onSuccess: (_, { done }) => {
       for (const key of ['reports', 'incidents', 'report', 'alerts', 'admin']) {
         queryClient.invalidateQueries({ queryKey: [key] })
@@ -122,6 +112,9 @@ export function ReportReview({ reportId }: { reportId: string }) {
     },
     onError: (err) => toast.error(plainError(err, t)),
   })
+
+  const busy = (name: string) =>
+    action.isPending && action.variables.name === name
 
   if (detailQuery.isError && !detailQuery.data) {
     return (
@@ -136,7 +129,8 @@ export function ReportReview({ reportId }: { reportId: string }) {
     return <LoadingRows rows={4} />
   }
 
-  const { report, notice_check, all_clear, confirmations } = detailQuery.data
+  const { report, notice_check, alert, all_clear, confirmations } =
+    detailQuery.data
   const isObserver = role === 'observer'
   const isOwn = Boolean(user && report.reporter_id === user.id)
   const { status } = report
@@ -165,7 +159,9 @@ export function ReportReview({ reportId }: { reportId: string }) {
   return (
     <article data-testid='report-review' data-report={report.id}>
       <header>
-        {cleared ? <AllClearBadge /> : <StatusBadge status={status} />}
+        <div key={cleared ? 'over' : status} className='ps-fade'>
+          {cleared ? <AllClearBadge /> : <StatusBadge status={status} />}
+        </div>
         <h2
           data-testid='review-place'
           className='mt-2 text-2xl leading-tight font-bold break-words'
@@ -192,6 +188,19 @@ export function ReportReview({ reportId }: { reportId: string }) {
           </p>
         )}
       </header>
+
+      {!closed && (
+        <Lifecycle
+          className='mt-5'
+          reported={report.created_at}
+          confirmed={{
+            done: confirmed,
+            at: confirmations.map((c) => c.created_at).sort()[0],
+          }}
+          alerted={{ done: status === 'alerted', at: alert?.created_at }}
+          allClear={{ done: cleared, at: all_clear?.created_at }}
+        />
+      )}
 
       {group.length > 1 && (
         <nav
@@ -304,6 +313,17 @@ export function ReportReview({ reportId }: { reportId: string }) {
           {(status === 'reported' ||
             (status === 'confirmed' && canConfirm)) && (
             <>
+              {canConfirm && (
+                <p
+                  data-testid='different-observer'
+                  className='text-muted-foreground'
+                >
+                  {t(
+                    'Somebody else sent this report, so you can confirm it.',
+                    'Na another person send this report, so you fit confirm am.'
+                  )}
+                </p>
+              )}
               <Label htmlFor='confirm-note'>
                 {t('Your note (optional)', 'Your note (if you want)')}
               </Label>
@@ -325,22 +345,29 @@ export function ReportReview({ reportId }: { reportId: string }) {
                 data-testid='confirm-button'
                 className='w-full'
                 disabled={!canConfirm || action.isPending}
+                busy={busy('confirm')}
                 onClick={() =>
                   action.mutate({
+                    name: 'confirm',
                     send: () =>
                       confirmReport(
                         reportId,
                         { note: note.trim() || undefined },
                         token
                       ),
-                    done: t('Report confirmed.', 'Report don confirm.'),
+                    done: t(
+                      'Confirmed. No alert has gone out yet.',
+                      'E don confirm. Alert never go out yet.'
+                    ),
                   })
                 }
               >
                 <CheckCircle2 />
-                {confirmed
-                  ? t('I confirm it too', 'I confirm am too')
-                  : t('Yes, it is true', 'Yes, na true')}
+                {busy('confirm')
+                  ? t('Confirming...', 'Dey confirm...')
+                  : confirmed
+                    ? t('I confirm it too', 'I confirm am too')
+                    : t('Yes, it is true', 'Yes, na true')}
               </Button>
             </>
           )}
@@ -380,8 +407,10 @@ export function ReportReview({ reportId }: { reportId: string }) {
                   variant='destructive'
                   data-testid='reject-button'
                   disabled={reason.trim().length < 3 || action.isPending}
+                  busy={busy('reject')}
                   onClick={() =>
                     action.mutate({
+                      name: 'reject',
                       send: () =>
                         rejectReport(
                           reportId,
@@ -426,17 +455,21 @@ export function ReportReview({ reportId }: { reportId: string }) {
             data-testid='notice-button'
             className={notice_check ? '-ms-3 px-3' : 'w-full'}
             disabled={!canCheckNotice || action.isPending}
+            busy={busy('notice')}
             onClick={() =>
               action.mutate({
+                name: 'notice',
                 send: () => runNoticeCheck(reportId, {}, token),
                 done: t('Notice check is done.', 'Notice check don finish.'),
               })
             }
           >
             <FileSearch />
-            {notice_check
-              ? t('Check again', 'Check again')
-              : t('Run notice check', 'Run notice check')}
+            {busy('notice')
+              ? t('Checking...', 'Dey check...')
+              : notice_check
+                ? t('Check again', 'Check again')
+                : t('Run notice check', 'Run notice check')}
           </Button>
         </Step>
 
@@ -474,8 +507,10 @@ export function ReportReview({ reportId }: { reportId: string }) {
                 data-testid='alert-button'
                 className='w-full'
                 disabled={!canAlert || action.isPending}
+                busy={busy('alert')}
                 onClick={() =>
                   action.mutate({
+                    name: 'alert',
                     send: () => createAlert(reportId, {}, token),
                     done: t(
                       'Alert sent. Voters can see it now.',
@@ -485,7 +520,9 @@ export function ReportReview({ reportId }: { reportId: string }) {
                 }
               >
                 <BellRing />
-                {t('Send alert to voters', 'Send alert give voters')}
+                {busy('alert')
+                  ? t('Sending alert...', 'Alert dey go...')
+                  : t('Send alert to voters', 'Send alert give voters')}
               </Button>
             </>
           )}
@@ -527,15 +564,19 @@ export function ReportReview({ reportId }: { reportId: string }) {
                   data-testid='send-all-clear-button'
                   className='w-full'
                   disabled={!canClear || action.isPending}
+                  busy={busy('all-clear')}
                   onClick={() =>
                     action.mutate({
+                      name: 'all-clear',
                       send: () => sendAllClear(reportId, token),
                       done: t('All-Clear sent.', 'All-Clear don go.'),
                     })
                   }
                 >
                   <CheckCircle2 />
-                  {t('Send All-Clear', 'Send All-Clear')}
+                  {busy('all-clear')
+                    ? t('Sending All-Clear...', 'All-Clear dey go...')
+                    : t('Send All-Clear', 'Send All-Clear')}
                 </Button>
               </>
             )

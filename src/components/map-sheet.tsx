@@ -11,11 +11,14 @@ import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 
 const HANDLE = 28
+const SETTLE = { duration: 0.3, ease: [0.23, 1, 0.32, 1] as const }
 
 interface MapSheetProps {
   label: string
   stop: SheetStop
   heights: Record<SheetStop, number>
+  /** The menu floats over the end of the sheet. This much lies under it. */
+  foot: number
   onStop: (stop: SheetStop) => void
   /** Changes when the sheet shows something else: it starts at the top again */
   contentKey: string
@@ -27,6 +30,7 @@ export function MapSheet({
   label,
   stop,
   heights,
+  foot,
   onStop,
   contentKey,
   children,
@@ -42,19 +46,11 @@ export function MapSheet({
   const target = heights.full - heights[stop]
 
   function settle(to: number) {
-    animate(
-      y,
-      to,
-      still ? { duration: 0 } : { duration: 0.25, ease: 'easeOut' }
-    )
+    animate(y, to, still ? { duration: 0 } : SETTLE)
   }
 
   useEffect(() => {
-    const run = animate(
-      y,
-      target,
-      still ? { duration: 0 } : { duration: 0.25, ease: 'easeOut' }
-    )
+    const run = animate(y, target, still ? { duration: 0 } : SETTLE)
     return () => run.stop()
   }, [y, target, still])
 
@@ -78,7 +74,7 @@ export function MapSheet({
       dragConstraints={{ top: 0, bottom: heights.full - heights.peek }}
       dragElastic={0.04}
       dragMomentum={false}
-      style={{ y, height: heights.full }}
+      style={{ y, height: heights.full + foot }}
       onDragStart={() => {
         draggedRef.current = true
         setDragging(true)
@@ -125,13 +121,12 @@ export function MapSheet({
         onPointerDown={stop === 'peek' ? startDrag : undefined}
         // Only as tall as the part on the screen, so the last card can be reached
         style={{
-          height: (dragging ? heights.full : heights[stop]) - HANDLE,
+          height: (dragging ? heights.full : heights[stop]) - HANDLE + foot,
+          paddingBottom: foot + 16,
         }}
         className={cn(
           'min-h-0 overscroll-contain px-4',
-          stop === 'peek'
-            ? 'touch-none overflow-hidden'
-            : 'overflow-y-auto pb-10'
+          stop === 'peek' ? 'touch-none overflow-hidden' : 'overflow-y-auto'
         )}
       >
         {children}

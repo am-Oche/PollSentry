@@ -11,7 +11,7 @@ import {
   type PublicAlert,
 } from '@/lib/api'
 import { shareAlert } from '@/lib/share-alert'
-import { fullTime, timeAgo } from '@/lib/time-ago'
+import { timeAgo } from '@/lib/time-ago'
 import { useLanguage } from '@/context/language-provider'
 import { useAllGoodWords } from '@/hooks/use-all-good-words'
 import { useSession } from '@/hooks/use-session'
@@ -20,11 +20,13 @@ import { Button } from '@/components/ui/button'
 import { CategoryIcon } from '@/components/category-icon'
 import { DangerBadge } from '@/components/danger-badge'
 import { Facts } from '@/components/facts'
+import { Lifecycle } from '@/components/lifecycle'
 
 interface PlaceDetailProps {
   incident?: IncidentSummary
   unit?: PollingUnit
   alert?: PublicAlert
+  allClear?: PublicAlert
   onClose: () => void
   headingRef: React.Ref<HTMLHeadingElement>
 }
@@ -34,6 +36,7 @@ export function PlaceDetail({
   incident,
   unit,
   alert,
+  allClear,
   onClose,
   headingRef,
 }: PlaceDetailProps) {
@@ -112,6 +115,21 @@ export function PlaceDetail({
             </span>
           </div>
           <p className='mt-3'>{incident.what_happened}</p>
+          {canWitness && (
+            <Lifecycle
+              className='mt-4'
+              reported={incident.first_reported_at}
+              confirmed={{ done: incident.confirmed_count > 0 }}
+              alerted={{
+                done: incident.status === 'alerted',
+                at: alert?.created_at,
+              }}
+              allClear={{
+                done: incident.has_all_clear,
+                at: allClear?.created_at,
+              }}
+            />
+          )}
           {incident.status === 'reported' && (
             <p className='mt-2 text-sm text-muted-foreground'>
               {t(
@@ -154,10 +172,12 @@ export function PlaceDetail({
                 type='button'
                 variant='outline'
                 className='min-w-0 flex-1 px-3'
-                onClick={() => void shareAlert(alert, t)}
+                onClick={() => void shareAlert(allClear ?? alert, t)}
               >
                 <Share2 />
-                {t('Share alert', 'Share alert')}
+                {allClear
+                  ? t('Share All-Clear', 'Share All-Clear')
+                  : t('Share alert', 'Share alert')}
               </Button>
             )}
           </div>
@@ -184,10 +204,6 @@ export function PlaceDetail({
             testId: 'map-incident-report-count',
           },
           incident && {
-            name: t('First reported', 'First report'),
-            value: fullTime(incident.first_reported_at),
-          },
-          incident && {
             name: t('Confirmations', 'Who confirm am'),
             value: t(
               `${incident.confirmed_count}, only from observers who did not report it`,
@@ -202,13 +218,6 @@ export function PlaceDetail({
                 : incident.notice_check_status === 'unverified'
                   ? t('Unverified', 'Unverified')
                   : t('Not checked yet', 'Never check'),
-          },
-          alert && {
-            name:
-              alert.alert_type === 'all_clear'
-                ? t('All-Clear sent', 'All-Clear don go')
-                : t('Alert sent', 'Alert don go'),
-            value: fullTime(alert.created_at),
           },
           incident && {
             name: t('Saw it too', 'See am too'),

@@ -14,6 +14,7 @@ import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { DemoBar } from '@/components/demo/demo-bar'
 import { DemoTour } from '@/components/demo/demo-tour'
+import { AlertArrival } from '@/components/layout/alert-arrival'
 import { ApiStatus } from '@/components/layout/api-status'
 import { BrandLink } from '@/components/layout/brand-link'
 import { LangToggle } from '@/components/layout/lang-switch'
@@ -117,6 +118,9 @@ export function AppShell() {
 
   const tabs = phoneTabs(role)
   const activeTab = activePhoneTab(pathname, role)
+  /** Which of the five places is lit. REPORT is a button, so it has no light. */
+  const tabAt = tabs.findIndex(({ url }) => url === activeTab)
+  const slot = tabAt < 2 ? tabAt : tabAt + 1
   /** Laptop: people who work through a queue get a side menu, voters a top bar */
   const worksHere = role === 'observer' || role === 'admin'
   /** The map fills the screen and does its own scrolling */
@@ -138,13 +142,13 @@ export function AppShell() {
   const phoneTab = (tab: NavItem) => {
     const active = tab.url === activeTab
     return (
-      <li key={tab.url} className='min-w-0'>
+      <li key={tab.url} className='relative min-w-0'>
         <Link
           to={tab.url}
           aria-label={countWords(tab.url)}
           aria-current={active ? 'page' : undefined}
           className={cn(
-            'flex h-16 flex-col items-center justify-center gap-1 text-xs whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset',
+            'flex h-14 press flex-col items-center justify-center gap-0.5 rounded-full text-xs whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring',
             active ? 'font-semibold text-brand' : 'text-muted-foreground'
           )}
         >
@@ -192,7 +196,7 @@ export function AppShell() {
                   <Link
                     to={item.url}
                     aria-label={countWords(item.url)}
-                    className='flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground outline-none hover:bg-border/50 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring'
+                    className='flex min-h-11 press-row items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground outline-none hover:bg-border/50 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring'
                     activeProps={{
                       className:
                         'bg-sidebar-accent font-semibold !text-sidebar-accent-foreground',
@@ -259,7 +263,7 @@ export function AppShell() {
                       <Link
                         to={item.url}
                         aria-label={countWords(item.url)}
-                        className='flex items-center gap-2 border-y-2 border-transparent px-3 text-sm whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+                        className='flex items-center gap-2 border-y-2 border-transparent px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
                         activeProps={{
                           className:
                             '!border-b-primary font-semibold !text-brand',
@@ -290,6 +294,7 @@ export function AppShell() {
           </div>
           {demo && <DemoBar />}
           <OfflineStrip />
+          <AlertArrival />
         </header>
 
         <main
@@ -297,34 +302,63 @@ export function AppShell() {
           className={cn(
             isMap
               ? 'lg:min-h-0 lg:flex-1'
-              : '@container/content mx-auto px-4 pt-6 pb-28 lg:pb-12',
+              : '@container/content mx-auto px-4 pt-6 pb-32 lg:pb-12',
             !isMap && (worksHere ? 'max-w-[90rem] lg:px-8' : 'max-w-[70rem]'),
             !isMap && tourOpen && 'pb-96 lg:pb-96'
           )}
         >
-          <Outlet />
+          {/* Map and report hold fixed bars: those pages only fade, they never move */}
+          <div
+            key={pathname}
+            className={cn(
+              isMap || isReporting ? 'ps-fade' : 'ps-page',
+              isMap && 'lg:h-full'
+            )}
+          >
+            <Outlet />
+          </div>
         </main>
       </div>
 
       {demo && <DemoTour />}
 
+      {/* Phone: the page ends behind the floating menu, no words show under it */}
+      {!isReporting && (
+        <div
+          aria-hidden
+          className={cn(
+            'fixed inset-x-0 bottom-0 z-35 h-[calc(2.5rem+env(safe-area-inset-bottom))] lg:hidden',
+            isMap || tourOpen ? 'bg-popover' : 'bg-background'
+          )}
+        />
+      )}
       {/* Phone: bottom bar */}
       <nav
         aria-label={t('Main menu', 'Main menu')}
         data-testid='bottom-nav'
         className={cn(
-          'fixed inset-x-0 bottom-0 z-40 border-t bg-popover pb-[env(safe-area-inset-bottom)] lg:hidden',
+          'fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-lg rounded-full p-1 floating lg:hidden',
           isReporting && 'hidden'
         )}
       >
-        <ul className='mx-auto grid max-w-lg grid-cols-5'>
+        <ul className='relative grid grid-cols-5'>
+          {/* Slides to the page you are on. The words and the bold icon say it too. */}
+          <li
+            role='presentation'
+            data-testid='nav-indicator'
+            className={cn(
+              'absolute inset-y-0 start-0 w-1/5 rounded-full bg-secondary transition-[translate,opacity] duration-(--t-standard) ease-in-out',
+              slot < 0 && 'opacity-0'
+            )}
+            style={{ translate: `${Math.max(slot, 0) * 100}%` }}
+          />
           {tabs.slice(0, 2).map(phoneTab)}
-          <li className='min-w-0'>
+          <li className='relative min-w-0'>
             <Link
               to='/report'
               data-testid='home-report'
               aria-current={activeTab === '/report' ? 'page' : undefined}
-              className='flex h-16 flex-col items-center justify-center gap-1 text-xs font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+              className='flex h-14 press flex-col items-center justify-center gap-0.5 rounded-full text-xs font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
             >
               {/* Stands a little above the bar. Every page keeps room for it. */}
               <span className='-mt-6 flex size-12 items-center justify-center rounded-full border-4 border-popover bg-sun text-sun-foreground'>

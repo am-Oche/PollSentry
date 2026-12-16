@@ -193,11 +193,8 @@ export function ObserverCheckIn() {
           size='lg'
           className='w-full'
           data-testid='observer-checkin-button'
-          disabled={
-            !unitCode ||
-            checkIn.isPending ||
-            active?.polling_unit_code === unitCode
-          }
+          disabled={!unitCode || active?.polling_unit_code === unitCode}
+          busy={checkIn.isPending}
           onClick={() => checkIn.mutate()}
         >
           <MapPinCheck />

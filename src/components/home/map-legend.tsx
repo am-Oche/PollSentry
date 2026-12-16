@@ -35,12 +35,22 @@ export function MapLegend({ bottom }: { bottom: number }) {
               <span
                 aria-hidden
                 className='size-4 rounded-full border border-foreground/40'
-                style={{ background: item.bg }}
+                style={{
+                  background: item.bg,
+                  // The same broken edge as the pin
+                  ...(item.edge && { border: `2px dashed ${item.edge}` }),
+                }}
               />
               {t(item.en, item.pcm)}
             </li>
           ))}
         </ul>
+        <p className='text-sm text-muted-foreground'>
+          {t(
+            'A slow ring means confirmed and still on. A green tick means All-Clear.',
+            'Slow ring mean say e don confirm and e still dey. Green tick mean All-Clear.'
+          )}
+        </p>
       </PopoverContent>
     </Popover>
   )

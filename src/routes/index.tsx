@@ -9,6 +9,7 @@ import { useLanguage } from '@/context/language-provider'
 import { useDemoControls } from '@/hooks/use-demo-controls'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
+import { LandingStory } from '@/components/landing-story'
 import { LanguageSelect } from '@/components/language-select'
 import { LeafletMap } from '@/components/leaflet-map'
 import { NoticeBox } from '@/components/notice-box'
@@ -79,8 +80,8 @@ function Hero() {
       <div>
         <h1 className='text-[1.75rem] text-display leading-tight font-bold text-balance lg:text-[2.5rem]'>
           {t(
-            'One person reports. Another person confirms. Voters know.',
-            'One person report. Another person confirm. Voters sabi.'
+            'A report is not an alert until a different observer confirms it.',
+            'Report no be alert until another observer confirm am.'
           )}
         </h1>
         <p className='mt-4 max-w-[48ch] text-muted-foreground'>
@@ -94,8 +95,17 @@ function Hero() {
         </div>
         <p className='mt-3 text-sm text-muted-foreground'>
           {t(
-            'The demo is free and needs no account. It uses sample data only.',
-            'Demo free, no need account. Na sample data only.'
+            'The demo takes about 2 minutes, with voice. Free, no account, sample data only.',
+            'Demo go take like 2 minutes, with voice. Free, no account, na sample data only.'
+          )}
+        </p>
+        <p
+          data-testid='independence'
+          className='mt-5 border-t pt-4 text-sm font-semibold'
+        >
+          {t(
+            'Independent. Not INEC. Not a political party.',
+            'We dey on our own. We no be INEC. We no be political party.'
           )}
         </p>
         {!user && (
@@ -110,7 +120,56 @@ function Hero() {
         )}
       </div>
 
-      <figure>
+      <LandingStory />
+    </section>
+  )
+}
+
+function HowItWorks() {
+  const { t } = useLanguage()
+  const steps = [
+    {
+      title: t('Report', 'Report'),
+      text: t(
+        'Choose the polling unit you are in. Tap a picture. Write, take a photo or record your voice.',
+        'Choose the polling unit wey you dey. Tap one picture. Write, snap photo or record your voice.'
+      ),
+    },
+    {
+      title: t('Confirm', 'Confirm'),
+      text: t(
+        'A different person, an observer, looks at it. They also check it against saved official notices.',
+        'Another person, one observer, go check am. Dem go also check am with official notice wey we save.'
+      ),
+    },
+    {
+      title: t('Alert', 'Alert'),
+      text: t(
+        'Voters see a short, calm message. When the problem is finished, they see an All-Clear.',
+        'Voters go see short calm message. When wahala finish, dem go see All-Clear.'
+      ),
+    },
+  ]
+  return (
+    <Section
+      id='how'
+      title={t('How it works', 'How e dey work')}
+      text={t(
+        'One person alone can never send an alert.',
+        'One person alone no fit ever send alert.'
+      )}
+    >
+      <ol className='grid gap-6 md:grid-cols-3 md:gap-0 md:divide-x'>
+        {steps.map(({ title, text }, i) => (
+          <li key={title} className='md:px-6 md:first:ps-0 md:last:pe-0'>
+            <h3 className='text-lg font-bold'>
+              <span className='text-brand tabular-nums'>{i + 1}.</span> {title}
+            </h3>
+            <p className='mt-1'>{text}</p>
+          </li>
+        ))}
+      </ol>
+      <figure className='mt-8'>
         <LeafletMap
           showWords
           pins={EXAMPLE_PINS}
@@ -130,69 +189,6 @@ function Hero() {
           </Link>
         </figcaption>
       </figure>
-    </section>
-  )
-}
-
-function HowItWorks() {
-  const { t } = useLanguage()
-  const steps = [
-    {
-      title: t('Report', 'Report'),
-      text: t(
-        'Choose the polling unit you are in. Tap a picture. Write, take a photo or record your voice.',
-        'Choose the polling unit wey you dey. Tap one picture. Write, snap photo or record your voice.'
-      ),
-      example: t(
-        'Ada reports that voting has not started.',
-        'Ada report say voting never start.'
-      ),
-    },
-    {
-      title: t('Confirm', 'Confirm'),
-      text: t(
-        'A different person, an observer, looks at it. They also check it against saved official notices.',
-        'Another person, one observer, go check am. Dem go also check am with official notice wey we save.'
-      ),
-      example: t(
-        'Musa, an observer, sees it too and confirms.',
-        'Musa, one observer, see am too and confirm.'
-      ),
-    },
-    {
-      title: t('Alert', 'Alert'),
-      text: t(
-        'Voters see a short, calm message. When the problem is finished, they see an All-Clear.',
-        'Voters go see short calm message. When wahala finish, dem go see All-Clear.'
-      ),
-      example: t(
-        'Voters get one calm alert. No names.',
-        'Voters get one calm alert. No name.'
-      ),
-    },
-  ]
-  return (
-    <Section
-      id='how'
-      title={t('How it works', 'How e dey work')}
-      text={t(
-        'One person alone can never send an alert.',
-        'One person alone no fit ever send alert.'
-      )}
-    >
-      <ol className='grid gap-6 md:grid-cols-3 md:gap-0 md:divide-x'>
-        {steps.map(({ title, text, example }, i) => (
-          <li key={title} className='md:px-6 md:first:ps-0 md:last:pe-0'>
-            <h3 className='text-lg font-bold'>
-              <span className='text-brand tabular-nums'>{i + 1}.</span> {title}
-            </h3>
-            <p className='mt-1'>{text}</p>
-            <p className='mt-2 text-sm text-muted-foreground'>
-              {t('Example:', 'Example:')} {example}
-            </p>
-          </li>
-        ))}
-      </ol>
     </Section>
   )
 }
@@ -398,6 +394,20 @@ function Safety() {
       text: t(
         'If no official notice matches a report, the app says “unverified”.',
         'If no official notice match the report, the app go talk “unverified”.'
+      ),
+    },
+    {
+      name: t('You keep your polling unit', 'You keep your polling unit'),
+      text: t(
+        'We never send a voter to another polling unit. You vote where you are registered.',
+        'We no dey ever send voter go another polling unit. You go vote where you register.'
+      ),
+    },
+    {
+      name: t('No election results', 'No election result'),
+      text: t(
+        'PollSentry does not count votes or show results. It only warns about problems.',
+        'PollSentry no dey count vote or show result. E dey only warn about wahala.'
       ),
     },
   ]

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAlertReadStore } from '@/stores/alert-read-store'
 import { getAlerts, getReports, type PublicAlert } from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
+import { REFRESH_MS } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 
 /** An alert and its All-Clear are two messages, so each has its own key */
@@ -15,6 +16,7 @@ export function usePublicAlerts() {
   return useQuery({
     queryKey: ['alerts', lang, 'all', demo, Boolean(token)],
     queryFn: () => getAlerts({ lang }, token),
+    refetchInterval: REFRESH_MS,
   })
 }
 
@@ -27,6 +29,7 @@ export function useNavCounts() {
     queryKey: ['reports', 'confirm-screen', demo, Boolean(token)],
     queryFn: () => getReports(undefined, token),
     enabled: role === 'observer',
+    refetchInterval: REFRESH_MS,
   })
   const alerts = (alertsQuery.data?.items ?? []).filter(
     (alert) => !read.includes(alertKey(alert))

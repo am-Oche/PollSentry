@@ -66,7 +66,7 @@ export function MyReports({ page = false }: { page?: boolean }) {
             <Link
               to='/my-report/$id'
               params={{ id: r.id }}
-              className='flex min-h-16 items-center gap-3 py-3 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+              className='flex min-h-16 press-row items-center gap-3 py-3 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
             >
               <span className='min-w-0 flex-1'>
                 <span className='block font-semibold'>

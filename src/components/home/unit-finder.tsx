@@ -91,7 +91,7 @@ export function UnitFinder({
               type='button'
               data-testid='finder-unit'
               onClick={() => onPick(unit)}
-              className='block w-full py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+              className='block w-full press-row py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
             >
               <span className='block font-semibold'>{unit.name}</span>
               <span className='block text-sm text-muted-foreground'>

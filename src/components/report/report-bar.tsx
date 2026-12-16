@@ -42,7 +42,7 @@ export function ReportBar({
         <p
           role='alert'
           data-testid='report-problem'
-          className='border-s-4 border-destructive ps-3 font-semibold text-destructive'
+          className='ps-fade border-s-4 border-destructive ps-3 font-semibold text-destructive'
         >
           {problem}
         </p>
@@ -64,10 +64,10 @@ export function ReportBar({
           size='lg'
           className='flex-1'
           data-testid='report-next'
-          disabled={sending}
+          busy={sending}
           onClick={onNext}
         >
-          {sending ? t('Sending...', 'Dey send...') : nextWords}
+          {sending ? t('Sending report...', 'Report dey go...') : nextWords}
           <NextIcon />
         </Button>
       </div>

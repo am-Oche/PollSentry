@@ -10,11 +10,12 @@ import {
   type AlertLang,
   type PublicAlert,
 } from '@/lib/api'
-import { timeAgo } from '@/lib/time-ago'
+import { clock, timeAgo } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useIsPhone } from '@/hooks/use-is-phone'
 import { alertKey } from '@/hooks/use-nav-counts'
+import { REFRESH_MS, useNow } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,7 +31,7 @@ import { AlertDetail } from '@/components/alert-detail'
 import { DangerBadge } from '@/components/danger-badge'
 import { FilterPanel } from '@/components/filter-panel'
 import { LanguageSelect } from '@/components/language-select'
-import { LoadingRows, LoadProblem } from '@/components/load-problem'
+import { LoadingRows, LoadProblem, StaleNote } from '@/components/load-problem'
 import { NoticeBox } from '@/components/notice-box'
 import { PageHeading } from '@/components/page-heading'
 import { Segmented } from '@/components/segmented'
@@ -54,6 +55,7 @@ function AlertsScreen() {
   const { lang, t } = useLanguage()
   const { demo, token } = useSession()
   const isPhone = useIsPhone()
+  useNow()
   const { alert: openKey } = Route.useSearch()
   // Follows the app language until the person picks another one
   const [chosenLang, setAlertLang] = useState<AlertLang | null>(null)
@@ -70,6 +72,7 @@ function AlertsScreen() {
         { lang: alertLang, lga: area === 'all' ? undefined : area },
         token
       ),
+    refetchInterval: REFRESH_MS,
   })
   // The map's own list: only for "First reported". The page works without it.
   const incidentsQuery = useQuery({
@@ -110,6 +113,14 @@ function AlertsScreen() {
               (a) =>
                 a.alert_type === 'all_clear' && a.report_id === alert.report_id
             )
+      }
+      first={
+        alert.alert_type === 'all_clear'
+          ? items.find(
+              (a) =>
+                a.alert_type !== 'all_clear' && a.report_id === alert.report_id
+            )
+          : undefined
       }
       incident={incidentsQuery.data?.items.find((i) =>
         i.report_ids.includes(alert.report_id)
@@ -260,21 +271,44 @@ function AlertsScreen() {
 
           <div className='mt-4'>
             {alertsQuery.isPending && <LoadingRows />}
-            {alertsQuery.isError && (
+            {alertsQuery.isError && alertsQuery.data && (
+              <div className='mb-4'>
+                <StaleNote
+                  error={alertsQuery.error}
+                  at={alertsQuery.dataUpdatedAt}
+                  busy={alertsQuery.isFetching}
+                  onRetry={() => void alertsQuery.refetch()}
+                />
+              </div>
+            )}
+            {alertsQuery.isError && !alertsQuery.data && (
               <LoadProblem
                 error={alertsQuery.error}
                 busy={alertsQuery.isFetching}
                 onRetry={() => void alertsQuery.refetch()}
               />
             )}
-            {alertsQuery.isSuccess && !shown.length && (
+            {alertsQuery.data && !shown.length && (
               <p data-testid='alerts-empty' className='border-y py-5'>
-                {show === 'unread' && !q && items.length
-                  ? t('You have read every alert.', 'You don read every alert.')
-                  : t(
-                      'No alert here now. That does not mean every place is safe.',
-                      'No alert here now. E no mean say everywhere safe.'
-                    )}
+                {q
+                  ? t(
+                      `No alert for “${words.trim()}”. Check the spelling.`,
+                      `No alert for “${words.trim()}”. Check the spelling.`
+                    )
+                  : show === 'unread' && items.length
+                    ? t(
+                        'You have read every alert.',
+                        'You don read every alert.'
+                      )
+                    : area !== 'all'
+                      ? t(
+                          `No alert in ${area} now. Other areas may have one.`,
+                          `No alert for ${area} now. Other area fit get.`
+                        )
+                      : t(
+                          'No alert here now. That does not mean every place is safe.',
+                          'No alert here now. E no mean say everywhere safe.'
+                        )}
               </p>
             )}
             {shown.length > 0 && (
@@ -293,6 +327,18 @@ function AlertsScreen() {
                   />
                 ))}
               </ul>
+            )}
+            {alertsQuery.isSuccess && (
+              <p
+                data-testid='alerts-updated'
+                className='mt-3 text-sm text-muted-foreground'
+              >
+                {demo && t('Sample data. ', 'Sample data. ')}
+                {t(
+                  `Last checked ${clock(alertsQuery.dataUpdatedAt)}`,
+                  `Last check ${clock(alertsQuery.dataUpdatedAt)}`
+                )}
+              </p>
             )}
           </div>
         </div>
@@ -332,7 +378,7 @@ function AlertRow({
         search={{ alert: alertKey(alert) }}
         aria-current={chosen || undefined}
         className={cn(
-          'flex items-start gap-3 border-s-4 border-transparent py-4 ps-3 pe-2 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset max-lg:border-0 max-lg:px-0',
+          'flex press-row items-start gap-3 border-s-4 border-transparent py-4 ps-3 pe-2 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset max-lg:border-0 max-lg:px-0',
           chosen && 'border-primary bg-accent'
         )}
       >

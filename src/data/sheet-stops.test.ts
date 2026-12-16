@@ -2,9 +2,9 @@ import { nextStop, sheetHeights, stopAfterDrag } from '@/data/sheet-stops'
 import { describe, expect, it } from 'vitest'
 
 describe('home sheet stops', () => {
-  it('rests at about 18, 50 and 92 percent', () => {
+  it('rests at 200 pixels or more, 50 and 92 percent', () => {
     expect(sheetHeights(1000, 2000)).toEqual({
-      peek: 180,
+      peek: 200,
       half: 500,
       full: 920,
     })

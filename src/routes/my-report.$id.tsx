@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router'
 import {
   BellRing,
-  Check,
+  CheckCircle2,
   Clock,
   Inbox,
   RefreshCw,
@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner'
 import {
   followLabel,
+  getIncidents,
   getMyReportStatus,
   type ApiError,
   type FollowStepKey,
@@ -20,10 +21,14 @@ import {
 import { fullTime } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
+import { REFRESH_MS } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
-import { LoadingRows, LoadProblem } from '@/components/load-problem'
+import { CategoryIcon } from '@/components/category-icon'
+import { LoadingRows, LoadProblem, StaleNote } from '@/components/load-problem'
 import { PageHeading } from '@/components/page-heading'
+import { StageMark } from '@/components/stage-mark'
+import { IncidentTag } from '@/components/status-badge'
 import { WithdrawReport } from '@/components/withdraw-report'
 
 export const Route = createFileRoute('/my-report/$id')({
@@ -38,9 +43,63 @@ const STEP_ICON: Record<FollowStepKey, typeof Inbox> = {
   all_clear: ShieldCheck,
 }
 
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** Opened by "Send report": show the receipt first */
+    justSent?: true
+  }
+}
+
+/** What voters see now, so the person knows their name is not there */
+function Receipt({ reportId }: { reportId: string }) {
+  const { t } = useLanguage()
+  const { demo, token } = useSession()
+  const query = useQuery({
+    queryKey: ['incidents', 'all', 'all', demo, Boolean(token)],
+    queryFn: () => getIncidents(undefined, token),
+  })
+  const incident = query.data?.items.find((i) =>
+    i.report_ids.includes(reportId)
+  )
+  return (
+    <section data-testid='report-receipt' className='ps-page panel p-4'>
+      <h2 role='status' className='flex items-center gap-2 font-bold'>
+        <CheckCircle2 aria-hidden className='size-5 shrink-0 text-brand' />
+        {t('Your report is saved', 'Your report don save')}
+      </h2>
+      {/* Keeps the place, so the page does not jump when the preview comes */}
+      {query.isPending && <div aria-hidden className='h-28' />}
+      {incident && (
+        <>
+          <p className='mt-3 text-sm text-muted-foreground'>
+            {t('Voters see only this:', 'Na only this voters dey see:')}
+          </p>
+          <div className='mt-1 flex items-start gap-3 border-s-4 border-input ps-3'>
+            <CategoryIcon
+              category={incident.category}
+              className='mt-0.5 size-5 shrink-0 text-muted-foreground'
+            />
+            <div className='min-w-0 space-y-1'>
+              <p className='font-semibold break-words'>
+                {incident.polling_unit_name}
+              </p>
+              <p className='text-sm break-words'>{incident.what_happened}</p>
+              <IncidentTag incident={incident} />
+            </div>
+          </div>
+        </>
+      )}
+      <p className='mt-3 text-sm text-muted-foreground'>
+        {t('No name and no phone number.', 'No name, no phone number.')}
+      </p>
+    </section>
+  )
+}
+
 function MyReportScreen() {
   const { id } = Route.useParams()
   const linkCode = useLocation({ select: (l) => l.hash.replace(/^#/, '') })
+  const justSent = useLocation({ select: (l) => l.state.justSent })
   const { lang, t } = useLanguage()
   const { demo, token } = useSession()
 
@@ -48,6 +107,7 @@ function MyReportScreen() {
     queryKey: ['my-report', id, lang, demo, Boolean(token)],
     queryFn: () => getMyReportStatus(id, lang, token),
     retry: 1,
+    refetchInterval: REFRESH_MS,
   })
 
   const data = statusQuery.data
@@ -170,7 +230,23 @@ function MyReportScreen() {
           {data.labels_draft &&
             ` ${t('(draft translation)', '(draft translation)')}`}
         </p>
+        <p
+          data-testid='my-report-number'
+          className='text-sm text-muted-foreground tabular-nums'
+        >
+          {t('Report number', 'Report number')} {id.slice(-6).toUpperCase()}
+        </p>
       </header>
+
+      {statusQuery.isError && (
+        <StaleNote
+          error={statusQuery.error}
+          at={statusQuery.dataUpdatedAt}
+          busy={statusQuery.isFetching}
+          onRetry={() => void statusQuery.refetch()}
+        />
+      )}
+      {justSent && <Receipt reportId={id} />}
 
       <section aria-labelledby='next-title'>
         <h2 id='next-title' className='text-lg font-bold'>
@@ -197,27 +273,25 @@ function MyReportScreen() {
                 className='flex gap-3'
               >
                 <span className='flex flex-col items-center'>
-                  <span
-                    className={cn(
-                      'flex size-8 shrink-0 items-center justify-center rounded-full border border-input text-muted-foreground',
-                      isDone &&
-                        'border-primary bg-primary text-primary-foreground',
-                      isCurrent && 'border-2 border-primary bg-card text-brand'
-                    )}
+                  <StageMark
+                    state={isDone ? 'done' : isCurrent ? 'now' : 'later'}
                   >
-                    {isDone ? (
-                      <Check aria-hidden className='size-4' />
-                    ) : (
-                      <Icon aria-hidden className='size-4' />
-                    )}
-                  </span>
-                  {!isLast && (
-                    <span
+                    <Icon
                       className={cn(
-                        'w-0.5 flex-1',
-                        isDone ? 'bg-primary' : 'bg-border'
+                        'size-4',
+                        isCurrent ? 'text-brand' : 'text-muted-foreground'
                       )}
                     />
+                  </StageMark>
+                  {!isLast && (
+                    <span className='w-0.5 flex-1 bg-border'>
+                      <span
+                        className='ps-grow block h-full bg-primary'
+                        style={
+                          { '--grow-y': isDone ? 1 : 0 } as React.CSSProperties
+                        }
+                      />
+                    </span>
                   )}
                 </span>
                 <p
@@ -254,6 +328,7 @@ function MyReportScreen() {
         <Button
           type='button'
           variant='outline'
+          busy={statusQuery.isFetching}
           onClick={() => statusQuery.refetch()}
           data-testid='my-report-refresh'
         >

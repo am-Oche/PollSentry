@@ -94,7 +94,8 @@ export async function bringIntoView(find: string, keepGoing: () => boolean) {
 export function cardCovers(find: string) {
   const card = document.querySelector('[data-testid=demo-tour]')
   const el = findVisible(find)
-  if (!card || !el) return false
+  // The menu lies over the card, so it can always be tapped
+  if (!card || !el || isMenu(el)) return false
   const a = card.getBoundingClientRect()
   const b = el.getBoundingClientRect()
   return (

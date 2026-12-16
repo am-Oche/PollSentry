@@ -452,7 +452,10 @@ export function DemoTour() {
           pathname === '/report' ? 'mb-2 lg:bottom-28 lg:mb-0' : 'lg:bottom-3',
           onTop
             ? 'top-[6.25rem]'
-            : 'bottom-[calc(4rem+env(safe-area-inset-bottom))]',
+            : pathname === '/report'
+              ? 'bottom-[calc(4rem+env(safe-area-inset-bottom))]'
+              : // The strip goes on behind the floating menu, so no page shows between them
+                'max-lg:bottom-0 max-lg:max-h-[58svh] max-lg:pb-[calc(6.25rem+env(safe-area-inset-bottom))]',
           asideAt === index
             ? 'lg:right-auto lg:left-64'
             : 'lg:right-3 lg:left-auto'

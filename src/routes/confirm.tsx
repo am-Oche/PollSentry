@@ -67,7 +67,7 @@ function ReportList({
                 data-report={report.id}
                 aria-current={chosen ? 'true' : undefined}
                 className={cn(
-                  'flex items-start gap-3 py-3 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset lg:border-s-4 lg:border-transparent lg:ps-3 lg:pe-2',
+                  'flex press-row items-start gap-3 py-3 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset lg:border-s-4 lg:border-transparent lg:ps-3 lg:pe-2',
                   chosen && 'bg-accent lg:border-primary'
                 )}
               >

@@ -19,15 +19,26 @@ export function Segmented<T extends string>({
   testId,
   className,
 }: SegmentedProps<T>) {
+  const at = options.findIndex((option) => option.value === value)
   return (
     <div
       role='group'
       aria-label={label}
       className={cn(
-        'grid auto-cols-fr grid-flow-col divide-x divide-input rounded-lg border border-input bg-card',
+        'relative grid auto-cols-fr grid-flow-col rounded-lg border border-input bg-card',
         className
       )}
     >
+      {at >= 0 && (
+        <span
+          aria-hidden
+          className='absolute inset-y-0 start-0 rounded-[7px] border-2 border-primary bg-secondary transition-[translate] duration-(--t-standard) ease-in-out'
+          style={{
+            width: `${100 / options.length}%`,
+            translate: `${at * 100}%`,
+          }}
+        />
+      )}
       {options.map((option) => (
         <button
           key={option.value}
@@ -36,9 +47,9 @@ export function Segmented<T extends string>({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            'min-h-12 min-w-0 px-1 text-sm outline-none first:rounded-s-[7px] last:rounded-e-[7px] focus-visible:z-10 focus-visible:ring-[3px] focus-visible:ring-ring',
+            'relative min-h-12 min-w-0 rounded-[7px] px-1 text-sm transition-colors outline-none focus-visible:z-10 focus-visible:ring-[3px] focus-visible:ring-ring',
             value === option.value
-              ? 'bg-secondary font-semibold text-secondary-foreground shadow-[inset_0_0_0_2px_var(--primary)]'
+              ? 'font-semibold text-secondary-foreground'
               : 'hover:bg-accent'
           )}
         >

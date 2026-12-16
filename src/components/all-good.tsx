@@ -179,7 +179,8 @@ export function AllGoodCard({ units, token, demo }: CardProps) {
         variant='outline'
         data-testid='all-good-button'
         className='w-full'
-        disabled={!unitCode || !queue || mutation.isPending}
+        disabled={!unitCode || !queue}
+        busy={mutation.isPending}
         onClick={handleTap}
       >
         <ThumbsUp className='size-5' />

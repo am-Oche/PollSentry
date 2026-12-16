@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { groupPins, isCluster } from '@/data/pin-groups'
+import { groupPins, isCluster, liveInGroup } from '@/data/pin-groups'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { ProblemCategory } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useLanguage } from '@/context/language-provider'
 import { PinPictures } from '@/components/category-icon'
 
 export interface MapPin {
@@ -17,6 +18,8 @@ export interface MapPin {
   count?: number
   /** Colour of a calm, slow ring. Only for a confirmed problem. */
   pulse?: string
+  /** open: nobody confirmed it, a broken edge. over: All-Clear, a green tick. */
+  state?: 'open' | 'over'
   /** Polling unit code */
   unit?: string
   /** A higher number lies on top and gives a group its colour */
@@ -59,7 +62,7 @@ const NO_COVER: MapCover = { top: 0, bottom: 0 }
 const ABUJA: L.LatLngTuple = [9.0765, 7.4754]
 const PIN_STEP = 48
 /** Closer than this many pixels, pins would hide each other */
-const PIN_REACH = 34
+const PIN_REACH = 46
 
 /**
  * Plain Leaflet + OpenStreetMap in its normal colours. People can move the map,
@@ -74,6 +77,7 @@ export function LeafletMap({
   showWords = false,
   className,
 }: LeafletMapProps) {
+  const { t } = useLanguage()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
@@ -137,17 +141,38 @@ export function LeafletMap({
     for (const group of groupPins(spots, PIN_REACH, selectedId)) {
       if (isCluster(group)) {
         const [urgent] = group
+        const { live, worst } = liveInGroup(group)
+        const html = document.createElement('div')
+        html.style.display = 'contents'
+        html.append(String(group.length))
+        const inside =
+          worst &&
+          t(
+            `${live} confirmed · ${worst.word}`,
+            `${live} don confirm · ${worst.word}`
+          )
+        if (inside) {
+          const word = document.createElement('span')
+          word.className = 'ps-cluster-word'
+          word.textContent = inside
+          html.append(word)
+        }
         const icon = L.divIcon({
           className: 'ps-cluster',
-          html: String(group.length),
+          html,
           iconSize: [44, 44],
         })
         const marker = place(
           icon,
           [urgent.latitude, urgent.longitude],
-          `${group.length} places close together. Zoom in`
+          t(
+            `${group.length} places close together${inside ? `, ${inside}` : ''}. Zoom in`,
+            `${group.length} places dey close together${inside ? `, ${inside}` : ''}. Zoom in`
+          )
         )
-        marker.getElement()?.style.setProperty('--cluster-edge', urgent.bg)
+        marker
+          .getElement()
+          ?.style.setProperty('--cluster-edge', (worst ?? urgent).bg)
         marker.on('click', () => {
           const { top, bottom } = coverRef.current
           map.fitBounds(
@@ -184,6 +209,11 @@ export function LeafletMap({
           count.textContent = String(pin.count)
           icon.append(count)
         }
+        if (pin.state === 'over') {
+          const tick = document.createElement('span')
+          tick.className = 'ps-pin-tick'
+          icon.append(tick)
+        }
         if (pin.pulse) {
           const pulse = document.createElement('span')
           pulse.className = 'ps-pin-pulse'
@@ -214,11 +244,12 @@ export function LeafletMap({
           marker.on('click', () => onSelectRef.current?.(pin.id))
         }
         const el = marker.getElement()
+        if (pin.state) el?.setAttribute('data-state', pin.state)
         if (pin.unit) el?.setAttribute('data-unit', pin.unit)
         if (pin.category) el?.setAttribute('data-category', pin.category)
       })
     }
-  }, [pins, selectedId, showWords, zoom])
+  }, [pins, selectedId, showWords, zoom, t])
 
   // Show every pin when the set of places changes, not on every refresh
   useEffect(() => {
@@ -228,8 +259,10 @@ export function LeafletMap({
     shownRef.current = places
     map.fitBounds(L.latLngBounds(pins.map((p) => [p.latitude, p.longitude])), {
       // Room for the zoom buttons and the pins at the edge
-      paddingTopLeft: [onSelect ? 50 : 90, cover.top + 70],
-      paddingBottomRight: [50, cover.bottom + 40],
+      paddingTopLeft: [90, cover.top + 80],
+      paddingBottomRight: onSelect
+        ? [80, cover.bottom + 100]
+        : [50, cover.bottom + 40],
       // One pin alone still needs known places around it on the Home map
       maxZoom: onSelect ? 13 : 15,
       animate: false,

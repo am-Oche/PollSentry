@@ -30,7 +30,7 @@ export function IncidentRow({ incident, from, onOpen }: IncidentRowProps) {
         type='button'
         data-testid='map-incident-card'
         onClick={onOpen}
-        className='flex w-full items-start gap-3 py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+        className='flex w-full press-row items-start gap-3 py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
       >
         <CategoryIcon
           category={category}
@@ -43,6 +43,14 @@ export function IncidentRow({ incident, from, onOpen }: IncidentRowProps) {
           <span className='block text-sm text-muted-foreground'>
             {facts.join(' · ')}
           </span>
+          {status === 'reported' && (
+            <span className='block text-sm text-muted-foreground'>
+              {t(
+                'Waiting for a different observer',
+                'Dey wait for another observer'
+              )}
+            </span>
+          )}
           {confirmed > 0 && (
             <span className='block text-sm text-muted-foreground'>
               {status === 'alerted' &&

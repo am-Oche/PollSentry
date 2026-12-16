@@ -1,11 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { buildActivity } from '@/data/activity'
 import {
   ALL_GOOD,
   pinLook,
   pinPriority,
   pinPulse,
+  pinState,
   PLAIN_PIN,
 } from '@/data/danger'
 import { CATEGORY_WORDS } from '@/data/labels'
@@ -32,10 +34,12 @@ import { useLanguage } from '@/context/language-provider'
 import { useIsPhone } from '@/hooks/use-is-phone'
 import { useMyUnit } from '@/hooks/use-my-unit'
 import { usePublicAlerts } from '@/hooks/use-nav-counts'
+import { REFRESH_MS, useNow } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { FilterPanel } from '@/components/filter-panel'
 import { LocationPrimer } from '@/components/home/location-primer'
+import { MapClock } from '@/components/home/map-clock'
 import { MapLegend } from '@/components/home/map-legend'
 import { PlaceDetail } from '@/components/home/place-detail'
 import { ReportList } from '@/components/home/report-list'
@@ -47,9 +51,17 @@ import {
 } from '@/components/leaflet-map'
 import { MapSheet } from '@/components/map-sheet'
 
+interface HomeSearch {
+  find?: true
+  /** Open the place of this report, for example from an alert */
+  report?: string
+}
+
 export const Route = createFileRoute('/home')({
-  validateSearch: (search: Record<string, unknown>): { find?: true } =>
-    search.find === true ? { find: true } : {},
+  validateSearch: (search: Record<string, unknown>): HomeSearch => ({
+    ...(search.find === true && { find: true }),
+    ...(typeof search.report === 'string' && { report: search.report }),
+  }),
   component: HomeScreen,
 })
 
@@ -64,7 +76,12 @@ function useRoom(isPhone: boolean) {
   const guideStep = useDemoStore((s) =>
     s.enabled && s.tour.open ? s.tour.step : -1
   )
-  const [room, setRoom] = useState({ height: 700, header: 64, guide: 0 })
+  const [room, setRoom] = useState({
+    height: 700,
+    header: 64,
+    guide: 0,
+    foot: 88,
+  })
 
   useLayoutEffect(() => {
     const root = rootRef.current
@@ -72,14 +89,21 @@ function useRoom(isPhone: boolean) {
     const header = document.querySelector('[data-testid=app-header]')
     const card =
       guideStep < 0 ? null : document.querySelector('[data-testid=demo-tour]')
-    const measure = () =>
+    const menu = document.querySelector('[data-testid=bottom-nav]')
+    const measure = () => {
+      // The menu floats over the map and the sheet
+      const foot = menu
+        ? Math.round(window.innerHeight - menu.getBoundingClientRect().top) + 12
+        : 0
       setRoom({
-        height: root.clientHeight,
+        height: root.clientHeight - foot,
+        foot,
         header: Math.round(header?.getBoundingClientRect().bottom ?? 0),
         guide: Math.round(card?.getBoundingClientRect().bottom ?? 0),
       })
+    }
     const observer = new ResizeObserver(measure)
-    for (const el of [root, header, card]) if (el) observer.observe(el)
+    for (const el of [root, header, card, menu]) if (el) observer.observe(el)
     measure()
     return () => observer.disconnect()
   }, [isPhone, guideStep])
@@ -90,7 +114,8 @@ function useRoom(isPhone: boolean) {
 function HomeScreen() {
   const { lang, t } = useLanguage()
   const { demo, token } = useSession()
-  const { find } = Route.useSearch()
+  const { find, report } = Route.useSearch()
+  useNow()
   const navigate = Route.useNavigate()
   const isPhone = useIsPhone()
   const myUnit = useMyUnit()
@@ -98,7 +123,7 @@ function HomeScreen() {
   const headingRef = useRef<HTMLHeadingElement | null>(null)
 
   const [filter, setFilter] = useState<MapFilter>('all')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [chosenId, setSelectedId] = useState<string | null>(null)
   const [stops, setStops] = useState<
     Record<'list' | 'detail' | 'find', SheetStop>
   >({ list: 'peek', detail: 'half', find: 'full' })
@@ -111,6 +136,7 @@ function HomeScreen() {
   const incidentsQuery = useQuery({
     queryKey: ['incidents', 'all', 'all', demo, Boolean(token)],
     queryFn: () => getIncidents(undefined, token),
+    refetchInterval: REFRESH_MS,
   })
   const unitsQuery = useQuery({
     queryKey: ['polling-units-map-presence', demo],
@@ -128,18 +154,26 @@ function HomeScreen() {
   )
   const units = useMemo(() => unitsQuery.data?.items ?? [], [unitsQuery.data])
 
+  const linked = report
+    ? shown.find((inc) => inc.report_ids.includes(report))
+    : undefined
+  const selectedId = chosenId ?? linked?.incident_key ?? null
   const selected = shown.find((inc) => inc.incident_key === selectedId)
   const selectedUnit = units.find((unit) =>
     selected
       ? unit.code === selected.polling_unit_code
       : unitPinId(unit.code) === selectedId
   )
-  const alertFor = (inc: IncidentSummary) =>
+  const alertFor = (inc: IncidentSummary, allClear: boolean) =>
     alertsQuery.data?.items.find(
       (alert) =>
         inc.report_ids.includes(alert.report_id) &&
-        (alert.alert_type === 'all_clear') === inc.has_all_clear
+        (alert.alert_type === 'all_clear') === allClear
     )
+  const activity = useMemo(
+    () => buildActivity(all, alertsQuery.data?.items ?? []),
+    [all, alertsQuery.data]
+  )
 
   const pins = useMemo<MapPin[]>(
     () => [
@@ -154,6 +188,7 @@ function HomeScreen() {
         label: `${inc.polling_unit_name}. ${t(CATEGORY_WORDS[inc.category].en, CATEGORY_WORDS[inc.category].pcm)}. ${formatReportCount(inc.report_count, lang)}. Danger: ${inc.danger_level}. ${t(REPORT_STATUS[inc.status].en, REPORT_STATUS[inc.status].pcm)}`,
         ...pinLook(inc),
         pulse: pinPulse(inc),
+        state: pinState(inc),
         priority: pinPriority(inc),
       })),
       ...units
@@ -190,7 +225,12 @@ function HomeScreen() {
   )
 
   function closeFinder() {
-    if (find) void navigate({ search: {}, replace: true })
+    if (find || report) void navigate({ search: {}, replace: true })
+  }
+
+  function close() {
+    setSelectedId(null)
+    if (report) void navigate({ search: {}, replace: true })
   }
 
   function open(id: string) {
@@ -250,11 +290,15 @@ function HomeScreen() {
   )
   const stop = stops[mode]
   // A full list hides the map anyway: do not push the map around for it
-  const bottom = heights[mode !== 'detail' && stop === 'full' ? 'half' : stop]
+  const bottom =
+    heights[mode !== 'detail' && stop === 'full' ? 'half' : stop] + room.foot
   const cover = useMemo(
     () => (isPhone ? { top, bottom } : { top: 0, bottom: 0 }),
     [isPhone, top, bottom]
   )
+
+  /** The newest try failed, but an older answer is still on the screen */
+  const stale = incidentsQuery.isError && Boolean(incidentsQuery.data)
 
   const filterName = MAP_FILTERS.find((item) => item.value === filter)!
   const controls = (
@@ -302,7 +346,7 @@ function HomeScreen() {
                     choose(item.value)
                   }}
                   className={cn(
-                    'flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring',
+                    'flex min-h-12 w-full press-row items-center gap-3 rounded-lg px-2 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring',
                     on && 'font-semibold text-brand'
                   )}
                 >
@@ -340,18 +384,19 @@ function HomeScreen() {
       <PlaceDetail
         incident={selected}
         unit={selectedUnit}
-        alert={selected && alertFor(selected)}
+        alert={selected && alertFor(selected, false)}
+        allClear={selected && alertFor(selected, true)}
         headingRef={headingRef}
-        onClose={() => setSelectedId(null)}
+        onClose={close}
       />
     ) : (
       <ReportList
         state={
-          incidentsQuery.isError || unitsQuery.isError
-            ? 'failed'
-            : incidentsQuery.isPending
-              ? 'loading'
-              : 'ready'
+          incidentsQuery.data
+            ? 'ready'
+            : incidentsQuery.isError
+              ? 'failed'
+              : 'loading'
         }
         all={all}
         shown={shown}
@@ -360,6 +405,9 @@ function HomeScreen() {
         units={units}
         onOpen={open}
         onShowAll={() => choose('all')}
+        activity={activity}
+        staleAt={stale ? incidentsQuery.dataUpdatedAt : undefined}
+        busy={incidentsQuery.isFetching}
         error={incidentsQuery.error ?? unitsQuery.error}
         onRetry={() => {
           void incidentsQuery.refetch()
@@ -372,9 +420,9 @@ function HomeScreen() {
     <div
       ref={rootRef}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && mode === 'detail') setSelectedId(null)
+        if (e.key === 'Escape' && mode === 'detail') close()
       }}
-      className='max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-lg:overflow-hidden lg:grid lg:h-full lg:grid-cols-[24rem_minmax(0,1fr)]'
+      className='max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-0 max-lg:overflow-hidden lg:grid lg:h-full lg:grid-cols-[24rem_minmax(0,1fr)]'
     >
       <h1 className='sr-only'>{t('Map of reports', 'Map of reports')}</h1>
 
@@ -399,7 +447,17 @@ function HomeScreen() {
           cover={cover}
           focus={focus}
         />
-        {!(isPhone && selectedId) && <MapLegend bottom={cover.bottom + 28} />}
+        {!(isPhone && selectedId) && (
+          <>
+            <MapClock
+              at={incidentsQuery.dataUpdatedAt}
+              stale={stale}
+              demo={demo}
+              bottom={cover.bottom + 28}
+            />
+            <MapLegend bottom={cover.bottom + 28} />
+          </>
+        )}
         <Button
           type='button'
           size='icon'
@@ -435,6 +493,7 @@ function HomeScreen() {
             label={t('Reports', 'Reports')}
             stop={stop}
             heights={heights}
+            foot={room.foot}
             onStop={(next) => setStops((old) => ({ ...old, [mode]: next }))}
             contentKey={`${mode}:${selectedId}`}
           >

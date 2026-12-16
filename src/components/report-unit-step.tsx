@@ -43,7 +43,7 @@ function UnitButton({
       data-testid='unit-option'
       data-code={unit.code}
       onClick={onClick}
-      className='block min-h-16 w-full py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+      className='block min-h-16 w-full press-row py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
     >
       <UnitText unit={unit} note={note} />
     </button>
@@ -243,7 +243,7 @@ export function ReportUnitStep({
           type='button'
           variant='outline'
           className='w-full'
-          disabled={finding}
+          busy={finding}
           onClick={findNearest}
         >
           <LocateFixed />

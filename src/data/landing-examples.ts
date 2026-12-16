@@ -21,6 +21,7 @@ export const EXAMPLE_PINS: MapPin[] = [
     category: 'missing_materials',
     word: 'Unconfirmed',
     label: 'Example: one report, not confirmed yet',
+    state: 'open',
     ...DANGER_LOOK.Unconfirmed,
   },
   {
