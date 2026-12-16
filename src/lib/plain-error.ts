@@ -13,6 +13,12 @@ export const readError = (err: unknown, t: T) => explain(err, t, false)
 export const isOffline = (err: unknown) =>
   !navigator.onLine || err instanceof TypeError
 
+/** The server cannot do it now, whatever the person types */
+export function isOutage(err: unknown) {
+  const { status } = (err ?? {}) as { status?: number }
+  return !status || status === 404 || status >= 500
+}
+
 function explain(err: unknown, t: T, saving: boolean): string {
   // The real and the sample-data clients throw different classes with one shape
   const { code, status } = (err ?? {}) as { code?: string; status?: number }
@@ -41,6 +47,31 @@ function explain(err: unknown, t: T, saving: boolean): string {
       return t(
         'This email already has an account. Sign in instead.',
         'This email don get account before. Login instead.'
+      )
+    case 'INVALID_CODE':
+      return t(
+        'That code is wrong. Check it and try again.',
+        'That code no correct. Check am, try again.'
+      )
+    case 'CODE_EXPIRED':
+      return t(
+        'That code is too old. Ask for a new one.',
+        'That code don old. Ask for new one.'
+      )
+    case 'OTP_VERIFY_FAILED':
+      return t(
+        'We could not check the code now. Try again.',
+        'We no fit check the code now. Try again.'
+      )
+    case 'POLLING_UNIT_NOT_FOUND':
+      return t(
+        'That polling unit is not in our list. Choose another one.',
+        'That polling unit no dey our list. Choose another one.'
+      )
+    case 'PROFILE_UPDATE_FAILED':
+      return t(
+        'We could not save this to your account. Try again.',
+        'We no fit save this one for your account. Try again.'
       )
     case 'RATE_LIMIT_EXCEEDED':
       return t(

@@ -20,9 +20,10 @@ import {
   type FollowStepKey,
   type IncidentSummary,
 } from '@/lib/api'
-import { fullTime } from '@/lib/time-ago'
+import { fullTime, shortTime } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
+import { usePublicAlerts } from '@/hooks/use-nav-counts'
 import { REFRESH_MS } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
@@ -87,13 +88,22 @@ function Receipt({
                 {incident.polling_unit_name}
               </p>
               <p className='text-sm break-words'>{incident.what_happened}</p>
+              <p className='text-sm text-muted-foreground tabular-nums'>
+                {fullTime(incident.last_reported_at)}
+              </p>
               <IncidentTag incident={incident} />
             </div>
           </div>
         </>
       )}
       <p className='mt-3 text-sm'>
-        {t('No name and no phone number.', 'No name, no phone number.')}
+        {t('No name and no phone number.', 'No name, no phone number.')}{' '}
+        <strong>
+          {t(
+            'A different observer must confirm before any alert.',
+            'Another observer must confirm before any alert.'
+          )}
+        </strong>
       </p>
     </section>
   )
@@ -121,6 +131,21 @@ function MyReportScreen() {
   const incident = incidentsQuery.data?.items.find((i) =>
     i.report_ids.includes(id)
   )
+
+  const alerts = usePublicAlerts().data?.items
+  const sentAt = (allClear: boolean) =>
+    alerts?.find(
+      (a) =>
+        (incident?.report_ids ?? [id]).includes(a.report_id) &&
+        (a.alert_type === 'all_clear') === allClear
+    )?.created_at
+  /** Only times the server gave. A step without one shows no time. */
+  const times: Partial<Record<FollowStepKey, string | null>> = {
+    received: data?.created_at,
+    confirmed: data?.confirmed_at,
+    alert_sent: sentAt(false),
+    all_clear: sentAt(true),
+  }
 
   async function handleShare() {
     if (!data) return
@@ -228,7 +253,7 @@ function MyReportScreen() {
             {demo && ` · ${t('Sample data', 'Sample data')}`}
           </h1>
           <p
-            className='mt-1 text-2xl leading-tight font-bold'
+            className='mt-1 text-[1.75rem] text-display font-bold'
             data-testid='my-report-status'
             data-status={data.status}
           >
@@ -243,9 +268,13 @@ function MyReportScreen() {
             {data.polling_unit_name}
           </p>
           {/* Keeps its line, so nothing jumps when the words come */}
-          <p className='min-h-5 text-sm text-muted-foreground tabular-nums'>
+          <p className='unit-code'>{data.polling_unit_code}</p>
+          <p className='min-h-5 text-sm text-muted-foreground'>
             {incident &&
-              `${t(CATEGORY_WORDS[incident.category].en, CATEGORY_WORDS[incident.category].pcm)} · ${incident.polling_unit_code}`}
+              t(
+                CATEGORY_WORDS[incident.category].en,
+                CATEGORY_WORDS[incident.category].pcm
+              )}
           </p>
         </div>
         <dl className='ps-tear grid grid-cols-2 gap-4 px-5 py-4 text-sm'>
@@ -305,6 +334,7 @@ function MyReportScreen() {
             const Icon = STEP_ICON[step.key]
             const isDone = step.state === 'done'
             const isCurrent = step.state === 'current'
+            const at = isDone || isCurrent ? times[step.key] : undefined
             const isLast = index === data.steps.length - 1
             return (
               <li
@@ -345,6 +375,14 @@ function MyReportScreen() {
                   )}
                 >
                   {followLabel(step.labels, lang)}
+                  {at && (
+                    <time
+                      dateTime={at}
+                      className='block text-sm font-semibold tabular-nums'
+                    >
+                      {shortTime(at)} WAT
+                    </time>
+                  )}
                   {isCurrent && (
                     <span className='block text-sm font-normal text-muted-foreground'>
                       {t('We are here now', 'Na here we dey now')}

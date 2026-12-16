@@ -59,9 +59,11 @@ interface LeafletMapProps {
   cover?: MapCover
   focus?: MapFocus
   /** Where this phone is. Drawn on this phone only. */
-  here?: Spot
+  here?: Spot & { accuracy?: number }
   /** A straight guide line from `here` to this place */
   guideTo?: Spot
+  /** How far, shown in the middle of the line */
+  guideWords?: string
   /** Only for a map with very few pins. Elsewhere the words would collide. */
   showWords?: boolean
   className?: string
@@ -85,6 +87,7 @@ export function LeafletMap({
   focus,
   here,
   guideTo,
+  guideWords,
   showWords = false,
   className,
 }: LeafletMapProps) {
@@ -267,12 +270,18 @@ export function LeafletMap({
 
   // Its own layer: the pins are drawn again at every zoom, this is not
   const hereAt = here && `${here.latitude},${here.longitude}`
+  const fittedRef = useRef<string | undefined>(undefined)
+  const walkedRef = useRef<string | undefined>(undefined)
   const guideAt = guideTo && `${guideTo.latitude},${guideTo.longitude}`
   useEffect(() => {
     const map = mapRef.current
     if (!map || !here) return
     const own = L.layerGroup().addTo(map)
     const start: L.LatLngTuple = [here.latitude, here.longitude]
+    const pixels = ([a, b]: L.LatLngTuple[], at: number) =>
+      map.project(a, at).distanceTo(map.project(b, at))
+    const walked = walkedRef.current !== hereAt
+    walkedRef.current = hereAt
     if (guideTo) {
       const line: L.LatLngTuple[] = [
         start,
@@ -281,13 +290,47 @@ export function LeafletMap({
       for (const className of ['ps-guide-edge', 'ps-guide']) {
         L.polyline(line, { className, interactive: false }).addTo(own)
       }
+      // Too short for a label: the pin and the dot would lie under it
+      if (guideWords && pixels(line, zoom) > 150) {
+        L.marker(L.latLngBounds(line).getCenter(), {
+          icon: L.divIcon({
+            className: 'ps-guide-far',
+            html: guideWords,
+            iconSize: [66, 28],
+          }),
+          interactive: false,
+          keyboard: false,
+        }).addTo(own)
+      }
+    }
+    // Show the whole line once. While the person walks the map stays as they left it,
+    // and comes closer only when the line has become too short to see.
+    const short =
+      guideTo &&
+      walked &&
+      map.getZoom() < 16 &&
+      pixels([start, [guideTo.latitude, guideTo.longitude]], map.getZoom()) <
+        130
+    if (guideTo && (short || fittedRef.current !== guideAt)) {
       const { top, bottom } = coverRef.current
+      const line: L.LatLngTuple[] = [
+        start,
+        [guideTo.latitude, guideTo.longitude],
+      ]
       map.fitBounds(L.latLngBounds(line), {
         // Clear of the zoom and location buttons, with the word under the pin
         paddingTopLeft: [90, top + 60],
         paddingBottomRight: [165, bottom + 60],
-        maxZoom: 16,
+        maxZoom: 17,
       })
+    }
+    fittedRef.current = guideAt
+    if (here.accuracy && here.accuracy > 15) {
+      L.circle(start, {
+        radius: here.accuracy,
+        className: 'ps-here-around',
+        interactive: false,
+      }).addTo(own)
     }
     L.marker(start, {
       icon: L.divIcon({ className: 'ps-here', iconSize: [20, 20] }),
@@ -300,7 +343,7 @@ export function LeafletMap({
     }
     // Only when one of the two places changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hereAt, guideAt, t])
+  }, [hereAt, here?.accuracy, guideAt, guideWords, zoom, t])
 
   // Show every pin when the set of places changes, not on every refresh
   useEffect(() => {

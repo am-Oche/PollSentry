@@ -23,7 +23,9 @@ import {
 } from '@/stores/report-draft-store'
 import { createReport, getPollingUnits } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
+import { clock } from '@/lib/time-ago'
 import { useLanguage } from '@/context/language-provider'
+import { useNow } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 import { AuthDialog } from '@/components/auth-dialog'
 import { DemoSignIn } from '@/components/demo/demo-sign-in'
@@ -35,6 +37,7 @@ import { AlreadyReported } from '@/components/report/already-reported'
 import { ReportBar } from '@/components/report/report-bar'
 import { ReportCheckStep } from '@/components/report/report-check-step'
 import { ReportProofStep } from '@/components/report/report-proof-step'
+import { StepBar } from '@/components/step-bar'
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -133,6 +136,7 @@ function ReportScreen() {
   const [authOpen, setAuthOpen] = useState(false)
   const [recording, setRecording] = useState(false)
   const titleRef = useRef<HTMLHeadingElement | null>(null)
+  const now = useNow()
 
   const order = guide ? GUIDE_STEPS : REPORT_STEPS
   const wanted = search.step ?? guide ?? order[0]
@@ -349,21 +353,12 @@ function ReportScreen() {
             </button>
           )}
         </div>
-        <div aria-hidden className='grid grid-cols-4 gap-1'>
-          {order.map((name, i) => (
-            <span key={name} className='h-1 bg-border'>
-              <span
-                className='ps-grow block h-full bg-primary'
-                style={{ '--grow-x': i <= at ? 1 : 0 } as React.CSSProperties}
-              />
-            </span>
-          ))}
-        </div>
+        <StepBar at={at} total={order.length} />
         <h2
           id='step-title'
           ref={titleRef}
           tabIndex={-1}
-          className='mt-5 text-2xl leading-tight font-bold outline-none'
+          className='mt-5 text-[1.75rem] text-display font-bold outline-none'
         >
           {t(TITLES[step].en, TITLES[step].pcm)}
         </h2>
@@ -372,7 +367,9 @@ function ReportScreen() {
       {category && (step === 'unit' || step === 'proof') && !guide && (
         <PinnedReport
           category={category}
-          unit={step === 'proof' ? unit?.name : undefined}
+          unit={[step === 'proof' && unit?.name, clock(now)]
+            .filter(Boolean)
+            .join(' · ')}
         >
           {!changing && (
             <button

@@ -88,11 +88,7 @@ export function ReportCheckStep({
               <dt className='text-sm text-muted-foreground'>{name}</dt>
               <dd className='font-semibold break-words'>
                 {value}
-                {detail && (
-                  <span className='block text-sm font-normal text-muted-foreground tabular-nums'>
-                    {detail}
-                  </span>
-                )}
+                {detail && <span className='block unit-code'>{detail}</span>}
               </dd>
             </div>
             <dd className='shrink-0'>

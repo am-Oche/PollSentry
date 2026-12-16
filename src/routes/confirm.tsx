@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CategoryIcon } from '@/components/category-icon'
 import { LoadingRows, LoadProblem } from '@/components/load-problem'
+import { ObserverAccess } from '@/components/observer-access'
 import { ObserverCheckIn } from '@/components/observer-checkin'
 import { ObserverDashboard } from '@/components/observer-dashboard'
 import { PageHeading } from '@/components/page-heading'
@@ -202,9 +203,27 @@ function CheckTab({ openId }: { openId?: string }) {
 function ObserversOnly() {
   const { t } = useLanguage()
   const { user } = useSession()
+  if (user?.observer_status === 'pending') {
+    return (
+      <div data-testid='observers-only' className='max-w-xl space-y-6'>
+        <PageHeading title={t('Check and confirm', 'Check am, confirm am')}>
+          {t(
+            'Closed for you until the PollSentry team approves your account.',
+            'E lock for you until PollSentry team approve your account.'
+          )}
+        </PageHeading>
+        <div className='rounded-xl bg-plum-soft p-5'>
+          <ObserverAccess />
+        </div>
+        <Button asChild variant='outline'>
+          <Link to='/home'>{t('Go to Home', 'Go Home')}</Link>
+        </Button>
+      </div>
+    )
+  }
   return (
     <div data-testid='observers-only' className='max-w-xl'>
-      <h1 className='text-2xl font-bold'>
+      <h1 className='text-2xl text-display font-bold'>
         {t('This page is for observers', 'This page na for observers')}
       </h1>
       <p className='mt-2 text-muted-foreground'>

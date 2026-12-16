@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { CATEGORY_WORDS } from '@/data/labels'
-import { isUnsafe, type Place } from '@/data/map-filters'
+import { isUnsafe } from '@/data/map-filters'
 import { REPORT_STATUS } from '@/data/report-status'
 import { Eye, Share2, X } from 'lucide-react'
 import {
@@ -12,28 +12,40 @@ import {
   type PublicAlert,
 } from '@/lib/api'
 import { shareAlert } from '@/lib/share-alert'
-import { timeAgo } from '@/lib/time-ago'
+import { clock, timeAgo } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useAllGoodWords } from '@/hooks/use-all-good-words'
+import { useMyUnit } from '@/hooks/use-my-unit'
 import { useSession } from '@/hooks/use-session'
 import { useWitness } from '@/hooks/use-witness'
 import { Button } from '@/components/ui/button'
 import { CategoryIcon } from '@/components/category-icon'
 import { DangerBadge } from '@/components/danger-badge'
 import { Facts } from '@/components/facts'
-import { KeepAway, UnitCard } from '@/components/home/unit-card'
+import { IncidentRow } from '@/components/home/incident-row'
+import {
+  KeepAway,
+  MyUnitCard,
+  OtherUnitCard,
+  WhoseUnit,
+  type Guide,
+} from '@/components/home/unit-card'
 import { Lifecycle, NotConfirmed } from '@/components/lifecycle'
+import { WitnessNote } from '@/components/witness-note'
 
 interface PlaceDetailProps {
   incident?: IncidentSummary
   unit?: PollingUnit
   alert?: PublicAlert
   allClear?: PublicAlert
-  here?: Place
+  /** Every problem at this polling unit, when no single one is open */
+  happening: IncidentSummary[]
+  guide: Guide
+  updatedAt: number
   /** A serious confirmed problem is still on at this polling unit */
   unsafe: boolean
-  onGuide: () => void
+  onOpen: (id: string) => void
   onClose: () => void
   headingRef: React.Ref<HTMLHeadingElement>
 }
@@ -44,9 +56,11 @@ export function PlaceDetail({
   unit,
   alert,
   allClear,
-  here,
+  happening,
+  guide,
+  updatedAt,
   unsafe,
-  onGuide,
+  onOpen,
   onClose,
   headingRef,
 }: PlaceDetailProps) {
@@ -54,6 +68,8 @@ export function PlaceDetail({
   const { role } = useSession()
   const witness = useWitness()
   const allGood = useAllGoodWords()(unit?.all_good)
+  const mine = useMyUnit()?.code === unit?.code
+  const code = incident?.polling_unit_code ?? unit?.code
   const canWitness =
     incident &&
     incident.status !== 'rejected' &&
@@ -63,6 +79,7 @@ export function PlaceDetail({
 
   return (
     <div data-testid='map-sheet'>
+      {code && <WhoseUnit code={code} />}
       <div className='flex items-start gap-3'>
         <div
           data-testid='map-sheet-problem'
@@ -78,7 +95,7 @@ export function PlaceDetail({
             <h2
               ref={headingRef}
               tabIndex={-1}
-              className='text-lg leading-snug font-bold outline-none'
+              className='text-xl leading-tight font-bold outline-none'
             >
               {incident?.polling_unit_name ?? unit?.name}
             </h2>
@@ -90,9 +107,7 @@ export function PlaceDetail({
                 ? `${t(CATEGORY_WORDS[incident.category].en, CATEGORY_WORDS[incident.category].pcm)} · ${timeAgo(incident.last_reported_at, t)}`
                 : `${unit?.lga}, ${unit?.state}`}
             </p>
-            <p className='text-sm text-muted-foreground tabular-nums'>
-              {incident?.polling_unit_code ?? unit?.code}
-            </p>
+            <p className='mt-0.5 unit-code'>{code}</p>
           </div>
         </div>
         <Button
@@ -133,7 +148,10 @@ export function PlaceDetail({
               say
               className='mt-4'
               reported={incident.first_reported_at}
-              confirmed={{ done: incident.confirmed_count > 0 }}
+              confirmed={{
+                done: incident.confirmed_count > 0,
+                at: incident.confirmed_at,
+              }}
               alerted={{
                 done: incident.status === 'alerted',
                 at: alert?.created_at,
@@ -189,6 +207,7 @@ export function PlaceDetail({
               </Button>
             )}
           </div>
+          {canWitness && <WitnessNote className='mt-2' />}
           {photo && (
             <img
               src={photo}
@@ -201,7 +220,38 @@ export function PlaceDetail({
       )}
 
       {unit && !incident && (
-        <UnitCard unit={unit} here={here} unsafe={unsafe} onGuide={onGuide} />
+        <>
+          {unsafe ? (
+            <KeepAway />
+          ) : (
+            mine && <MyUnitCard unit={unit} guide={guide} />
+          )}
+          <section data-testid='unit-happening' className='mt-5'>
+            <h3 className='font-bold'>
+              {t('What is happening here', 'Wetin dey happen here')}
+            </h3>
+            {happening.length ? (
+              <ul className='mt-2 divide-y border-y'>
+                {happening.map((inc) => (
+                  <IncidentRow
+                    key={inc.incident_key}
+                    atUnit
+                    incident={inc}
+                    onOpen={() => onOpen(inc.incident_key)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className='mt-1 text-sm text-muted-foreground'>
+                {t(
+                  'No report here now. That does not mean the place is safe.',
+                  'No report here now. E no mean say the place safe.'
+                )}
+              </p>
+            )}
+          </section>
+          {!mine && <OtherUnitCard key={unit.code} unit={unit} />}
+        </>
       )}
 
       <section
@@ -253,6 +303,17 @@ export function PlaceDetail({
           ]}
         />
       </section>
+      {updatedAt > 0 && (
+        <p
+          data-testid='place-updated'
+          className='mt-4 text-sm text-muted-foreground tabular-nums'
+        >
+          {t(
+            `Updated ${clock(updatedAt)}. We look again every 30 seconds.`,
+            `Updated ${clock(updatedAt)}. We dey check again every 30 seconds.`
+          )}
+        </p>
+      )}
     </div>
   )
 }

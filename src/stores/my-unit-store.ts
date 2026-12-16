@@ -11,7 +11,7 @@ function load(): string | null {
 }
 
 interface MyUnitState {
-  /** The real app. Kept on this phone only: the server cannot save a new unit yet. */
+  /** The real app: a guest's unit, or one the server could not save. On this phone. */
   real: string | null
   /** The demo. Gone when the page closes. */
   demo: string | null

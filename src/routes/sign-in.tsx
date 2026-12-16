@@ -22,7 +22,7 @@ function SignInScreen() {
         {t('No account yet?', 'You never get account?')}{' '}
         <Link
           to='/sign-up'
-          className='inline-flex min-h-12 items-center rounded-full px-2 font-semibold text-brand underline underline-offset-4'
+          className='inline-flex min-h-12 items-center rounded-lg px-2 font-semibold text-brand underline underline-offset-4'
         >
           {t('Create account', 'Open account')}
         </Link>

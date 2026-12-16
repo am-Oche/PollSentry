@@ -12,6 +12,8 @@ import {
 } from '@/data/danger'
 import { CATEGORY_WORDS } from '@/data/labels'
 import {
+  distanceKm,
+  farWords,
   isUnsafe,
   MAP_FILTERS,
   matchesFilter,
@@ -22,7 +24,6 @@ import {
 import { REPORT_STATUS } from '@/data/report-status'
 import { sheetHeights, type SheetStop } from '@/data/sheet-stops'
 import { Check, LocateFixed, Search } from 'lucide-react'
-import { toast } from 'sonner'
 import { useDemoStore } from '@/stores/demo-store'
 import {
   formatReportCount,
@@ -33,6 +34,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useIsPhone } from '@/hooks/use-is-phone'
+import { useLivePlace } from '@/hooks/use-live-place'
 import { useMyUnit } from '@/hooks/use-my-unit'
 import { usePublicAlerts } from '@/hooks/use-nav-counts'
 import { REFRESH_MS, useNow } from '@/hooks/use-now'
@@ -56,12 +58,15 @@ interface HomeSearch {
   find?: true
   /** Open the place of this report, for example from an alert */
   report?: string
+  /** Open this polling unit, for example right after it was saved */
+  unit?: string
 }
 
 export const Route = createFileRoute('/home')({
   validateSearch: (search: Record<string, unknown>): HomeSearch => ({
     ...(search.find === true && { find: true }),
     ...(typeof search.report === 'string' && { report: search.report }),
+    ...(typeof search.unit === 'string' && { unit: search.unit }),
   }),
   component: HomeScreen,
 })
@@ -115,7 +120,7 @@ function useRoom(isPhone: boolean) {
 function HomeScreen() {
   const { lang, t } = useLanguage()
   const { demo, token } = useSession()
-  const { find, report } = Route.useSearch()
+  const { find, report, unit: unitInLink } = Route.useSearch()
   useNow()
   const navigate = Route.useNavigate()
   const isPhone = useIsPhone()
@@ -128,7 +133,8 @@ function HomeScreen() {
   const [stops, setStops] = useState<
     Record<'list' | 'detail' | 'find', SheetStop>
   >({ list: 'peek', detail: 'half', find: 'full' })
-  const [here, setHere] = useState<Place>()
+  const live = useLivePlace()
+  const here = live.place
   const [filterOpen, setFilterOpen] = useState(false)
   const [primerOpen, setPrimerOpen] = useState(false)
   const [focus, setFocus] = useState<MapFocus>()
@@ -158,7 +164,10 @@ function HomeScreen() {
   const linked = report
     ? shown.find((inc) => inc.report_ids.includes(report))
     : undefined
-  const selectedId = chosenId ?? linked?.incident_key ?? null
+  const selectedId =
+    chosenId ??
+    linked?.incident_key ??
+    (unitInLink ? unitPinId(unitInLink) : null)
   const selected = shown.find((inc) => inc.incident_key === selectedId)
   const selectedUnit = units.find((unit) =>
     selected
@@ -229,12 +238,13 @@ function HomeScreen() {
   )
 
   function closeFinder() {
-    if (find || report) void navigate({ search: {}, replace: true })
+    if (find || report || unitInLink)
+      void navigate({ search: {}, replace: true })
   }
 
   function close() {
     setSelectedId(null)
-    if (report) void navigate({ search: {}, replace: true })
+    if (report || unitInLink) void navigate({ search: {}, replace: true })
   }
 
   function open(id: string) {
@@ -272,29 +282,12 @@ function HomeScreen() {
   /** Only after the person said yes to our own question */
   function locate() {
     setPrimerOpen(false)
-    const failed = () => {
-      toast.info(
-        t(
-          'Your phone did not share its location. The map still works.',
-          'Your phone no share location. The map still dey work.'
-        )
-      )
-    }
-    if (!navigator.geolocation) {
-      failed()
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: { latitude, longitude } }) => {
-        setHere({ latitude, longitude })
-        // Asked from my own unit: keep it open, the line shows the way
-        if (selectedUnit && !selected) return
-        setFilter('nearby')
-        setFocus({ latitude, longitude, at: Date.now() })
-      },
-      failed,
-      { timeout: 15_000 }
-    )
+    live.start(({ latitude, longitude }) => {
+      // Asked from my own unit: keep it open, the line shows the way
+      if (selectedUnit && !selected) return
+      setFilter('nearby')
+      setFocus({ latitude, longitude, at: Date.now() })
+    })
   }
 
   // How much of the map is free, and how tall the sheet may be
@@ -392,6 +385,7 @@ function HomeScreen() {
     mode === 'find' ? (
       <UnitFinder
         units={units}
+        incidents={all}
         loaded={unitsQuery.isSuccess}
         onClose={closeFinder}
         onPick={(unit) => {
@@ -405,14 +399,26 @@ function HomeScreen() {
         unit={selectedUnit}
         alert={selected && alertFor(selected, false)}
         allClear={selected && alertFor(selected, true)}
-        here={here}
+        happening={all.filter(
+          (inc) => inc.polling_unit_code === selectedUnit?.code
+        )}
+        guide={{
+          here,
+          problem: live.problem,
+          waiting: live.waiting,
+          // After a first try the phone itself has asked: no second question from us
+          onStart: live.problem ? locate : () => setPrimerOpen(true),
+          onStop: live.stop,
+        }}
+        updatedAt={incidentsQuery.dataUpdatedAt}
         unsafe={unsafeAt(selectedUnit?.code)}
-        onGuide={() => setPrimerOpen(true)}
+        onOpen={open}
         headingRef={headingRef}
         onClose={close}
       />
     ) : (
       <ReportList
+        placeProblem={live.problem}
         state={
           incidentsQuery.data
             ? 'ready'
@@ -425,7 +431,9 @@ function HomeScreen() {
         filter={filter}
         from={from}
         units={units}
+        here={here}
         onOpen={open}
+        onOpenUnit={(unit) => open(unitPinId(unit.code))}
         onShowAll={() => choose('all')}
         activity={activity}
         staleAt={stale ? incidentsQuery.dataUpdatedAt : undefined}
@@ -470,6 +478,7 @@ function HomeScreen() {
           focus={focus}
           here={here}
           guideTo={guideTo}
+          guideWords={guideTo && here && farWords(distanceKm(here, guideTo))}
         />
         {!(isPhone && selectedId) && (
           <>

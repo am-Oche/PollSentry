@@ -1,6 +1,4 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useAuthStore } from '@/stores/auth-store'
-import { useDemoStore } from '@/stores/demo-store'
 import { useLanguage } from '@/context/language-provider'
 import { useDemoControls } from '@/hooks/use-demo-controls'
 import { Button } from '@/components/ui/button'
@@ -10,33 +8,18 @@ interface AuthPageProps {
   title: string
   text: string
   form: (finish: () => void) => React.ReactNode
-  /** After signing up, ask for the polling unit when it was skipped */
-  askUnit?: boolean
   /** The link to the other page */
   children: React.ReactNode
 }
 
-/** Shared frame for the sign in and sign up pages: one column, one action */
-export function AuthPage({
-  title,
-  text,
-  form,
-  askUnit = false,
-  children,
-}: AuthPageProps) {
+/** The sign in page: one column, one action */
+export function AuthPage({ title, text, form, children }: AuthPageProps) {
   const navigate = useNavigate()
   const demo = useDemoControls()
   const { t } = useLanguage()
 
   function finish() {
-    // A real login always leaves sample data behind
-    useDemoStore.getState().setEnabled(false)
-    // A new person with no polling unit yet: that is the first question
-    const known = useAuthStore.getState().user?.polling_unit_code
-    void navigate({
-      to: '/home',
-      search: askUnit && !known ? { find: true } : {},
-    })
+    void navigate({ to: '/home' })
   }
 
   return (

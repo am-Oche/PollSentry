@@ -1,4 +1,9 @@
-import { isUnsafe, matchesFilter, sortIncidents } from '@/data/map-filters'
+import {
+  farWords,
+  isUnsafe,
+  matchesFilter,
+  sortIncidents,
+} from '@/data/map-filters'
 import { describe, expect, it } from 'vitest'
 import type { IncidentSummary } from '@/lib/api'
 
@@ -52,5 +57,15 @@ describe('home map filters', () => {
       undefined
     ).map((inc) => inc.incident_key)
     expect(order).toEqual(['alert', 'waiting', 'rejected'])
+  })
+})
+
+describe('farWords', () => {
+  it('says metres when near and kilometres when far', () => {
+    expect(farWords(0)).toBe('10 m')
+    expect(farWords(0.376)).toBe('380 m')
+    expect(farWords(0.999)).toBe('1.0 km')
+    expect(farWords(1.14)).toBe('1.1 km')
+    expect(farWords(23.6)).toBe('24 km')
   })
 })

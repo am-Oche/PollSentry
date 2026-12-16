@@ -24,9 +24,7 @@ function UnitText({ unit, note }: { unit: PollingUnit; note?: string }) {
       <span className='block text-sm text-muted-foreground'>
         {unit.lga}, {unit.state}
       </span>
-      <span className='block text-sm text-muted-foreground tabular-nums'>
-        {unit.code}
-      </span>
+      <span className='unit-code'>{unit.code}</span>
     </span>
   )
 }

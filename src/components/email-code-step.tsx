@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { REGEXP_ONLY_DIGITS } from 'input-otp'
-import { plainError } from '@/lib/plain-error'
+import { isOutage, plainError } from '@/lib/plain-error'
 import { useLanguage } from '@/context/language-provider'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,27 +20,44 @@ interface EmailCodeStepProps {
   onVerify: (code: string) => Promise<unknown>
   onResend: () => Promise<unknown>
   onChangeEmail: () => void
-  /** After the tick: go on to the polling unit */
+  /** After the tick is drawn: go on */
   onDone: () => void
+  /** Why the first email did not go out. Then there are no boxes to fill yet. */
+  notSent?: unknown
+  /** Go on with an unconfirmed email. Offered only when the server cannot send. */
+  onLater?: () => void
 }
 
-/**
- * "Enter your code" after signing up. NOT USED YET: the server makes an account
- * without a code today, and has no address to check or resend one. See QUESTIONS.md.
- */
+/** Long enough to see the tick being drawn and read two words */
+const TICK_MS = 900
+
+/** A mark that fills in front of the person, once */
+function DrawnTick() {
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setDone(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return <StageMark size={64} state={done ? 'done' : 'now'} />
+}
+
+/** "Enter your code": the email is real only when the server accepts the 6 numbers. */
 export function EmailCodeStep({
   email,
   onVerify,
   onResend,
   onChangeEmail,
   onDone,
+  notSent,
+  onLater,
 }: EmailCodeStepProps) {
   const { t } = useLanguage()
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'verify' | 'resend'>()
   const [done, setDone] = useState(false)
-  const [wait, setWait] = useState(WAIT_SECONDS)
+  const [unsent, setUnsent] = useState(notSent)
+  const [wait, setWait] = useState(notSent ? 0 : WAIT_SECONDS)
 
   useEffect(() => {
     if (!wait) return
@@ -48,22 +65,13 @@ export function EmailCodeStep({
     return () => clearTimeout(timer)
   }, [wait])
 
-  function explain(err: unknown) {
-    const { code: reason } = (err ?? {}) as { code?: string }
-    if (reason === 'INVALID_CODE') {
-      return t(
-        'That code is wrong. Check it and try again.',
-        'That code no correct. Check am, try again.'
-      )
-    }
-    if (reason === 'CODE_EXPIRED') {
-      return t(
-        'That code is too old. Ask for a new one.',
-        'That code don old. Ask for new one.'
-      )
-    }
-    return plainError(err, t)
-  }
+  useEffect(() => {
+    if (!done) return
+    const timer = setTimeout(onDone, TICK_MS)
+    return () => clearTimeout(timer)
+    // The tick is shown once. A new function from the parent must not start it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done])
 
   async function verify(value: string) {
     if (busy || value.length < LENGTH) return
@@ -73,7 +81,7 @@ export function EmailCodeStep({
       await onVerify(value)
       setDone(true)
     } catch (err) {
-      setError(explain(err))
+      setError(plainError(err, t))
       setCode('')
     } finally {
       setBusy(undefined)
@@ -86,9 +94,11 @@ export function EmailCodeStep({
     try {
       await onResend()
       setCode('')
+      setUnsent(undefined)
       setWait(WAIT_SECONDS)
     } catch (err) {
-      setError(explain(err))
+      if (unsent) setUnsent(err)
+      else setError(plainError(err, t))
     } finally {
       setBusy(undefined)
     }
@@ -96,13 +106,71 @@ export function EmailCodeStep({
 
   if (done) {
     return (
-      <div data-testid='code-done' className='ps-page space-y-4'>
-        <p role='status' className='flex items-center gap-3 text-lg font-bold'>
-          <StageMark state='done' />
-          {t('Email confirmed', 'Email don confirm')}
-        </p>
-        <Button type='button' size='lg' className='w-full' onClick={onDone}>
-          {t('Choose my polling unit', 'Choose my polling unit')}
+      <div
+        data-testid='code-done'
+        role='status'
+        className='flex flex-col items-center gap-4 py-10 text-xl font-bold'
+      >
+        <DrawnTick />
+        {t('Email confirmed', 'Email don confirm')}
+      </div>
+    )
+  }
+
+  if (unsent) {
+    return (
+      <div data-testid='code-unsent' className='space-y-4'>
+        <div role='alert' className='border-s-4 border-destructive ps-3'>
+          <p className='font-semibold text-destructive'>
+            {t('We could not send your code', 'We no fit send your code')}
+          </p>
+          <p className='mt-1'>
+            {isOutage(unsent)
+              ? t(
+                  `Your account is open, but the server could not email ${email}.`,
+                  `Your account don open, but server no fit send email go ${email}.`
+                )
+              : plainError(unsent, t)}
+          </p>
+        </div>
+        <Button
+          type='button'
+          size='lg'
+          className='w-full'
+          busy={busy === 'resend'}
+          onClick={() => void resend()}
+        >
+          {busy === 'resend'
+            ? t('Sending...', 'Dey send...')
+            : t('Try again', 'Try again')}
+        </Button>
+        {onLater && isOutage(unsent) && (
+          <>
+            <Button
+              type='button'
+              size='lg'
+              variant='outline'
+              className='w-full'
+              data-testid='code-later'
+              onClick={onLater}
+            >
+              {t('Go on, confirm email later', 'Go on, confirm email later')}
+            </Button>
+            <p className='text-sm text-muted-foreground'>
+              {t(
+                'Your email stays unconfirmed. We ask for the code the next time you sign in.',
+                'Your email never confirm. We go ask for the code next time you login.'
+              )}
+            </p>
+          </>
+        )}
+        <Button
+          type='button'
+          variant='ghost'
+          className='w-full'
+          onClick={onChangeEmail}
+        >
+          {t('Use another email', 'Use another email')}
         </Button>
       </div>
     )
@@ -117,15 +185,11 @@ export function EmailCodeStep({
         void verify(code)
       }}
     >
-      <div>
-        <h2 className='text-lg font-bold'>
-          {t('Enter your code', 'Put your code')}
-        </h2>
-        <p className='mt-1'>
-          {t('We sent 6 numbers to', 'We send 6 numbers go')}{' '}
-          <strong className='break-all'>{email}</strong>
-        </p>
-      </div>
+      <p>
+        {t('We sent 6 numbers to', 'We send 6 numbers go')}{' '}
+        <strong className='break-all'>{email}</strong>.{' '}
+        {t('No email? Look in Spam.', 'You no see am? Check Spam.')}
+      </p>
       <div className='space-y-2'>
         <Label htmlFor='email-code'>
           {t('Code from the email', 'Code from the email')}
@@ -148,7 +212,7 @@ export function EmailCodeStep({
                 key={n}
                 index={n}
                 aria-invalid={Boolean(error)}
-                className='h-13 w-11 rounded-lg border bg-card text-lg font-semibold tabular-nums first:rounded-l-lg last:rounded-r-lg max-[359px]:w-10'
+                className='h-14 w-12 rounded-lg border border-input bg-card font-inter text-2xl font-bold tabular-nums first:rounded-l-lg last:rounded-r-lg max-[359px]:w-10'
               />
             ))}
           </InputOTPGroup>

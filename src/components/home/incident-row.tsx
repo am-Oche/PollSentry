@@ -10,16 +10,24 @@ import { IncidentTag } from '@/components/status-badge'
 interface IncidentRowProps {
   incident: IncidentSummary
   from?: Place
+  /** Inside the polling unit itself: start with the problem, not its name again */
+  atUnit?: boolean
   onOpen: () => void
 }
 
 /** One problem in the Home list: where, what, when, and one tag */
-export function IncidentRow({ incident, from, onOpen }: IncidentRowProps) {
+export function IncidentRow({
+  incident,
+  from,
+  atUnit = false,
+  onOpen,
+}: IncidentRowProps) {
   const { t } = useLanguage()
   const { category, confirmed_count: confirmed, status } = incident
   const km = from && distanceKm(from, incident)
+  const problem = t(CATEGORY_WORDS[category].en, CATEGORY_WORDS[category].pcm)
   const facts = [
-    t(CATEGORY_WORDS[category].en, CATEGORY_WORDS[category].pcm),
+    !atUnit && problem,
     km !== undefined && (km < 0.1 ? 'under 0.1 km' : `${km.toFixed(1)} km`),
     timeAgo(incident.last_reported_at, t),
   ].filter(Boolean)
@@ -38,7 +46,7 @@ export function IncidentRow({ incident, from, onOpen }: IncidentRowProps) {
         />
         <span className='min-w-0 flex-1'>
           <span className='block font-semibold'>
-            {incident.polling_unit_name}
+            {atUnit ? problem : incident.polling_unit_name}
           </span>
           <span className='block text-sm text-muted-foreground'>
             {facts.join(' · ')}

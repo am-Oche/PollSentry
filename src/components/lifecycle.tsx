@@ -108,17 +108,15 @@ export function Lifecycle({
           {done && at ? (
             <time
               dateTime={at}
-              className='block text-xs text-muted-foreground tabular-nums'
+              className='block text-xs font-semibold tabular-nums'
             >
               {shortTime(at)}
             </time>
           ) : (
-            // Never a guessed time. Done without a time: the server does not say.
-            !done && (
-              <span aria-hidden className='block text-xs text-muted-foreground'>
-                —
-              </span>
-            )
+            // Never a guessed time: not yet, or the server does not say when
+            <span aria-hidden className='block text-xs text-muted-foreground'>
+              —
+            </span>
           )}
         </li>
       ))}
@@ -128,8 +126,14 @@ export function Lifecycle({
   return (
     <div className={className}>
       {line}
-      <p data-testid='lifecycle-now' className='mt-3 text-sm'>
+      <p data-testid='lifecycle-now' className='mt-3 font-semibold'>
         {now}
+      </p>
+      <p className='mt-1 text-xs text-muted-foreground'>
+        {t(
+          'Times are Nigeria time (WAT). “—” means not yet, or no time given.',
+          'Time na Nigeria time (WAT). “—” mean say e never happen, or no time dey.'
+        )}
       </p>
     </div>
   )

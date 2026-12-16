@@ -1,59 +1,85 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Check, Eye, LogIn, UserPlus, Vote } from 'lucide-react'
+import { Check, Eye, LogIn, Vote } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
-import { getPollingUnits, login, signup, type AuthResponse } from '@/lib/api'
+import { useDemoStore } from '@/stores/demo-store'
+import { useMyUnitStore } from '@/stores/my-unit-store'
+import {
+  login,
+  sendEmailCode,
+  signup,
+  verifyEmailCode,
+  type AuthResponse,
+} from '@/lib/api'
+import { pendingEmail } from '@/lib/pending-email'
 import { plainError } from '@/lib/plain-error'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { EmailCodeStep } from '@/components/email-code-step'
 import { PasswordInput } from '@/components/password-input'
 
-interface FormProps {
-  onDone: () => void
+/** An account the server made or opened, and whether the code email went out */
+export interface OpenedAccount {
+  email: string
+  session: AuthResponse
+  notSent?: unknown
 }
 
-/** Runs a real login or sign up. Success only ever comes from the server. */
-function useAuthSubmit(onDone: () => void) {
-  const { setAuth } = useAuthStore()
-  const { t } = useLanguage()
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+function enter({ user, access_token }: AuthResponse) {
+  // A real login always leaves sample data behind
+  useDemoStore.getState().setEnabled(false)
+  useAuthStore.getState().setAuth(user, access_token)
+  // The account knows its polling unit, so an older one on this phone is not used
+  if (user.polling_unit_code) useMyUnitStore.getState().choose(false, null)
+}
 
-  async function run(call: () => Promise<AuthResponse>) {
-    setLoading(true)
-    setError('')
-    try {
-      const { user, access_token } = await call()
-      setAuth(user, access_token)
-      const name = user.full_name || user.email
-      toast.success(t(`Welcome, ${name}.`, `Welcome, ${name}.`))
-      if (user.observer_status === 'pending') {
-        toast.info(
-          t(
-            'We told the team you want to be an observer. You can report now.',
-            'We don tell team say you wan be observer. You fit report now.'
-          )
-        )
-      }
-      onDone()
-    } catch (err) {
-      setError(plainError(err, t))
-    } finally {
-      setLoading(false)
-    }
+async function withCode(
+  email: string,
+  session: AuthResponse
+): Promise<OpenedAccount> {
+  pendingEmail.set(email)
+  try {
+    await sendEmailCode(email)
+    return { email, session }
+  } catch (notSent) {
+    return { email, session, notSent }
   }
-  return { loading, error, run }
+}
+
+/** The 6 numbers. The person is signed in only after the server accepts them. */
+export function ConfirmEmail({
+  account: { email, session, notSent },
+  onDone,
+  onChangeEmail,
+}: {
+  account: OpenedAccount
+  onDone: () => void
+  onChangeEmail: () => void
+}) {
+  const [confirmed, setConfirmed] = useState<AuthResponse>()
+  return (
+    <EmailCodeStep
+      email={email}
+      notSent={notSent}
+      onVerify={async (code) => {
+        setConfirmed(await verifyEmailCode(email, code))
+        pendingEmail.clear()
+      }}
+      onResend={() => sendEmailCode(email)}
+      onChangeEmail={onChangeEmail}
+      onLater={() => {
+        enter(session)
+        onDone()
+      }}
+      onDone={() => {
+        enter(confirmed ?? session)
+        onDone()
+      }}
+    />
+  )
 }
 
 function FormError({ children }: { children: string }) {
@@ -69,18 +95,62 @@ function FormError({ children }: { children: string }) {
   )
 }
 
-export function SignInForm({ onDone }: FormProps) {
+export function SignInForm({ onDone }: { onDone: () => void }) {
   const { t } = useLanguage()
-  const { loading, error, run } = useAuthSubmit(onDone)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [unconfirmed, setUnconfirmed] = useState<OpenedAccount>()
+
+  async function submit() {
+    setBusy(true)
+    setError('')
+    try {
+      const session = await login({ email: email.trim(), password })
+      if (pendingEmail.is(email)) {
+        setUnconfirmed(await withCode(email.trim(), session))
+        return
+      }
+      enter(session)
+      const name = session.user.full_name || session.user.email
+      toast.success(t(`Welcome, ${name}.`, `Welcome, ${name}.`))
+      onDone()
+    } catch (err) {
+      setError(plainError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (unconfirmed) {
+    return (
+      <div className='ps-forward space-y-4'>
+        <p
+          role='status'
+          data-testid='email-unconfirmed'
+          className='rounded-lg bg-amber-soft p-3 font-semibold'
+        >
+          {t(
+            'Your email is not confirmed yet. Enter the code to finish.',
+            'Your email never confirm. Put the code to finish.'
+          )}
+        </p>
+        <ConfirmEmail
+          account={unconfirmed}
+          onDone={onDone}
+          onChangeEmail={() => setUnconfirmed(undefined)}
+        />
+      </div>
+    )
+  }
 
   return (
     <form
       className='space-y-4'
       onSubmit={(e) => {
         e.preventDefault()
-        void run(() => login({ email: email.trim(), password }))
+        void submit()
       }}
     >
       <div className='space-y-2'>
@@ -105,34 +175,25 @@ export function SignInForm({ onDone }: FormProps) {
         />
       </div>
       <FormError>{error}</FormError>
-      <Button type='submit' size='lg' className='w-full' busy={loading}>
+      <Button type='submit' size='lg' className='w-full' busy={busy}>
         <LogIn />
-        {loading ? t('Signing in...', 'Dey login...') : t('Sign in', 'Login')}
+        {busy ? t('Signing in...', 'Dey login...') : t('Sign in', 'Login')}
       </Button>
     </form>
   )
 }
 
-const NO_UNIT = 'none'
-/** Same rule as the server */
-const MIN_PASSWORD = 8
+export type NewRole = 'voter' | 'observer'
 
-export function SignUpForm({ onDone }: FormProps) {
+/** Voter or observer. Nobody can choose to be on the team. */
+export function RoleChoice({
+  role,
+  onRole,
+}: {
+  role: NewRole
+  onRole: (role: NewRole) => void
+}) {
   const { t } = useLanguage()
-  const { loading, error, run } = useAuthSubmit(onDone)
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [role, setRole] = useState<'voter' | 'observer'>('voter')
-  const [unit, setUnit] = useState(NO_UNIT)
-
-  const unitsQuery = useQuery({
-    queryKey: ['polling-units', 'signup'],
-    queryFn: () => getPollingUnits({ limit: 50 }),
-  })
-  const units = unitsQuery.data?.items ?? []
-  const chosenUnit = units.find((pu) => pu.code === unit)
-
   const roles = [
     {
       value: 'voter' as const,
@@ -145,92 +206,107 @@ export function SignUpForm({ onDone }: FormProps) {
       icon: Eye,
       title: t('Observer', 'Observer'),
       text: t(
-        'I check reports from other people',
-        'I go check report from other people'
+        'My organisation accredited me. I check reports from other people.',
+        'My organisation don accredit me. I go check report from other people.'
       ),
     },
   ]
+  return (
+    <fieldset>
+      <legend className='mb-2 font-semibold'>
+        {t('Who are you?', 'Who you be?')}
+      </legend>
+      <div className='divide-y rounded-xl border bg-card'>
+        {roles.map((item) => (
+          <label
+            key={item.value}
+            data-testid={`signup-role-${item.value}`}
+            className='flex cursor-pointer items-start gap-3 p-4 transition-colors first:rounded-t-xl last:rounded-b-xl has-checked:bg-secondary has-focus-visible:ring-[3px] has-focus-visible:ring-ring'
+          >
+            <item.icon
+              aria-hidden
+              className={cn(
+                'mt-0.5 size-6 shrink-0',
+                item.value === 'observer' ? 'text-plum-text' : 'text-brand'
+              )}
+            />
+            <span className='min-w-0 flex-1'>
+              <span className='block font-semibold'>{item.title}</span>
+              <span className='block text-sm text-muted-foreground'>
+                {item.text}
+              </span>
+            </span>
+            <input
+              type='radio'
+              name='signup-role'
+              value={item.value}
+              checked={role === item.value}
+              onChange={() => onRole(item.value)}
+              className='mt-0.5 size-5 accent-primary outline-none'
+            />
+          </label>
+        ))}
+      </div>
+      {role === 'observer' && (
+        <p
+          data-testid='observer-approval-note'
+          className='ps-fade mt-2 rounded-lg bg-plum-soft p-3 text-sm text-plum-text'
+        >
+          {t(
+            'The PollSentry team must approve you first. Until then you can report like a voter. Use one account only.',
+            'PollSentry team must approve you first. Before then you fit report like voter. Use only one account.'
+          )}
+        </p>
+      )}
+    </fieldset>
+  )
+}
+
+/** Same rule as the server */
+const MIN_PASSWORD = 8
+
+/** Email and password. The code email goes out in the same tap. */
+export function AccountForm({
+  role,
+  onOpened,
+}: {
+  role: NewRole
+  onOpened: (account: OpenedAccount) => void
+}) {
+  const { t } = useLanguage()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit() {
+    setBusy(true)
+    setError('')
+    try {
+      const address = email.trim()
+      const session = await signup({
+        email: address,
+        password,
+        role,
+        // Asked right after the code, with a clear yes or no
+        polling_unit_code: null,
+      })
+      onOpened(await withCode(address, session))
+    } catch (err) {
+      setError(plainError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <form
       className='space-y-4'
       onSubmit={(e) => {
         e.preventDefault()
-        void run(() =>
-          signup({
-            full_name: name.trim(),
-            email: email.trim(),
-            password,
-            role,
-            polling_unit_code: unit === NO_UNIT ? null : unit,
-          })
-        )
+        void submit()
       }}
     >
-      <fieldset>
-        <legend className='mb-2 text-sm font-semibold'>
-          {t('Who are you?', 'Who you be?')}
-        </legend>
-        <div className='grid grid-cols-2 gap-2'>
-          {roles.map((item) => (
-            <label
-              key={item.value}
-              data-testid={`signup-role-${item.value}`}
-              className={cn(
-                'flex cursor-pointer flex-col gap-1 rounded-lg border p-3 has-focus-visible:ring-[3px] has-focus-visible:ring-ring',
-                role === item.value
-                  ? 'border-primary bg-secondary shadow-[inset_0_0_0_1px_var(--primary)]'
-                  : 'border-input hover:bg-accent'
-              )}
-            >
-              <span className='flex items-center justify-between'>
-                <item.icon aria-hidden className='size-5 text-brand' />
-                <input
-                  type='radio'
-                  name='signup-role'
-                  value={item.value}
-                  checked={role === item.value}
-                  onChange={() => setRole(item.value)}
-                  className='size-5 accent-primary outline-none'
-                />
-              </span>
-              <span className='font-semibold'>{item.title}</span>
-              <span className='text-sm text-muted-foreground'>{item.text}</span>
-            </label>
-          ))}
-        </div>
-        {role === 'observer' && (
-          <p
-            data-testid='observer-approval-note'
-            className='mt-2 rounded-lg bg-plum-soft p-3 text-sm text-plum-text'
-          >
-            {t(
-              'The PollSentry team must approve you first. Until then you can report like a voter. Use one account only.',
-              'PollSentry team must approve you first. Before then you fit report like voter. Use only one account.'
-            )}
-          </p>
-        )}
-      </fieldset>
-
-      <div className='space-y-2'>
-        <Label htmlFor='signup-name'>{t('Your name', 'Your name')}</Label>
-        <Input
-          id='signup-name'
-          required
-          minLength={2}
-          maxLength={80}
-          autoComplete='name'
-          aria-describedby='signup-name-note'
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <p id='signup-name-note' className='text-sm text-muted-foreground'>
-          {t(
-            'Only you see it. It is never on a report.',
-            'Na only you go see am. E no dey ever show for report.'
-          )}
-        </p>
-      </div>
       <div className='space-y-2'>
         <Label htmlFor='signup-email'>{t('Email', 'Email')}</Label>
         <Input
@@ -280,55 +356,15 @@ export function SignUpForm({ onDone }: FormProps) {
                 )}
         </p>
       </div>
-      {units.length > 0 && (
-        <div className='space-y-2'>
-          <Label htmlFor='signup-unit'>
-            {t(
-              'Your polling unit (you can skip this)',
-              'Your polling unit (you fit skip this one)'
-            )}
-          </Label>
-          <Select value={unit} onValueChange={setUnit}>
-            <SelectTrigger id='signup-unit' className='w-full min-w-0'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_UNIT}>
-                {t('Skip for now', 'Skip for now')}
-              </SelectItem>
-              {units.map((pu) => (
-                <SelectItem key={pu.id} value={pu.code}>
-                  {pu.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {chosenUnit && (
-            <div
-              data-testid='signup-unit-card'
-              className='ps-fade rounded-lg bg-secondary p-3 text-sm'
-            >
-              <p className='font-semibold'>
-                {t('Is this your polling unit?', 'This na your polling unit?')}
-              </p>
-              <p>
-                {chosenUnit.name}, {chosenUnit.lga}, {chosenUnit.state}
-              </p>
-              <p className='tabular-nums'>{chosenUnit.code}</p>
-              <p className='mt-1'>
-                {t(
-                  'You can only vote at your assigned unit. PollSentry will never send you to another one.',
-                  'Na only your assigned unit you fit vote. PollSentry no go ever send you go another one.'
-                )}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
+      <p className='text-sm text-muted-foreground'>
+        {t(
+          'We send 6 numbers to your email. Voters never see your email.',
+          'We go send 6 numbers to your email. Voters no dey ever see your email.'
+        )}
+      </p>
       <FormError>{error}</FormError>
-      <Button type='submit' size='lg' className='w-full' busy={loading}>
-        <UserPlus />
-        {loading
+      <Button type='submit' size='lg' className='w-full' busy={busy}>
+        {busy
           ? t('Creating account...', 'Dey open account...')
           : t('Create account', 'Open account')}
       </Button>

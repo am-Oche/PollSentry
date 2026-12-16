@@ -258,6 +258,8 @@ export interface ReportSummary {
   is_demo?: boolean
   has_all_clear?: boolean
   confirmation_count: number
+  /** First observer confirmation. Null while nobody has confirmed. */
+  confirmed_at?: string | null
   witness_count?: number
   witnessed_by_me?: boolean
   notice_check_status: 'not_run' | NoticeCheckResult
@@ -405,6 +407,8 @@ export interface PublicAlert {
   report_count?: number
   confirmed_count?: number
   danger_level?: DangerLevel
+  /** First observer confirmation. Null while nobody has confirmed. */
+  confirmed_at?: string | null
   created_at: string
 }
 
@@ -434,6 +438,8 @@ export interface IncidentSummary {
   witnessed_by_me: boolean
   notice_check_status: 'not_run' | NoticeCheckResult
   has_all_clear: boolean
+  /** First observer confirmation. Null while nobody has confirmed. */
+  confirmed_at?: string | null
   first_reported_at: string
   last_reported_at: string
 }
@@ -484,6 +490,8 @@ export interface MyReportStatus {
   labels_draft: boolean
   share_text: string
   is_demo: boolean
+  /** First observer confirmation. Null while nobody has confirmed. */
+  confirmed_at?: string | null
   created_at: string
 }
 
@@ -677,6 +685,33 @@ export async function updateMyName(
     method: 'PATCH',
     token,
     json: { full_name },
+  })
+}
+
+export async function saveMyUnit(
+  polling_unit_code: string,
+  token: string
+): Promise<User> {
+  return request<User>('/auth/me', {
+    method: 'PATCH',
+    token,
+    json: { polling_unit_code },
+  })
+}
+
+/** The server asks Supabase to email 6 numbers. Also used to send them again. */
+export async function sendEmailCode(email: string): Promise<{ ok: boolean }> {
+  return request('/auth/email-code/send', { method: 'POST', json: { email } })
+}
+
+export async function verifyEmailCode(
+  email: string,
+  code: string
+): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/email-code/verify', {
+    method: 'POST',
+    json: { email, code },
+    withDevice: true,
   })
 }
 

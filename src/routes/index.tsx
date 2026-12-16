@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { DANGER_TINT } from '@/data/danger'
-import { CHECKLIST_ITEMS } from '@/data/election-checklist'
 import { CATEGORY_WORDS } from '@/data/labels'
 import {
   EXAMPLE_ALL_CLEAR,
@@ -9,8 +8,7 @@ import {
   EXAMPLE_UNIT_PIN,
   EXAMPLE_WAY,
 } from '@/data/landing-examples'
-import { VOTER_HELP_ITEMS } from '@/data/voter-help'
-import { ArrowRight, Check, ChevronRight, MapPin, Play } from 'lucide-react'
+import { ArrowRight, MapPin, Play } from 'lucide-react'
 import type { AlertLang, ProblemCategory } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
@@ -18,11 +16,12 @@ import { useDemoControls } from '@/hooks/use-demo-controls'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { CATEGORY_TINT, CategoryIcon } from '@/components/category-icon'
+import { ConfirmGate } from '@/components/confirm-gate'
 import { DangerBadge } from '@/components/danger-badge'
 import { LandingStory } from '@/components/landing-story'
 import { LanguageSelect } from '@/components/language-select'
 import { REPORT_ITEM } from '@/components/layout/nav-items'
-import { LeafletMap } from '@/components/leaflet-map'
+import { LazyMap } from '@/components/lazy-map'
 import { Lifecycle, NotConfirmed } from '@/components/lifecycle'
 import { NoticeBox } from '@/components/notice-box'
 
@@ -49,11 +48,16 @@ function Section({
       aria-labelledby={id}
       className={cn('py-12 lg:py-20', tint && 'band')}
     >
-      <h2 id={id} className='text-2xl text-display font-bold lg:text-[2rem]'>
+      <h2
+        id={id}
+        className='text-[1.75rem] text-display font-bold text-balance lg:text-[2.75rem]'
+      >
         {title}
       </h2>
       {text && (
-        <p className='mt-2 max-w-[58ch] text-muted-foreground'>{text}</p>
+        <p className='mt-3 max-w-[58ch] text-lg text-muted-foreground'>
+          {text}
+        </p>
       )}
       <div className='mt-6 lg:mt-8'>{children}</div>
     </section>
@@ -71,13 +75,18 @@ function StartButtons({
   const { t } = useLanguage()
   const { user, demo } = useSession()
   const { start } = useDemoControls()
-  const size = big ? 'h-14 text-lg sm:px-8' : ''
+  const size = big ? 'h-14 text-base sm:px-7' : 'h-14'
   return (
     <div className='flex flex-col gap-3 sm:flex-row sm:flex-wrap'>
-      <Button asChild size='lg' variant='report' className={size}>
+      <Button
+        asChild
+        size='lg'
+        variant='report'
+        className='h-14 text-lg font-bold tracking-wide uppercase sm:px-8'
+      >
         <Link to='/report' data-testid='landing-report'>
           <REPORT_ITEM.icon className='size-5' />
-          {t('Report a problem', 'Report wahala')}
+          {t('Report an incident', 'Report wahala')}
         </Link>
       </Button>
       {demo ? (
@@ -127,17 +136,17 @@ function Hero() {
   return (
     <section className='grid gap-10 py-8 lg:grid-cols-[7fr_5fr] lg:items-center lg:gap-14 lg:py-16'>
       <div>
-        <h1 className='text-[2rem] text-display leading-tight font-bold text-balance lg:text-[3rem]'>
+        <h1 className='text-[2.375rem] text-display font-bold text-pretty sm:text-[3rem] lg:text-[3.75rem]'>
           {t(
             'A report is not an alert until a different observer confirms it.',
             'Report no be alert until another observer confirm am.'
           )}
         </h1>
         <div {...enter(1)}>
-          <p className='mt-4 max-w-[48ch] text-lg text-muted-foreground'>
+          <p className='mt-5 max-w-[46ch] text-lg text-muted-foreground'>
             {t(
-              'See trouble at your polling unit? Report it. An accredited observer, never you, checks it before voters get one calm alert.',
-              'You see wahala for your polling unit? Report am. One accredited observer, no be you, go check am before voters get one calm alert.'
+              'See trouble at your polling unit? Report it. A different accredited observer checks it there. Then voters get one calm alert, in five languages.',
+              'You see wahala for your polling unit? Report am. Another accredited observer go check am there. Then voters get one calm alert, for five languages.'
             )}
           </p>
         </div>
@@ -307,33 +316,36 @@ function Gate() {
         'One person alone no fit ever send alert'
       )}
       text={t(
-        'Not even an observer. These two reports stay reports.',
-        'Even observer no fit. These two reports go still be report.'
+        'Not even an observer. Try it: push the gate alone, then send a different person.',
+        'Even observer no fit. Try am: push the gate alone, then send another person.'
       )}
     >
-      <div className='grid gap-10 md:grid-cols-2 md:gap-12'>
-        <div>
-          <h3 className='mb-4 font-semibold'>
-            {t('Nobody has checked it yet', 'Nobody don check am')}
-          </h3>
-          <Lifecycle
-            say
-            reported={EXAMPLE_TIME}
-            confirmed={{ done: false }}
-            alerted={{ done: false }}
-            allClear={{ done: false }}
-          />
-        </div>
-        <div>
-          <h3 className='mb-4 font-semibold'>
-            {t('An observer said no', 'Observer talk no')}
-          </h3>
-          <NotConfirmed status='rejected' />
+      <div className='grid gap-8 lg:grid-cols-[7fr_5fr] lg:items-start lg:gap-12'>
+        <ConfirmGate />
+        <div className='space-y-8'>
+          <div>
+            <h3 className='mb-4 text-lg font-bold'>
+              {t('If nobody has checked it', 'If nobody never check am')}
+            </h3>
+            <Lifecycle
+              say
+              reported={EXAMPLE_TIME}
+              confirmed={{ done: false }}
+              alerted={{ done: false }}
+              allClear={{ done: false }}
+            />
+          </div>
+          <div>
+            <h3 className='mb-3 text-lg font-bold'>
+              {t('If an observer says no', 'If observer talk no')}
+            </h3>
+            <NotConfirmed status='rejected' />
+          </div>
+          <p className='text-sm text-muted-foreground'>
+            {t('Examples, not real reports.', 'Na example, no be real report.')}
+          </p>
         </div>
       </div>
-      <p className='mt-6 text-sm text-muted-foreground'>
-        {t('Examples, not real reports.', 'Na example, no be real report.')}
-      </p>
     </Section>
   )
 }
@@ -366,7 +378,7 @@ function FindUnit() {
           </p>
         </div>
         <figure>
-          <LeafletMap
+          <LazyMap
             showWords
             pins={EXAMPLE_UNIT_PIN}
             here={EXAMPLE_WAY.here}
@@ -392,8 +404,8 @@ function WhoConfirms() {
       name: t('Voter', 'Voter'),
       look: 'bg-secondary text-secondary-foreground',
       text: t(
-        'Reports a problem, follows it, and says “All good here”. Reading alerts and the map needs no account.',
-        'Dey report wahala, follow am, and talk “All good here”. To read alert and map no need account.'
+        'Reports a problem and follows it. Voters never see who reported. A private code lets you take a report back before anybody confirms it.',
+        'Dey report wahala and follow am. Voters no dey ever see who report. Private code fit help you take report back before anybody confirm am.'
       ),
     },
     {
@@ -414,7 +426,7 @@ function WhoConfirms() {
     },
   ]
   return (
-    <Section id='who' tint title={t('Who does what', 'Who dey do wetin')}>
+    <Section id='who' title={t('Who does what', 'Who dey do wetin')}>
       <ul className='grid gap-8 md:grid-cols-3'>
         {people.map(({ name, look, text }) => (
           <li key={name}>
@@ -430,62 +442,6 @@ function WhoConfirms() {
           </li>
         ))}
       </ul>
-    </Section>
-  )
-}
-
-function HelpPreview() {
-  const { lang, t } = useLanguage()
-  return (
-    <Section
-      id='help-preview'
-      title={t('Help for voting day', 'Help for voting day')}
-    >
-      <div className='grid gap-10 md:grid-cols-2'>
-        <div>
-          <h3 className='text-lg font-bold'>
-            {t('Before you leave home', 'Before you comot from house')}
-          </h3>
-          <ul className='mt-3 space-y-2'>
-            {CHECKLIST_ITEMS.voter.before.map((item) => (
-              <li key={item.id} className='flex gap-3'>
-                <Check
-                  aria-hidden
-                  className='mt-0.5 size-5 shrink-0 text-brand'
-                />
-                {item.text[lang]}
-              </li>
-            ))}
-          </ul>
-          <Button asChild variant='outline' className='mt-5'>
-            <Link to='/help' hash='checklist'>
-              {t('Open my checklist', 'Open my checklist')}
-            </Link>
-          </Button>
-        </div>
-        <div>
-          <h3 className='text-lg font-bold'>
-            {t('Questions people ask', 'Question wey people dey ask')}
-          </h3>
-          <ul className='mt-1 divide-y'>
-            {VOTER_HELP_ITEMS.slice(0, 4).map((item) => (
-              <li key={item.id}>
-                <Link
-                  to='/help'
-                  hash='questions'
-                  className='flex min-h-12 items-center justify-between gap-3 py-3 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
-                >
-                  {item.translations[lang]?.question.replace(/^\d+\.\s*/, '')}
-                  <ChevronRight
-                    aria-hidden
-                    className='size-5 shrink-0 text-muted-foreground'
-                  />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
     </Section>
   )
 }
@@ -524,71 +480,70 @@ function Languages() {
       </blockquote>
       <p className='mt-3 text-sm text-muted-foreground'>
         {t(
-          'Draft translations. Native speakers have not checked them yet.',
-          'Na draft translation. People wey sabi the language well never check am.'
+          'Draft translations. Native speakers have not checked them yet. Voice alerts are recorded by people, never by a computer voice. No recording, no speaker button: the text always works.',
+          'Na draft translation. People wey sabi the language well never check am. Voice alert na people record am, no be computer voice. If no recording, no speaker button: the text dey always work.'
         )}
       </p>
     </Section>
   )
 }
 
-function Safety() {
+/** Two doors, and what is really behind each of them */
+function DemoOrLive() {
   const { t } = useLanguage()
-  const promises = [
-    {
-      name: t('Your name stays private', 'Your name dey private'),
-      text: t(
-        'Voters never see who reported. You can also hide your account from observers.',
-        'Voters no dey see who report. You fit hide your account from observers too.'
-      ),
-    },
-    {
-      name: t('Two people, always', 'Two people, always'),
-      text: t(
-        'The person who reports cannot confirm it. To check this, the app gives your phone a random number. It is not your phone number.',
-        'Person wey report no fit confirm am. To check this one, app dey give your phone one random number. No be your phone number.'
-      ),
-    },
-    {
-      name: t('You can take it back', 'You fit take am back'),
-      text: t(
-        'You get a private code. Use it to withdraw your report before an observer confirms.',
-        'You go get private code. Use am withdraw your report before observer confirm.'
-      ),
-    },
-    {
-      name: t('We do not guess', 'We no dey guess'),
-      text: t(
-        'If no official notice matches a report, the app says “unverified”.',
-        'If no official notice match the report, the app go talk “unverified”.'
-      ),
-    },
-    {
-      name: t('You keep your polling unit', 'You keep your polling unit'),
-      text: t(
-        'We never send a voter to another polling unit. You vote where you are registered.',
-        'We no dey ever send voter go another polling unit. You go vote where you register.'
-      ),
-    },
-    {
-      name: t('No election results', 'No election result'),
-      text: t(
-        'PollSentry does not count votes or show results. It only warns about problems.',
-        'PollSentry no dey count vote or show result. E dey only warn about wahala.'
-      ),
-    },
-  ]
+  const { demo } = useSession()
+  const { start } = useDemoControls()
   return (
-    <Section id='safety' tint title={t('Safe and private', 'Safe and private')}>
-      <ul className='grid gap-x-10 gap-y-6 sm:grid-cols-2'>
-        {promises.map(({ name, text }) => (
-          <li key={name}>
-            <h3 className='font-semibold'>{name}</h3>
-            <p className='mt-1 text-muted-foreground'>{text}</p>
-          </li>
-        ))}
-      </ul>
-      <NoticeBox tone='careful' className='mt-8'>
+    <Section
+      id='try'
+      tint
+      title={t('See it before you need it', 'See am before you need am')}
+    >
+      <div className='grid gap-10 md:grid-cols-2 md:gap-12'>
+        <div>
+          <h3 className='text-xl font-bold'>
+            {t('The demo', 'The demo')}{' '}
+            <span className='text-base font-normal text-muted-foreground'>
+              {t('Sample data', 'Sample data')}
+            </span>
+          </h3>
+          <p className='mt-2'>
+            {t(
+              'About 2 minutes, with a voice. One report goes all the way: a different observer confirms, voters get the alert, then the All-Clear.',
+              'Like 2 minutes, with voice. One report go reach the end: another observer confirm, voters get the alert, then All-Clear.'
+            )}
+          </p>
+          {!demo && (
+            <Button
+              type='button'
+              variant='outline'
+              className='mt-4'
+              onClick={start}
+            >
+              <Play />
+              {t('Try the demo', 'Try demo')}
+            </Button>
+          )}
+        </div>
+        <div>
+          <h3 className='text-xl font-bold'>
+            {t('The real map', 'The real map')}
+          </h3>
+          <p className='mt-2'>
+            {t(
+              'Alerts and the map need no account. You need one only to report or to confirm. An empty map does not mean every place is safe.',
+              'Alert and map no need account. You need am only to report or confirm. Empty map no mean say everywhere safe.'
+            )}
+          </p>
+          <Button asChild variant='outline' className='mt-4'>
+            <Link to='/home'>
+              <MapPin />
+              {t('Open the map', 'Open the map')}
+            </Link>
+          </Button>
+        </div>
+      </div>
+      <NoticeBox tone='careful' className='mt-10'>
         {t(
           'In danger now? Move to a safe place first. PollSentry is not an emergency service.',
           'You dey danger now? First go where safe. PollSentry no be emergency service.'
@@ -609,15 +564,14 @@ function LandingScreen() {
       <FindUnit />
       <Languages />
       <WhoConfirms />
-      <HelpPreview />
-      <Safety />
+      <DemoOrLive />
       <section
         aria-labelledby='start'
-        className='bg-deep py-12 text-white [--band:var(--deep)] band lg:py-20'
+        className='bg-deep py-14 text-white band-deep lg:py-24'
       >
         <h2
           id='start'
-          className='max-w-[24ch] text-2xl text-display font-bold lg:text-[2rem]'
+          className='max-w-[24ch] text-[2rem] text-display font-bold text-balance lg:text-[3.25rem]'
         >
           {t(
             'Report it. A different person checks. Then voters know.',

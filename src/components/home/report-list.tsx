@@ -2,16 +2,21 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { Activity } from '@/data/activity'
 import {
+  distanceKm,
+  farWords,
   isLiveAlert,
+  isUnsafe,
   MAP_FILTERS,
   matchesFilter,
   NEARBY_KM,
   type MapFilter,
   type Place,
 } from '@/data/map-filters'
-import { History, List } from 'lucide-react'
+import { ChevronRight, History, List, MapPin } from 'lucide-react'
 import type { IncidentSummary, PollingUnit } from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
+import type { PlaceProblem } from '@/hooks/use-live-place'
+import { useMyUnit } from '@/hooks/use-my-unit'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { AllGoodCard } from '@/components/all-good'
@@ -28,7 +33,10 @@ interface ReportListProps {
   filter: MapFilter
   from?: Place
   units: PollingUnit[]
+  here?: Place
+  placeProblem?: PlaceProblem
   onOpen: (id: string) => void
+  onOpenUnit: (unit: PollingUnit) => void
   onShowAll: () => void
   onRetry: () => void
   error: unknown
@@ -36,6 +44,87 @@ interface ReportListProps {
   /** When the newest try failed: what is shown comes from this time */
   staleAt?: number
   busy: boolean
+}
+
+/** The person's own polling unit, always in the same place, with what is confirmed there */
+function MyUnitRow({
+  incidents,
+  here,
+  onOpen,
+}: {
+  incidents?: IncidentSummary[]
+  here?: Place
+  onOpen: (unit: PollingUnit) => void
+}) {
+  const { t } = useLanguage()
+  const unit = useMyUnit()
+  const look =
+    'flex w-full press-row items-center gap-3 rounded-xl px-4 py-3 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
+  if (!unit) {
+    return (
+      <Link
+        to='/home'
+        search={{ find: true }}
+        data-testid='my-unit-row'
+        className={`${look} bg-surface-muted`}
+      >
+        <MapPin aria-hidden className='size-6 shrink-0 text-slate-text' />
+        <span className='min-w-0 flex-1'>
+          <span className='block font-semibold'>
+            {t('Choose my polling unit', 'Choose my polling unit')}
+          </span>
+          <span className='block text-sm text-muted-foreground'>
+            {t(
+              'Then you see what is confirmed there, and the way.',
+              'Then you go see wetin don confirm there, and the way.'
+            )}
+          </span>
+        </span>
+        <ChevronRight aria-hidden className='size-5 shrink-0' />
+      </Link>
+    )
+  }
+  const on = (incidents ?? []).filter(
+    (inc) =>
+      inc.polling_unit_code === unit.code &&
+      inc.confirmed_count > 0 &&
+      !inc.has_all_clear
+  )
+  const unsafe = on.some(isUnsafe)
+  return (
+    <button
+      type='button'
+      data-testid='my-unit-row'
+      data-unsafe={unsafe}
+      onClick={() => onOpen(unit)}
+      className={`${look} ${unsafe ? 'bg-clay-soft' : on.length ? 'bg-amber-soft' : 'bg-secondary'}`}
+    >
+      <MapPin
+        aria-hidden
+        className={`size-6 shrink-0 ${unsafe ? 'text-clay-text' : on.length ? 'text-amber-text' : 'text-brand'}`}
+      />
+      <span className='min-w-0 flex-1'>
+        <span className='block text-sm'>
+          {t('My polling unit', 'My polling unit')}
+        </span>
+        <span className='block leading-snug font-bold'>{unit.name}</span>
+        {incidents && (
+          <span className='block text-sm'>
+            {unsafe
+              ? t(
+                  'Confirmed problem. Keep your distance.',
+                  'Confirmed wahala. No go near there.'
+                )
+              : on.length
+                ? t('Confirmed problem now', 'Confirmed wahala dey now')
+                : t('No confirmed problem now', 'No confirmed wahala now')}
+            {here && !unsafe && ` · ${farWords(distanceKm(here, unit))}`}
+          </span>
+        )}
+      </span>
+      <ChevronRight aria-hidden className='size-5 shrink-0' />
+    </button>
+  )
 }
 
 /** What is in the Home sheet when no pin is chosen */
@@ -46,7 +135,10 @@ export function ReportList({
   filter,
   from,
   units,
+  here,
+  placeProblem,
   onOpen,
+  onOpenUnit,
   onShowAll,
   onRetry,
   error,
@@ -82,7 +174,7 @@ export function ReportList({
     <div className='space-y-4'>
       <div className='flex items-start justify-between gap-2'>
         <div data-testid='home-summary' aria-live='polite' className='min-w-0'>
-          <h2 className='text-lg leading-snug font-bold'>{headline()}</h2>
+          <h2 className='text-xl leading-tight font-bold'>{headline()}</h2>
           {state === 'ready' && (
             <p className='text-sm text-muted-foreground'>
               {near.length === 1
@@ -108,6 +200,23 @@ export function ReportList({
           </Button>
         )}
       </div>
+
+      {placeProblem && (
+        <p role='status' className='rounded-lg bg-amber-soft p-3 text-sm'>
+          {t(
+            'Your phone did not share its location. The map still works.',
+            'Your phone no share location. The map still dey work.'
+          )}
+        </p>
+      )}
+
+      {role !== 'admin' && (
+        <MyUnitRow
+          incidents={state === 'ready' ? all : undefined}
+          here={here}
+          onOpen={onOpenUnit}
+        />
+      )}
 
       {staleAt !== undefined && (
         <StaleNote error={error} at={staleAt} busy={busy} onRetry={onRetry} />

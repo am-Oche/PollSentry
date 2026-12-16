@@ -20,6 +20,7 @@ import { DangerBadge } from '@/components/danger-badge'
 import { Facts } from '@/components/facts'
 import { Lifecycle } from '@/components/lifecycle'
 import { NoticeBox } from '@/components/notice-box'
+import { WitnessNote } from '@/components/witness-note'
 
 interface AlertDetailProps {
   alert: PublicAlert
@@ -74,9 +75,7 @@ export function AlertDetail({
           )}{' '}
           · {alert.lga}, {alert.state}
         </p>
-        <p className='text-sm text-muted-foreground tabular-nums'>
-          {alert.polling_unit_code}
-        </p>
+        <p className='mt-0.5 unit-code'>{alert.polling_unit_code}</p>
       </header>
 
       {!isAllClear &&
@@ -161,12 +160,17 @@ export function AlertDetail({
         </Button>
       </div>
 
+      {!isAllClear && <WitnessNote className='mt-2' />}
+
       {incident && (
         <Lifecycle
           say
           className='mt-8'
           reported={incident.first_reported_at}
-          confirmed={{ done: true }}
+          confirmed={{
+            done: true,
+            at: alert.confirmed_at ?? incident.confirmed_at,
+          }}
           alerted={{
             done: true,
             at: isAllClear ? first?.created_at : alert.created_at,

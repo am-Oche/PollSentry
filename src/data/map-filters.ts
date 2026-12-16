@@ -27,6 +27,12 @@ export function distanceKm(a: Place, b: Place): number {
   return 12742 * Math.asin(Math.sqrt(h))
 }
 
+/** "850 m" or "3.2 km". Round numbers, because the line is straight and no road. */
+export function farWords(km: number): string {
+  if (km < 0.995) return `${Math.max(10, Math.round(km * 100) * 10)} m`
+  return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`
+}
+
 /** An alert that is still on. After the All-Clear it is not one any more. */
 export const isLiveAlert = (inc: IncidentSummary) =>
   inc.status === 'alerted' && !inc.has_all_clear

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { EXAMPLE_PINS } from '@/data/landing-examples'
 import { useLanguage } from '@/context/language-provider'
 import { DangerBadge } from '@/components/danger-badge'
-import { LeafletMap } from '@/components/leaflet-map'
+import { LazyMap } from '@/components/lazy-map'
 import { StageMark } from '@/components/stage-mark'
 import { AllClearBadge, StatusBadge } from '@/components/status-badge'
 
@@ -81,7 +81,7 @@ export function LandingStory() {
           'The map and this story na example, no be real report.'
         )}
       </figcaption>
-      <LeafletMap
+      <LazyMap
         showWords
         pins={EXAMPLE_PINS}
         cover={COVER}

@@ -175,7 +175,12 @@ export function AppShell() {
           <span className='relative flex h-7 items-center justify-center'>
             <tab.icon
               aria-hidden
-              className='size-6'
+              // Drawn again when the number changes, so the bell swings once
+              key={tab.url === '/alerts' ? countFor(tab.url) : undefined}
+              className={cn(
+                'size-6',
+                tab.url === '/alerts' && countFor(tab.url) > 0 && 'ps-ring'
+              )}
               strokeWidth={active ? 2.5 : 2}
             />
             <CountBadge
@@ -382,8 +387,8 @@ export function AppShell() {
               className='flex h-14 press flex-col items-center justify-center gap-0.5 rounded-full text-xs font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
             >
               {/* Stands a little above the bar. Every page keeps room for it. */}
-              <span className='-mt-6 flex size-12 items-center justify-center rounded-full border-4 border-popover bg-sun text-sun-foreground'>
-                <REPORT_ITEM.icon aria-hidden className='size-5' />
+              <span className='-mt-8 flex size-15 items-center justify-center rounded-full border-4 border-popover bg-sun text-sun-foreground'>
+                <REPORT_ITEM.icon aria-hidden className='size-6' />
               </span>
               {t('Report', 'Report')}
             </Link>

@@ -336,6 +336,7 @@ export interface PublicAlert {
   report_count?: number;
   confirmed_count?: number;
   danger_level?: "Unconfirmed" | "Low" | "Medium" | "High" | "Critical";
+  confirmed_at?: string | null;
   created_at: string;
 }
 
@@ -365,6 +366,7 @@ export interface IncidentSummary {
   witnessed_by_me: boolean;
   notice_check_status: "not_run" | NoticeCheckResult;
   has_all_clear: boolean;
+  confirmed_at?: string | null;
   first_reported_at: string;
   last_reported_at: string;
 }
@@ -1533,6 +1535,7 @@ export interface MyReportStatus {
   labels_draft: boolean;
   share_text: string;
   is_demo: boolean;
+  confirmed_at?: string | null;
   created_at: string;
 }
 
@@ -1676,6 +1679,7 @@ export async function getMyReportStatus(
     labels_draft: true,
     share_text: shareText,
     is_demo: report.is_demo ?? false,
+    confirmed_at: firstConfirmedAt([id]),
     created_at: report.created_at,
   };
 }
@@ -2078,6 +2082,7 @@ export async function getAlerts(params?: {
       report_count: inc?.report_count ?? 1,
       confirmed_count: inc?.confirmed_count ?? 1,
       danger_level: inc?.danger_level ?? "Low",
+      confirmed_at: inc?.confirmed_at ?? null,
       created_at: alert.created_at,
     };
     const prev = deduped.get(dedupKey);
@@ -2121,6 +2126,7 @@ export async function getAlerts(params?: {
       report_count: inc?.report_count ?? 1,
       confirmed_count: inc?.confirmed_count ?? 1,
       danger_level: inc?.danger_level ?? "Low",
+      confirmed_at: inc?.confirmed_at ?? null,
       created_at: ac.created_at,
     };
     const prev = deduped.get(dedupKey);
@@ -2398,6 +2404,16 @@ function mockDangerLevel(confirmedCount: number): DangerLevel {
   return "Critical";
 }
 
+/** The same rule as the server: the first confirmation, or null */
+function firstConfirmedAt(reportIds: string[]): string | null {
+  return (
+    store.confirmations
+      .filter((c) => reportIds.includes(c.report_id))
+      .map((c) => c.created_at)
+      .sort()[0] ?? null
+  );
+}
+
 export async function getIncidents(params?: {
   status?: ReportStatus;
   severity?: Severity;
@@ -2521,6 +2537,7 @@ export async function getIncidents(params?: {
             Date.parse(ac.created_at) >= Date.parse(last.created_at),
         ),
       ),
+      confirmed_at: firstConfirmedAt(reportIds),
       first_reported_at: first.created_at,
       last_reported_at: last.created_at,
     };

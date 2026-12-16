@@ -42,6 +42,14 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// The first page is on the screen: the splash goes at once, never held back
+const unwatch = router.subscribe('onRendered', () => {
+  unwatch()
+  const splash = document.getElementById('splash')
+  splash?.classList.add('ready')
+  setTimeout(() => splash?.remove(), 160)
+})
+
 // iPhones show the pressed look of a button only when the page listens for touches
 document.addEventListener('touchstart', () => {}, { passive: true })
 

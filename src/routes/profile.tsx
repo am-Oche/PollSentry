@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useMyUnitStore } from '@/stores/my-unit-store'
 import { useReportDraftStore } from '@/stores/report-draft-store'
 import { updateMyName } from '@/lib/api'
+import { pendingEmail } from '@/lib/pending-email'
 import { plainError } from '@/lib/plain-error'
 import { useLanguage } from '@/context/language-provider'
 import { useDemoControls } from '@/hooks/use-demo-controls'
@@ -97,7 +98,7 @@ function MoreLinks() {
       <Link to='/home' search={{ find: true }} className={ROW}>
         <RowText
           icon={MapPin}
-          name={t('Find my polling unit', 'Find my polling unit')}
+          name={t('Find a polling unit', 'Find polling unit')}
         />
       </Link>
       <Link to='/help' className={ROW}>
@@ -144,7 +145,15 @@ function ProfileTabContent() {
 
   const facts = [
     [t('Name', 'Name'), user.full_name || t('Not added', 'You never add am')],
-    [t('Email', 'Email'), user.email],
+    [
+      t('Email', 'Email'),
+      pendingEmail.is(user.email)
+        ? t(
+            `${user.email}. Not confirmed yet: we ask for the code the next time you sign in.`,
+            `${user.email}. E never confirm: we go ask for the code next time you login.`
+          )
+        : user.email,
+    ],
     [t('Role', 'Role'), t(ROLE_WORDS[user.role].en, ROLE_WORDS[user.role].pcm)],
     [
       t('Polling unit', 'Polling unit'),

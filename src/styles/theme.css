@@ -141,6 +141,7 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --font-weight-bold: 800;
   --default-transition-duration: 160ms;
   --default-transition-timing-function: var(--ease-out);
   --animate-pulse: ps-breathe 1.8s var(--ease-in-out) infinite;

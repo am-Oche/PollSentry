@@ -169,9 +169,7 @@ export function ReportReview({ reportId }: { reportId: string }) {
         >
           {report.polling_unit_name}
         </h2>
-        <p className='text-sm text-muted-foreground tabular-nums'>
-          {report.polling_unit_code}
-        </p>
+        <p className='mt-0.5 unit-code'>{report.polling_unit_code}</p>
         <p className='mt-1 text-muted-foreground'>
           {t(category.en, category.pcm)} · {fullTime(report.created_at)}
         </p>

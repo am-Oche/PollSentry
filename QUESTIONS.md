@@ -101,3 +101,15 @@ The frontend does not fake any of these. Each needs a backend decision first.
 - **Confirmed pins keep the colour of their danger word.** One design note asked for green. Green already means "All good here" and All-Clear, so a green pin on a fight could look safe. **Question:** is that fine?
 - **A confirmed fight can still be "Low"**, because the danger word only counts confirmations. The app then hides the way there and says "keep your distance", but the tag says Low. **Question:** should violence start at a higher word?
 - **Polling unit places** come from our seed list. Has somebody checked each one on a map?
+
+## 19. Found while joining sign up, the email code and the saved unit (16 Dec 2026)
+The backend work in `78cc37f` answers these parts of 16, 17 and 18: the email code addresses, `polling_unit_code` in `PATCH /auth/me`, `confirmed_at`, and the violence alert words. The frontend now uses them. These points are still open:
+- **The live server may be older than this branch.** When checked on 16 Dec 2026, the Railway server did not have the new addresses. They were tested only against a stand-in server. Deploy the backend first, then the frontend.
+- **The server does not enforce the email code.** `POST /auth/signup` marks the email as confirmed at once, so sign in never says "email not confirmed". The app remembers an unconfirmed email on that phone only. On another phone the person gets in with no code. **Question:** should sign in refuse an account until the code is used?
+- **`POST /auth/email-code/send` can create accounts.** It uses `should_create_user: True`, so an unknown email gets an account with no password. `False` looks safer.
+- **Supabase must send the 6 numbers.** The email template needs the code itself, not only a link, and a tested mail sender. Nobody has seen a real email arrive yet.
+- **If the server cannot send the code**, the person can "Go on, confirm email later". This shows only when sending fails. **Question:** is that fine, or should sign up stop there?
+- **Polling units have no ward name**, only a ward number inside the code. The seeded codes (like `FCT/AMAC/01/001`) may not look like the number on a voter card.
+- **The server cannot save a person's language.** It stays on the phone.
+- **Words:** the landing page says "Report an incident". Inside the app it is still "Report a problem". **Question:** should both be the same?
+- **New Pidgin words are a draft** until a native speaker checks them.
