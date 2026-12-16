@@ -6,9 +6,9 @@ invents a status. The payload carries no reporter or observer identity (no
 name, phone, or email) and never points the voter at another polling unit.
 """
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, func, select
 
-from app.models.tables import AllClear, Report
+from app.models.tables import AllClear, Confirmation, Report
 from app.schemas.reports import (
     FollowLabels,
     FollowStep,
@@ -160,6 +160,12 @@ def build_status_view(
         label=getattr(label, resolved_lang),
     )
 
+    confirmed_at = session.exec(
+        select(func.min(col(Confirmation.created_at))).where(
+            Confirmation.report_id == report.id
+        )
+    ).first()
+
     return MyReportStatusOut(
         report_id=report.id,
         polling_unit_name=report.polling_unit_name,
@@ -170,5 +176,6 @@ def build_status_view(
         labels_draft=True,
         share_text=share_text,
         is_demo=report.is_demo,
+        confirmed_at=confirmed_at,
         created_at=report.created_at,
     )

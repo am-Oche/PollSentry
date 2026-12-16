@@ -51,10 +51,37 @@ def build_alert_translations(
 ) -> AlertTranslations:
     """Build fixed-shape calm alert messages in Pidgin (default) and Nigerian languages."""
     cat = category if category in _CATEGORY_LABELS["pcm"] else "other"
+    is_violence = cat == "violence_intimidation"
+    default_pcm_guidance = (
+        "Abeg stay safe, keep distance from di trouble spot, and wait until All-Clear come."
+        if is_violence
+        else "Go vote, or wait for INEC official."
+    )
     guidance_pcm = (
         action_guidance.strip()
         if action_guidance and action_guidance.strip()
-        else "Go vote, or wait for INEC official."
+        else default_pcm_guidance
+    )
+    # DRAFT translations — native speakers have not checked them yet.
+    guidance_ha = (
+        "Ku zauna lafiya, ku nisanci wurin tashin hankalin, ku jira har sai an sanar da All-Clear."
+        if is_violence
+        else "Ku je ku kada kuri'a ko ku jira jami'in INEC."
+    )
+    guidance_yo = (
+        "E duro ni aabo, e jinna si ibi rogbodiyan naa, ki e si duro de ikede All-Clear."
+        if is_violence
+        else "Lo dibo re tabi ki o duro de osise INEC."
+    )
+    guidance_ig = (
+        "Biko nodo na nchekwa, zere ebe nsogbu ahu di, chere ruo mgbe All-Clear ga-abia."
+        if is_violence
+        else "Gaa tuo votu gi ma obu chere onye oru INEC."
+    )
+    guidance_en = (
+        "Keep a safe distance, stay safe, and wait for the All-Clear notice."
+        if is_violence
+        else "Proceed to vote or wait for an INEC official."
     )
     return AlertTranslations(
         pcm=(
@@ -64,19 +91,19 @@ def build_alert_translations(
         ha=(
             f"Don Allah, a {polling_unit_name}, an bayar da rahoton "
             f"{_CATEGORY_LABELS['ha'][cat]}. Kada ku ji tsoro, kada ku yi fada. "
-            "Ku je ku kada kuri'a ko ku jira jami'in INEC."
+            f"{guidance_ha}"
         ),
         yo=(
             f"Jowo, ni {polling_unit_name}, won ni {_CATEGORY_LABELS['yo'][cat]}. "
-            "Ma beru, ma ja. Lo dibo re tabi ki o duro de osise INEC."
+            f"Ma beru, ma ja. {guidance_yo}"
         ),
         ig=(
             f"Biko, na {polling_unit_name}, a koro na {_CATEGORY_LABELS['ig'][cat]}. "
-            "Atula egwu, alula ogu. Gaa tuo votu gi ma obu chere onye oru INEC."
+            f"Atula egwu, alula ogu. {guidance_ig}"
         ),
         en=(
             f"Notice for {polling_unit_name}: {_CATEGORY_LABELS['en'][cat]}. "
-            "Stay calm and avoid conflict. Proceed to vote or wait for an INEC official."
+            f"Stay calm and avoid conflict. {guidance_en}"
         ),
     )
 

@@ -18,3 +18,32 @@ def test_openapi_yaml_wired(client: TestClient) -> None:
 
     live_schema = client.get("/openapi.json").json()
     assert "/health" in live_schema["paths"]
+
+
+def test_cors_allows_vercel_previews_and_vite_preview(client: TestClient) -> None:
+    allowed_origins = [
+        "https://pollsentry.vercel.app",
+        "https://pollsentry-git-fix-cors-team.vercel.app",
+        "https://poll-sentry-pr-42.vercel.app",
+        "http://localhost:4173",
+    ]
+    for origin in allowed_origins:
+        res = client.options(
+            "/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert res.status_code == 200
+        assert res.headers.get("access-control-allow-origin") == origin
+        assert res.headers.get("access-control-allow-credentials") == "true"
+
+    blocked = client.options(
+        "/health",
+        headers={
+            "Origin": "https://evil-pollsentry.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert blocked.headers.get("access-control-allow-origin") is None

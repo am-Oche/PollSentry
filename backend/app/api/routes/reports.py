@@ -112,6 +112,7 @@ def _to_summary(
     notice_check_status: NoticeCheckStatus,
     include_original: bool = False,
     has_all_clear: bool = False,
+    confirmed_at: datetime | None = None,
     witness_count: int = 0,
     witnessed_by_me: bool = False,
     viewer_id: UUID | None = None,
@@ -161,6 +162,7 @@ def _to_summary(
         is_demo=report.is_demo,
         has_all_clear=has_all_clear,
         confirmation_count=confirmation_count,
+        confirmed_at=confirmed_at,
         witness_count=witness_count,
         witnessed_by_me=witnessed_by_me,
         notice_check_status=notice_check_status,
@@ -459,11 +461,16 @@ def query_filtered_reports(
 
     report_ids = [r.id for r in reports]
     conf_rows = session.exec(
-        select(Confirmation.report_id, func.count(col(Confirmation.id)))
+        select(
+            Confirmation.report_id,
+            func.count(col(Confirmation.id)),
+            func.min(col(Confirmation.created_at)),
+        )
         .where(col(Confirmation.report_id).in_(report_ids))
         .group_by(Confirmation.report_id)
     ).all()
     conf_counts = {row[0]: int(row[1]) for row in conf_rows}
+    conf_first_at = {row[0]: row[2] for row in conf_rows if row[2] is not None}
 
     nc_rows = session.exec(
         select(NoticeCheck)
@@ -487,6 +494,7 @@ def query_filtered_reports(
         _to_summary(
             r,
             confirmation_count=conf_counts.get(r.id, 0),
+            confirmed_at=conf_first_at.get(r.id),
             notice_check_status=nc_status.get(r.id, "not_run"),
             include_original=include_original,
             has_all_clear=r.id in all_clear_ids,
@@ -691,6 +699,7 @@ def build_report_detail(
     summary = _to_summary(
         report,
         confirmation_count=len(confirmations),
+        confirmed_at=confirmations[0].created_at if confirmations else None,
         notice_check_status=notice_check_out.result if notice_check_out else "not_run",
         include_original=include_original,
         has_all_clear=all_clear_out is not None,
