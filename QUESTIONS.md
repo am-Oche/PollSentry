@@ -89,3 +89,15 @@ The frontend does not fake any of these. Each needs a backend decision first.
 - **Time of confirmation:** `GET /alerts` and `GET /incidents` do not return when the observer confirmed, so "How we know this" shows only the report time and the alert time.
 - **"I could not verify this":** an observer can confirm or reject. There is no way to save "I went, but I could not tell".
 - **Safe offline sending:** a report is never queued and sent later. That needs a server key that stops the same report arriving twice.
+
+## 17. Found while adding motion and freshness (16 Dec 2026)
+- **The app now asks again every 30 seconds** (Home, Alerts, My Report, and the menu counts) while it is open and in front. Before, nothing changed until a person moved or tapped. The page says "Updated 14:32 WAT", not "Live". **Question:** is that fine for the free server on a busy day, or should it be 60 seconds? It is one number: `REFRESH_MS` in `src/hooks/use-now.ts`.
+- **Time of confirmation** (see 16) is still missing from the two public lists. The public timeline shows "Confirmed" with no time, and the activity list has no "confirmed" line. Observers do see the time.
+- **The alert text says "Go vote, or wait for INEC official" for every problem**, also for violence. The brief asks for stay-away words there. The server writes that text, so the frontend did not change it.
+
+## 18. Found while adding colours, the unit card and the guide line (16 Dec 2026)
+- **Email code at sign up needs the backend.** `POST /auth/signup` makes the account and signs the person in at once. There is no address to check a code or send a new one. The screen is ready (`src/components/email-code-step.tsx`, with tests) but no page uses it. It needs: a "check code" and a "send again" address, the codes `INVALID_CODE` and `CODE_EXPIRED`, a limit on tries, and a tested mail sender in Supabase.
+- **The server cannot save a new polling unit.** "Yes, this is my unit" is kept on this phone only. It needs `polling_unit_code` in `PATCH /auth/me`.
+- **Confirmed pins keep the colour of their danger word.** One design note asked for green. Green already means "All good here" and All-Clear, so a green pin on a fight could look safe. **Question:** is that fine?
+- **A confirmed fight can still be "Low"**, because the danger word only counts confirmations. The app then hides the way there and says "keep your distance", but the tag says Low. **Question:** should violence start at a higher word?
+- **Polling unit places** come from our seed list. Has somebody checked each one on a map?

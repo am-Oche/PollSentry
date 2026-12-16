@@ -38,7 +38,9 @@ export function MapLegend({ bottom }: { bottom: number }) {
                 style={{
                   background: item.bg,
                   // The same broken edge as the pin
-                  ...(item.edge && { border: `2px dashed ${item.edge}` }),
+                  ...(item.edge && {
+                    border: `2px ${item.en === 'Unconfirmed' ? 'dashed' : 'solid'} ${item.edge}`,
+                  }),
                 }}
               />
               {t(item.en, item.pcm)}

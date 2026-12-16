@@ -52,10 +52,14 @@ export function ActivityFeed({
             >
               <Icon
                 aria-hidden
-                className={cn('mt-0.5 size-5 shrink-0 text-muted-foreground', {
-                  'text-sun-text': kind === 'alert',
-                  'text-brand': kind === 'all_clear',
-                })}
+                className={cn(
+                  'mt-0.5 size-5 shrink-0',
+                  {
+                    reported: 'text-amber-text',
+                    alert: 'text-river-text',
+                    all_clear: 'text-brand',
+                  }[kind]
+                )}
               />
               <span className='min-w-0 flex-1'>
                 <span className='block font-semibold'>{what}</span>

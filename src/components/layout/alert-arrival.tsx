@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
+import { DANGER_TINT } from '@/data/danger'
 import { CATEGORY_WORDS } from '@/data/labels'
 import { BellRing, CheckCircle2 } from 'lucide-react'
 import { useAlertReadStore } from '@/stores/alert-read-store'
@@ -42,7 +43,13 @@ export function AlertArrival() {
   )
   const isAllClear = alert.alert_type === 'all_clear'
   const Icon = isAllClear ? CheckCircle2 : BellRing
-  const danger = alert.danger_level
+  const danger = alert.danger_level ?? 'Unconfirmed'
+  const look = isAllClear
+    ? { background: 'var(--secondary)' }
+    : {
+        background: DANGER_TINT[danger].bg,
+        borderColor: DANGER_TINT[danger].bar,
+      }
   const more = fresh.length - 1
   return (
     <div role='status'>
@@ -50,10 +57,8 @@ export function AlertArrival() {
         key={alertKey(alert)}
         data-testid='alert-arrival'
         data-type={isAllClear ? 'all_clear' : 'alert'}
-        className={cn(
-          'ps-page border-t',
-          isAllClear ? 'bg-secondary' : 'bg-sun-soft'
-        )}
+        style={look}
+        className='ps-page border-s-4 border-primary'
       >
         <div
           className={cn(
@@ -63,16 +68,14 @@ export function AlertArrival() {
         >
           <Icon
             aria-hidden
-            className={cn(
-              'size-5 shrink-0 self-start',
-              isAllClear ? 'text-brand' : 'text-sun-text'
-            )}
+            className='size-5 shrink-0 self-start text-brand'
+            style={isAllClear ? undefined : { color: DANGER_TINT[danger].fg }}
           />
           <p className='min-w-0 flex-1 basis-60 text-sm'>
             <span className='font-bold'>
               {isAllClear
                 ? 'All-Clear'
-                : danger && danger !== 'Unconfirmed'
+                : danger !== 'Unconfirmed'
                   ? `${t('Alert', 'Alert')}: ${danger}`
                   : t('Alert', 'Alert')}
             </span>{' '}

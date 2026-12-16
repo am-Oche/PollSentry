@@ -35,6 +35,17 @@ const CATEGORY_ICONS: Record<ProblemCategory, LucideIcon> = {
   other: CircleQuestionMark,
 }
 
+/** A quiet ground behind the picture. The words under it always name the problem. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const CATEGORY_TINT: Record<ProblemCategory, string> = {
+  violence_intimidation: 'bg-clay-soft',
+  missing_materials: 'bg-sun-soft',
+  vote_buying: 'bg-sun-soft',
+  late_start: 'bg-river-soft',
+  fake_inec_notice: 'bg-slate-soft',
+  other: 'bg-slate-soft',
+}
+
 export function CategoryIcon({
   category,
   ...props

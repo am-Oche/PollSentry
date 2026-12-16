@@ -31,6 +31,14 @@ export function distanceKm(a: Place, b: Place): number {
 export const isLiveAlert = (inc: IncidentSummary) =>
   inc.status === 'alerted' && !inc.has_all_clear
 
+/** Confirmed, still on, and a danger to people. No words may lead a person there. */
+export const isUnsafe = (inc: IncidentSummary) =>
+  (inc.status === 'confirmed' || inc.status === 'alerted') &&
+  !inc.has_all_clear &&
+  (inc.category === 'violence_intimidation' ||
+    inc.danger_level === 'High' ||
+    inc.danger_level === 'Critical')
+
 export function matchesFilter(
   inc: IncidentSummary,
   filter: MapFilter,

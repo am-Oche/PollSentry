@@ -1,4 +1,4 @@
-import { matchesFilter, sortIncidents } from '@/data/map-filters'
+import { isUnsafe, matchesFilter, sortIncidents } from '@/data/map-filters'
 import { describe, expect, it } from 'vitest'
 import type { IncidentSummary } from '@/lib/api'
 
@@ -20,6 +20,19 @@ describe('home map filters', () => {
     expect(matchesFilter(live, 'alerts', undefined)).toBe(true)
     expect(matchesFilter(done, 'alerts', undefined)).toBe(false)
     expect(matchesFilter(done, 'all_clear', undefined)).toBe(true)
+  })
+
+  it('calls a place unsafe only while a confirmed danger is still on', () => {
+    const fight = {
+      category: 'violence_intimidation',
+      danger_level: 'Low',
+    } as const
+    const of = (over: object) => isUnsafe(make({ ...fight, ...over }))
+    expect(of({ status: 'alerted' })).toBe(true)
+    expect(of({ status: 'confirmed' })).toBe(true)
+    expect(of({ status: 'reported' })).toBe(false)
+    expect(of({ status: 'alerted', has_all_clear: true })).toBe(false)
+    expect(of({ status: 'alerted', category: 'late_start' })).toBe(false)
   })
 
   it('shows nearby only when it knows a place to measure from', () => {

@@ -24,18 +24,19 @@ import {
   sendAllClear,
 } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
-import { fullTime } from '@/lib/time-ago'
+import { fullTime, shortTime } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Lifecycle } from '@/components/lifecycle'
+import { Lifecycle, NotConfirmed } from '@/components/lifecycle'
 import { LoadingRows, LoadProblem } from '@/components/load-problem'
 import { NoticeBox } from '@/components/notice-box'
 import { NoticeSource } from '@/components/notice-source'
 import { PhotoVerifyButton } from '@/components/photo-verify'
+import { PinnedReport } from '@/components/pinned-report'
 import { StageMark } from '@/components/stage-mark'
 import { AllClearBadge, StatusBadge } from '@/components/status-badge'
 
@@ -168,6 +169,9 @@ export function ReportReview({ reportId }: { reportId: string }) {
         >
           {report.polling_unit_name}
         </h2>
+        <p className='text-sm text-muted-foreground tabular-nums'>
+          {report.polling_unit_code}
+        </p>
         <p className='mt-1 text-muted-foreground'>
           {t(category.en, category.pcm)} · {fullTime(report.created_at)}
         </p>
@@ -202,11 +206,13 @@ export function ReportReview({ reportId }: { reportId: string }) {
         />
       )}
 
+      <NotConfirmed status={status} className='mt-5' />
+
       {group.length > 1 && (
         <nav
           aria-label={t('Same problem', 'Same wahala')}
           data-testid='report-group'
-          className='mt-5 border-y py-4'
+          className='mt-5 rounded-lg bg-river-soft p-4'
         >
           <p className='font-semibold'>
             {t(
@@ -290,7 +296,19 @@ export function ReportReview({ reportId }: { reportId: string }) {
         </NoticeBox>
       )}
 
-      <ol className='mt-6 divide-y border-y'>
+      <PinnedReport
+        className='mt-6'
+        category={report.category}
+        unit={report.polling_unit_name}
+      >
+        <time
+          dateTime={report.created_at}
+          className='shrink-0 text-muted-foreground tabular-nums'
+        >
+          {shortTime(report.created_at)}
+        </time>
+      </PinnedReport>
+      <ol className='divide-y'>
         <Step
           number={1}
           title={

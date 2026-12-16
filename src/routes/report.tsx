@@ -28,6 +28,7 @@ import { useSession } from '@/hooks/use-session'
 import { AuthDialog } from '@/components/auth-dialog'
 import { DemoSignIn } from '@/components/demo/demo-sign-in'
 import { PageHeading } from '@/components/page-heading'
+import { PinnedReport } from '@/components/pinned-report'
 import { ReportProblemStep } from '@/components/report-problem-step'
 import { ReportUnitStep } from '@/components/report-unit-step'
 import { AlreadyReported } from '@/components/report/already-reported'
@@ -367,6 +368,25 @@ function ReportScreen() {
           {t(TITLES[step].en, TITLES[step].pcm)}
         </h2>
       </div>
+
+      {category && (step === 'unit' || step === 'proof') && !guide && (
+        <PinnedReport
+          category={category}
+          unit={step === 'proof' ? unit?.name : undefined}
+        >
+          {!changing && (
+            <button
+              type='button'
+              data-testid='pinned-change'
+              aria-label={t('Change the problem', 'Change the wahala')}
+              onClick={() => open('picture')}
+              className='-me-2 inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 font-semibold text-brand underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
+            >
+              {t('Change', 'Change')}
+            </button>
+          )}
+        </PinnedReport>
+      )}
 
       <div key={step} className={moved.way}>
         {step === 'picture' && (

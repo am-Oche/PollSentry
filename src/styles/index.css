@@ -61,6 +61,38 @@
   color: var(--card-foreground);
 }
 
+/* The line where a ticket is torn off: dashes, and a small bite on each side */
+@utility ps-tear {
+  position: relative;
+  border-top: 2px dashed var(--border);
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -9px;
+    width: 9px;
+    height: 16px;
+    border: 1px solid var(--border);
+    background: var(--background);
+  }
+  &::before {
+    left: -1px;
+    border-left: 0;
+    border-radius: 0 8px 8px 0;
+  }
+  &::after {
+    right: -1px;
+    border-right: 0;
+    border-radius: 8px 0 0 8px;
+  }
+}
+
+/* A colour from one side of the screen to the other, behind one part of a page */
+@utility band {
+  border-image: conic-gradient(var(--band, var(--surface-muted)) 0 0) fill 0 //
+    0 100vw;
+}
+
 /* Anything that lies over the map or the page: sheet, menu, map button */
 @utility floating {
   border: 1px solid var(--border);
@@ -275,6 +307,29 @@
   box-shadow:
     0 0 0 3px var(--sun),
     0 0 0 5px var(--pin-unit);
+}
+
+/* Where this phone is. Blue, because green means confirmed. */
+.ps-here.leaflet-marker-icon {
+  border: 3px solid #fff;
+  border-radius: 9999px;
+  background: var(--river);
+  box-shadow: 0 0 0 1px var(--pin-unit);
+}
+/* From this phone to my own polling unit. Straight, because it is not a road. */
+.ps-guide,
+.ps-guide-edge {
+  fill: none;
+  stroke: var(--sun);
+  stroke-width: 5;
+  stroke-dasharray: 12 7;
+  stroke-linecap: butt;
+}
+.ps-guide-edge {
+  stroke: var(--pin-unit);
+  stroke-width: 8;
+  stroke-opacity: 0.8;
+  stroke-dasharray: none;
 }
 
 /* Several places too close together at this zoom. A tap zooms in. */

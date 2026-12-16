@@ -1,4 +1,4 @@
-import { DANGER_LOOK } from '@/data/danger'
+import { DANGER_TINT } from '@/data/danger'
 import type { DangerLevel } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
@@ -23,7 +23,7 @@ export function DangerBadge({
   wordOnly?: boolean
 } & React.ComponentProps<'span'>) {
   const { t } = useLanguage()
-  const { bg, fg } = DANGER_LOOK[level]
+  const { bg, fg } = DANGER_TINT[level]
   return (
     <Badge
       variant='outline'

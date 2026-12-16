@@ -17,7 +17,7 @@ export function MapClock({ at, stale, demo, bottom }: MapClockProps) {
       data-testid='map-clock'
       data-stale={stale}
       // The colour is here because `floating` brings its own
-      style={{ bottom, ...(stale && { background: 'var(--sun-soft)' }) }}
+      style={{ bottom, ...(stale && { background: 'var(--amber-soft)' }) }}
       className='absolute left-4 z-10 flex min-h-12 flex-col justify-center rounded-lg px-3 text-xs floating'
     >
       <span className='font-semibold'>

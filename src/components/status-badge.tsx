@@ -7,9 +7,11 @@ import { Badge } from '@/components/ui/badge'
 import { DangerBadge } from '@/components/danger-badge'
 
 const TONES: Record<StatusTone, string> = {
-  quiet: 'border-input bg-card text-muted-foreground',
+  quiet: 'border-transparent bg-slate-soft text-slate-text',
   good: 'border-transparent bg-secondary text-secondary-foreground',
-  alert: 'border-transparent bg-sun-soft text-sun-text',
+  waiting: 'border-transparent bg-amber-soft text-amber-text',
+  info: 'border-transparent bg-river-soft text-river-text',
+  team: 'border-transparent bg-plum-soft text-plum-text',
 }
 
 export function StatusBadge({ status }: { status: ReportStatus }) {

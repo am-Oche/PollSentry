@@ -1,4 +1,4 @@
-import { ALL_GOOD, DANGER_LOOK, pinLook, pinPulse } from '@/data/danger'
+import { ALL_GOOD, DANGER_LOOK, OVER, pinLook, pinPulse } from '@/data/danger'
 import { describe, expect, it } from 'vitest'
 import type { DangerLevel } from '@/lib/api'
 
@@ -17,11 +17,12 @@ describe('map pin colours', () => {
     }
   })
 
-  it('shows a finished or rejected problem in grey, whatever its danger word', () => {
+  it('never shows a finished or rejected problem in its danger colour', () => {
     const critical = { ...incident, danger_level: 'Critical' as const }
-    const closed = pinLook({ ...critical, has_all_clear: true })
-    expect(closed).not.toEqual(DANGER_LOOK.Critical)
-    expect(pinLook({ ...incident, status: 'rejected' })).toEqual(closed)
+    expect(pinLook({ ...critical, has_all_clear: true })).toEqual(OVER)
+    const rejected = pinLook({ ...critical, status: 'rejected' })
+    expect(rejected).not.toEqual(DANGER_LOOK.Critical)
+    expect(rejected).not.toEqual(OVER)
   })
 })
 

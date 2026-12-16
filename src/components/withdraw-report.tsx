@@ -116,7 +116,7 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
                 </p>
                 <p
                   data-testid='withdraw-code'
-                  className='rounded-lg border border-sun bg-sun-soft p-3 text-center font-mono text-lg font-bold break-all'
+                  className='rounded-lg bg-amber-soft p-3 text-center font-mono text-lg font-bold break-all'
                 >
                   {linkCode}
                 </p>

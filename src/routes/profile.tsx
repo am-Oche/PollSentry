@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
+import { useMyUnitStore } from '@/stores/my-unit-store'
 import { useReportDraftStore } from '@/stores/report-draft-store'
 import { updateMyName } from '@/lib/api'
 import { plainError } from '@/lib/plain-error'
@@ -43,7 +44,7 @@ export const Route = createFileRoute('/profile')({
   component: ProfileScreen,
 })
 
-const PANEL = 'divide-y border-y'
+const PANEL = 'divide-y'
 const ROW =
   'flex min-h-14 w-full items-center gap-3 py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
 
@@ -157,7 +158,6 @@ function ProfileTabContent() {
     <div className='space-y-8'>
       <Facts
         data-testid='profile-facts'
-        className='border-y'
         items={facts.map(([name, value]) => ({ name, value }))}
       />
       <p className='text-sm text-muted-foreground'>
@@ -247,6 +247,7 @@ function SettingsTabContent() {
     reset()
     // The next person on this phone must not see an unfinished report
     useReportDraftStore.getState().clear('real')
+    useMyUnitStore.getState().choose(false, null)
     queryClient.clear()
     toast.success(t('You are signed out.', 'You don logout.'))
   }
@@ -312,8 +313,8 @@ function SettingsTabContent() {
       </section>
       <p className='text-sm text-muted-foreground'>
         {t(
-          'You cannot change your email, role or polling unit here yet.',
-          'You never fit change your email, role or polling unit here.'
+          'You cannot change your email or role here yet.',
+          'You never fit change your email or role here.'
         )}
       </p>
       <p className='text-sm text-muted-foreground'>

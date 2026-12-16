@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { CATEGORY_WORDS } from '@/data/labels'
+import { isUnsafe, type Place } from '@/data/map-filters'
 import { REPORT_STATUS } from '@/data/report-status'
 import { Eye, Share2, X } from 'lucide-react'
 import {
@@ -12,6 +13,7 @@ import {
 } from '@/lib/api'
 import { shareAlert } from '@/lib/share-alert'
 import { timeAgo } from '@/lib/time-ago'
+import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
 import { useAllGoodWords } from '@/hooks/use-all-good-words'
 import { useSession } from '@/hooks/use-session'
@@ -20,13 +22,18 @@ import { Button } from '@/components/ui/button'
 import { CategoryIcon } from '@/components/category-icon'
 import { DangerBadge } from '@/components/danger-badge'
 import { Facts } from '@/components/facts'
-import { Lifecycle } from '@/components/lifecycle'
+import { KeepAway, UnitCard } from '@/components/home/unit-card'
+import { Lifecycle, NotConfirmed } from '@/components/lifecycle'
 
 interface PlaceDetailProps {
   incident?: IncidentSummary
   unit?: PollingUnit
   alert?: PublicAlert
   allClear?: PublicAlert
+  here?: Place
+  /** A serious confirmed problem is still on at this polling unit */
+  unsafe: boolean
+  onGuide: () => void
   onClose: () => void
   headingRef: React.Ref<HTMLHeadingElement>
 }
@@ -37,6 +44,9 @@ export function PlaceDetail({
   unit,
   alert,
   allClear,
+  here,
+  unsafe,
+  onGuide,
   onClose,
   headingRef,
 }: PlaceDetailProps) {
@@ -80,6 +90,9 @@ export function PlaceDetail({
                 ? `${t(CATEGORY_WORDS[incident.category].en, CATEGORY_WORDS[incident.category].pcm)} · ${timeAgo(incident.last_reported_at, t)}`
                 : `${unit?.lga}, ${unit?.state}`}
             </p>
+            <p className='text-sm text-muted-foreground tabular-nums'>
+              {incident?.polling_unit_code ?? unit?.code}
+            </p>
           </div>
         </div>
         <Button
@@ -117,6 +130,7 @@ export function PlaceDetail({
           <p className='mt-3'>{incident.what_happened}</p>
           {canWitness && (
             <Lifecycle
+              say
               className='mt-4'
               reported={incident.first_reported_at}
               confirmed={{ done: incident.confirmed_count > 0 }}
@@ -130,14 +144,8 @@ export function PlaceDetail({
               }}
             />
           )}
-          {incident.status === 'reported' && (
-            <p className='mt-2 text-sm text-muted-foreground'>
-              {t(
-                'Nobody has confirmed this yet. A different observer must check it before any alert.',
-                'Nobody don confirm this one. Another observer must check am before any alert.'
-              )}
-            </p>
-          )}
+          <NotConfirmed status={incident.status} className='mt-4' />
+          {isUnsafe(incident) && <KeepAway />}
 
           <div className='mt-4 flex flex-wrap gap-2'>
             {role === 'observer' && (
@@ -189,53 +197,62 @@ export function PlaceDetail({
             />
           )}
           {voice && <audio controls src={voice} className='mt-4 w-full' />}
-          <h3 className='mt-6 font-semibold'>
-            {t('How we know this', 'How we take know')}
-          </h3>
         </>
       )}
 
-      <Facts
-        className={incident ? 'mt-1' : 'mt-4 border-t'}
-        items={[
-          incident && {
-            name: t('Reports', 'Reports'),
-            value: formatReportCount(incident.report_count, lang),
-            testId: 'map-incident-report-count',
-          },
-          incident && {
-            name: t('Confirmations', 'Who confirm am'),
-            value: t(
-              `${incident.confirmed_count}, only from observers who did not report it`,
-              `${incident.confirmed_count}, only from observers wey no report am`
-            ),
-          },
-          incident && {
-            name: t('Official notice', 'Official notice'),
-            value:
-              incident.notice_check_status === 'matched'
-                ? t('Matched', 'E match')
-                : incident.notice_check_status === 'unverified'
-                  ? t('Unverified', 'Unverified')
-                  : t('Not checked yet', 'Never check'),
-          },
-          incident && {
-            name: t('Saw it too', 'See am too'),
-            value: formatWitnessLabel(incident.witness_count, lang),
-          },
-          {
-            name: t('Observer', 'Observer'),
-            value: unit?.observer_present
-              ? t('An observer is here now', 'Observer dey here now')
-              : t('No observer here yet', 'Observer never reach here'),
-          },
-          !!allGood && {
-            name: t('All good here', 'All good here'),
-            value: allGood,
-            testId: 'all-good-count',
-          },
-        ]}
-      />
+      {unit && !incident && (
+        <UnitCard unit={unit} here={here} unsafe={unsafe} onGuide={onGuide} />
+      )}
+
+      <section
+        className={cn('mt-5', incident && 'rounded-xl bg-river-soft px-4 pt-4')}
+      >
+        {incident && (
+          <h3 className='font-semibold text-river-text'>
+            {t('How we know this', 'How we take know')}
+          </h3>
+        )}
+        <Facts
+          items={[
+            incident && {
+              name: t('Reports', 'Reports'),
+              value: formatReportCount(incident.report_count, lang),
+              testId: 'map-incident-report-count',
+            },
+            incident && {
+              name: t('Confirmations', 'Who confirm am'),
+              value: t(
+                `${incident.confirmed_count}, only from observers who did not report it`,
+                `${incident.confirmed_count}, only from observers wey no report am`
+              ),
+            },
+            incident && {
+              name: t('Official notice', 'Official notice'),
+              value:
+                incident.notice_check_status === 'matched'
+                  ? t('Matched', 'E match')
+                  : incident.notice_check_status === 'unverified'
+                    ? t('Unverified', 'Unverified')
+                    : t('Not checked yet', 'Never check'),
+            },
+            incident && {
+              name: t('Saw it too', 'See am too'),
+              value: formatWitnessLabel(incident.witness_count, lang),
+            },
+            {
+              name: t('Observer', 'Observer'),
+              value: unit?.observer_present
+                ? t('An observer is here now', 'Observer dey here now')
+                : t('No observer here yet', 'Observer never reach here'),
+            },
+            !!allGood && {
+              name: t('All good here', 'All good here'),
+              value: allGood,
+              testId: 'all-good-count',
+            },
+          ]}
+        />
+      </section>
     </div>
   )
 }

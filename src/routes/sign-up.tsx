@@ -11,6 +11,7 @@ function SignUpScreen() {
   const { t } = useLanguage()
   return (
     <AuthPage
+      askUnit
       title={t('Create account', 'Open account')}
       text={t(
         'Free. You need it only to report or to confirm.',

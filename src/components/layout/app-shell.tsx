@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from '@tanstack/react-router'
 import { ROLE_WORDS } from '@/data/labels'
 import { ChevronDown, MapPin } from 'lucide-react'
@@ -29,6 +29,25 @@ import { OfflineStrip } from '@/components/layout/offline-strip'
 import { TryDemoButton } from '@/components/layout/try-demo-button'
 import { SkipToMain } from '@/components/skip-to-main'
 import { ThemeSwitch } from '@/components/theme-switch'
+
+/** Tells the page how tall the top bar is now, so a pinned line can stand under it */
+function useHeaderHeight() {
+  const ref = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const header = ref.current
+    if (!header) return
+    const root = document.documentElement
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty('--header', `${header.offsetHeight}px`)
+    )
+    observer.observe(header)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--header')
+    }
+  }, [])
+  return ref
+}
 
 /** Ask the server once per login who this is: fresh name and role, or signed out. */
 function useSessionCheck() {
@@ -115,6 +134,7 @@ export function AppShell() {
   const { pathname } = useLocation()
   const counts = useNavCounts()
   useSessionCheck()
+  const headerRef = useHeaderHeight()
 
   const tabs = phoneTabs(role)
   const activeTab = activePhoneTab(pathname, role)
@@ -170,7 +190,7 @@ export function AppShell() {
   }
 
   const reportButton = (
-    <Button asChild variant='outline' className={cn(worksHere && 'w-full')}>
+    <Button asChild variant='report' className={cn(worksHere && 'w-full')}>
       <Link to='/report' data-testid='home-report'>
         <REPORT_ITEM.icon className='size-5' />
         {t('Report a problem', 'Report wahala')}
@@ -225,7 +245,7 @@ export function AppShell() {
               {user?.full_name || user?.email}
             </p>
             {role && (
-              <p className='text-muted-foreground'>
+              <p className='font-semibold text-plum-text'>
                 {t(ROLE_WORDS[role].en, ROLE_WORDS[role].pcm)}
               </p>
             )}
@@ -238,6 +258,7 @@ export function AppShell() {
 
       <div className={cn('min-w-0', isMap && 'lg:flex lg:h-svh lg:flex-col')}>
         <header
+          ref={headerRef}
           data-testid='app-header'
           className={cn(
             'sticky top-0 z-40 bg-popover',

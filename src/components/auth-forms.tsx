@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Eye, LogIn, UserPlus, Vote } from 'lucide-react'
+import { Check, Eye, LogIn, UserPlus, Vote } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { getPollingUnits, login, signup, type AuthResponse } from '@/lib/api'
@@ -105,7 +105,7 @@ export function SignInForm({ onDone }: FormProps) {
         />
       </div>
       <FormError>{error}</FormError>
-      <Button type='submit' size='lg' className='w-full' disabled={loading}>
+      <Button type='submit' size='lg' className='w-full' busy={loading}>
         <LogIn />
         {loading ? t('Signing in...', 'Dey login...') : t('Sign in', 'Login')}
       </Button>
@@ -114,6 +114,8 @@ export function SignInForm({ onDone }: FormProps) {
 }
 
 const NO_UNIT = 'none'
+/** Same rule as the server */
+const MIN_PASSWORD = 8
 
 export function SignUpForm({ onDone }: FormProps) {
   const { t } = useLanguage()
@@ -129,6 +131,7 @@ export function SignUpForm({ onDone }: FormProps) {
     queryFn: () => getPollingUnits({ limit: 50 }),
   })
   const units = unitsQuery.data?.items ?? []
+  const chosenUnit = units.find((pu) => pu.code === unit)
 
   const roles = [
     {
@@ -199,7 +202,7 @@ export function SignUpForm({ onDone }: FormProps) {
         {role === 'observer' && (
           <p
             data-testid='observer-approval-note'
-            className='mt-2 border-s-4 border-sun bg-sun-soft py-2 ps-3 pe-2 text-sm'
+            className='mt-2 rounded-lg bg-plum-soft p-3 text-sm text-plum-text'
           >
             {t(
               'The PollSentry team must approve you first. Until then you can report like a voter. Use one account only.',
@@ -240,20 +243,42 @@ export function SignUpForm({ onDone }: FormProps) {
         />
       </div>
       <div className='space-y-2'>
-        <Label htmlFor='signup-password'>
-          {t(
-            'Password (8 or more letters or numbers)',
-            'Password (8 or more letters or numbers)'
-          )}
-        </Label>
+        <Label htmlFor='signup-password'>{t('Password', 'Password')}</Label>
         <PasswordInput
           id='signup-password'
           required
-          minLength={8}
+          minLength={MIN_PASSWORD}
           autoComplete='new-password'
+          aria-describedby='signup-password-note'
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
+        <p
+          id='signup-password-note'
+          data-testid='password-note'
+          data-ok={password.length >= MIN_PASSWORD}
+          className={cn(
+            'flex items-center gap-1.5 text-sm',
+            password.length >= MIN_PASSWORD
+              ? 'font-semibold text-brand'
+              : 'text-muted-foreground'
+          )}
+        >
+          {password.length >= MIN_PASSWORD && (
+            <Check aria-hidden className='size-4' />
+          )}
+          {password.length >= MIN_PASSWORD
+            ? t('Long enough', 'E long reach')
+            : password
+              ? t(
+                  `${MIN_PASSWORD - password.length} more to go`,
+                  `E remain ${MIN_PASSWORD - password.length}`
+                )
+              : t(
+                  '8 or more letters or numbers',
+                  '8 or more letters or numbers'
+                )}
+        </p>
       </div>
       {units.length > 0 && (
         <div className='space-y-2'>
@@ -278,10 +303,30 @@ export function SignUpForm({ onDone }: FormProps) {
               ))}
             </SelectContent>
           </Select>
+          {chosenUnit && (
+            <div
+              data-testid='signup-unit-card'
+              className='ps-fade rounded-lg bg-secondary p-3 text-sm'
+            >
+              <p className='font-semibold'>
+                {t('Is this your polling unit?', 'This na your polling unit?')}
+              </p>
+              <p>
+                {chosenUnit.name}, {chosenUnit.lga}, {chosenUnit.state}
+              </p>
+              <p className='tabular-nums'>{chosenUnit.code}</p>
+              <p className='mt-1'>
+                {t(
+                  'You can only vote at your assigned unit. PollSentry will never send you to another one.',
+                  'Na only your assigned unit you fit vote. PollSentry no go ever send you go another one.'
+                )}
+              </p>
+            </div>
+          )}
         </div>
       )}
       <FormError>{error}</FormError>
-      <Button type='submit' size='lg' className='w-full' disabled={loading}>
+      <Button type='submit' size='lg' className='w-full' busy={loading}>
         <UserPlus />
         {loading
           ? t('Creating account...', 'Dey open account...')

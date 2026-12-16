@@ -1,6 +1,8 @@
+import type { ReportStatus } from '@/lib/api'
 import { shortTime } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
+import { NoticeBox } from '@/components/notice-box'
 import { StageMark } from '@/components/stage-mark'
 
 interface Stage {
@@ -15,6 +17,8 @@ interface LifecycleProps extends React.ComponentProps<'ol'> {
   confirmed: Stage
   alerted: Stage
   allClear: Stage
+  /** Say under the line, in words, where it stands now */
+  say?: boolean
 }
 
 /**
@@ -26,6 +30,7 @@ export function Lifecycle({
   confirmed,
   alerted,
   allClear,
+  say = false,
   className,
   ...props
 }: LifecycleProps) {
@@ -38,11 +43,31 @@ export function Lifecycle({
   ]
   const next = stages.findIndex((stage) => !stage.done)
 
-  return (
+  const now = allClear.done
+    ? t(
+        'The problem is over. You vote at your own polling unit, as always.',
+        'Wahala don finish. Na your own polling unit you go vote, as always.'
+      )
+    : alerted.done
+      ? t(
+          'Voters can see the alert. The All-Clear comes when an observer says it is over.',
+          'Voters fit see the alert. All-Clear go come when observer talk say e don finish.'
+        )
+      : confirmed.done
+        ? t(
+            'A different accredited observer confirmed it. No alert has been sent yet.',
+            'Another accredited observer don confirm am. Alert never go yet.'
+          )
+        : t(
+            'Waiting for a different accredited observer. No alert has been sent.',
+            'Dey wait for another accredited observer. Alert never go.'
+          )
+
+  const line = (
     <ol
       data-testid='lifecycle'
       aria-label={t('What has happened so far', 'Wetin don happen so far')}
-      className={cn('grid grid-cols-4', className)}
+      className={cn('grid grid-cols-4', !say && className)}
       {...props}
     >
       {stages.map(({ name, done, at }, i) => (
@@ -80,16 +105,59 @@ export function Lifecycle({
               </span>
             )}
           </span>
-          {done && at && (
+          {done && at ? (
             <time
               dateTime={at}
               className='block text-xs text-muted-foreground tabular-nums'
             >
               {shortTime(at)}
             </time>
+          ) : (
+            // Never a guessed time. Done without a time: the server does not say.
+            !done && (
+              <span aria-hidden className='block text-xs text-muted-foreground'>
+                —
+              </span>
+            )
           )}
         </li>
       ))}
     </ol>
+  )
+  if (!say) return line
+  return (
+    <div className={className}>
+      {line}
+      <p data-testid='lifecycle-now' className='mt-3 text-sm'>
+        {now}
+      </p>
+    </div>
+  )
+}
+
+/** An observer said no. That is shown too: it proves that the check is real. */
+export function NotConfirmed({
+  status,
+  className,
+}: {
+  status: ReportStatus
+  className?: string
+}) {
+  const { t } = useLanguage()
+  if (status !== 'rejected' && status !== 'rejection_pending_review') {
+    return null
+  }
+  return (
+    <NoticeBox data-testid='not-confirmed' className={className}>
+      {status === 'rejected'
+        ? t(
+            'An observer checked this report and rejected it. No alert was sent.',
+            'Observer check this report, e reject am. No alert go out.'
+          )
+        : t(
+            'One observer rejected this report. It waits for a second check. No alert was sent.',
+            'One observer reject this report. E dey wait for second check. No alert go out.'
+          )}
+    </NoticeBox>
   )
 }

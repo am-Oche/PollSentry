@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { DANGER_TINT } from '@/data/danger'
 import { CATEGORY_WORDS } from '@/data/labels'
 import { BellRing, CheckCircle2, Eye, Map, Share2, Volume2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -42,20 +43,23 @@ export function AlertDetail({
   const isAllClear = alert.alert_type === 'all_clear'
   const audio = mediaUrl(alert.audio_url)
   const Icon = isAllClear ? CheckCircle2 : BellRing
+  const look =
+    isAllClear || allClear
+      ? undefined
+      : DANGER_TINT[alert.danger_level ?? 'Unconfirmed']
 
   return (
     <article data-testid='alert-detail'>
       <header
-        className={cn(
-          'border-s-4 py-1 ps-4',
-          isAllClear ? 'border-primary' : 'border-sun'
-        )}
+        style={look && { borderColor: look.bar }}
+        className='border-s-4 border-primary py-1 ps-4'
       >
         <p
           className={cn(
             'flex items-center gap-2 text-sm font-semibold',
-            isAllClear && 'text-brand'
+            !look && 'text-brand'
           )}
+          style={look && { color: look.fg }}
         >
           <Icon aria-hidden className='size-4' />
           {isAllClear ? 'All-Clear' : t('Alert', 'Alert')}
@@ -69,6 +73,9 @@ export function AlertDetail({
             CATEGORY_WORDS[alert.category].pcm
           )}{' '}
           · {alert.lga}, {alert.state}
+        </p>
+        <p className='text-sm text-muted-foreground tabular-nums'>
+          {alert.polling_unit_code}
         </p>
       </header>
 
@@ -156,6 +163,7 @@ export function AlertDetail({
 
       {incident && (
         <Lifecycle
+          say
           className='mt-8'
           reported={incident.first_reported_at}
           confirmed={{ done: true }}
@@ -170,37 +178,39 @@ export function AlertDetail({
         />
       )}
 
-      <h3 className='mt-8 text-lg font-bold'>
-        {t('How we know this', 'How we take know')}
-      </h3>
-      <Facts
-        className='mt-2 border-y'
-        items={[
-          {
-            name: t('Reports', 'Reports'),
-            value: formatReportCount(alert.report_count ?? 1, lang),
-            testId: 'alert-report-count',
-          },
-          alert.confirmed_count !== undefined && {
-            name: t('Confirmations', 'Who confirm am'),
-            value: t(
-              `${alert.confirmed_count}, only from observers who did not report it`,
-              `${alert.confirmed_count}, only from observers wey no report am`
-            ),
-          },
-          {
-            name: isAllClear
-              ? t('All-Clear sent', 'All-Clear don go')
-              : t('Alert sent', 'Alert don go'),
-            value: fullTime(alert.created_at),
-          },
-          {
-            name: t('Saw it too', 'See am too'),
-            value: formatWitnessLabel(alert.witness_count ?? 0, lang),
-            testId: 'alert-witness-count',
-          },
-        ]}
-      />
+      <section className='mt-8 rounded-xl bg-river-soft px-4 pt-4 pb-1'>
+        <h3 className='text-lg font-bold text-river-text'>
+          {t('How we know this', 'How we take know')}
+        </h3>
+        <Facts
+          className='mt-1'
+          items={[
+            {
+              name: t('Reports', 'Reports'),
+              value: formatReportCount(alert.report_count ?? 1, lang),
+              testId: 'alert-report-count',
+            },
+            alert.confirmed_count !== undefined && {
+              name: t('Confirmations', 'Who confirm am'),
+              value: t(
+                `${alert.confirmed_count}, only from observers who did not report it`,
+                `${alert.confirmed_count}, only from observers wey no report am`
+              ),
+            },
+            {
+              name: isAllClear
+                ? t('All-Clear sent', 'All-Clear don go')
+                : t('Alert sent', 'Alert don go'),
+              value: fullTime(alert.created_at),
+            },
+            {
+              name: t('Saw it too', 'See am too'),
+              value: formatWitnessLabel(alert.witness_count ?? 0, lang),
+              testId: 'alert-witness-count',
+            },
+          ]}
+        />
+      </section>
       <p className='mt-4 text-sm text-muted-foreground'>
         {t(
           'We never show who reported or who confirmed.',

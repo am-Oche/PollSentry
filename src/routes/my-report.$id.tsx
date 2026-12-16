@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router'
+import { CATEGORY_WORDS } from '@/data/labels'
 import {
   BellRing,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
   getMyReportStatus,
   type ApiError,
   type FollowStepKey,
+  type IncidentSummary,
 } from '@/lib/api'
 import { fullTime } from '@/lib/time-ago'
 import { cn } from '@/lib/utils'
@@ -51,30 +53,31 @@ declare module '@tanstack/react-router' {
 }
 
 /** What voters see now, so the person knows their name is not there */
-function Receipt({ reportId }: { reportId: string }) {
+function Receipt({
+  incident,
+  loading,
+}: {
+  incident?: IncidentSummary
+  loading: boolean
+}) {
   const { t } = useLanguage()
-  const { demo, token } = useSession()
-  const query = useQuery({
-    queryKey: ['incidents', 'all', 'all', demo, Boolean(token)],
-    queryFn: () => getIncidents(undefined, token),
-  })
-  const incident = query.data?.items.find((i) =>
-    i.report_ids.includes(reportId)
-  )
   return (
-    <section data-testid='report-receipt' className='ps-page panel p-4'>
+    <section
+      data-testid='report-receipt'
+      className='ps-page rounded-xl bg-secondary p-4'
+    >
       <h2 role='status' className='flex items-center gap-2 font-bold'>
         <CheckCircle2 aria-hidden className='size-5 shrink-0 text-brand' />
         {t('Your report is saved', 'Your report don save')}
       </h2>
       {/* Keeps the place, so the page does not jump when the preview comes */}
-      {query.isPending && <div aria-hidden className='h-28' />}
+      {loading && <div aria-hidden className='h-28' />}
       {incident && (
         <>
-          <p className='mt-3 text-sm text-muted-foreground'>
+          <p className='mt-3 text-sm'>
             {t('Voters see only this:', 'Na only this voters dey see:')}
           </p>
-          <div className='mt-1 flex items-start gap-3 border-s-4 border-input ps-3'>
+          <div className='mt-1 flex items-start gap-3 rounded-lg bg-card p-3'>
             <CategoryIcon
               category={incident.category}
               className='mt-0.5 size-5 shrink-0 text-muted-foreground'
@@ -89,7 +92,7 @@ function Receipt({ reportId }: { reportId: string }) {
           </div>
         </>
       )}
-      <p className='mt-3 text-sm text-muted-foreground'>
+      <p className='mt-3 text-sm'>
         {t('No name and no phone number.', 'No name, no phone number.')}
       </p>
     </section>
@@ -111,6 +114,13 @@ function MyReportScreen() {
   })
 
   const data = statusQuery.data
+  const incidentsQuery = useQuery({
+    queryKey: ['incidents', 'all', 'all', demo, Boolean(token)],
+    queryFn: () => getIncidents(undefined, token),
+  })
+  const incident = incidentsQuery.data?.items.find((i) =>
+    i.report_ids.includes(id)
+  )
 
   async function handleShare() {
     if (!data) return
@@ -211,31 +221,54 @@ function MyReportScreen() {
   return (
     <div className='mx-auto max-w-2xl space-y-8'>
       {/* The status word comes from the API only */}
-      <header>
-        <h1 className='text-sm font-semibold text-muted-foreground'>
-          {t('My Report', 'My Report')}
-        </h1>
-        <p
-          className='mt-1 text-2xl leading-tight font-bold'
-          data-testid='my-report-status'
-          data-status={data.status}
-        >
-          {statusLabel}
-        </p>
-        <p className='mt-2' data-testid='my-report-unit'>
-          {data.polling_unit_name}
-        </p>
-        <p className='text-sm text-muted-foreground'>
-          {t('Reported', 'You report am')} {fullTime(data.created_at)}
-          {data.labels_draft &&
-            ` ${t('(draft translation)', '(draft translation)')}`}
-        </p>
-        <p
-          data-testid='my-report-number'
-          className='text-sm text-muted-foreground tabular-nums'
-        >
-          {t('Report number', 'Report number')} {id.slice(-6).toUpperCase()}
-        </p>
+      <header data-testid='report-stub' className='panel'>
+        <div className='px-5 pt-5 pb-4'>
+          <h1 className='text-sm font-semibold text-muted-foreground'>
+            {t('My Report', 'My Report')}
+            {demo && ` · ${t('Sample data', 'Sample data')}`}
+          </h1>
+          <p
+            className='mt-1 text-2xl leading-tight font-bold'
+            data-testid='my-report-status'
+            data-status={data.status}
+          >
+            {statusLabel}
+          </p>
+          {data.labels_draft && (
+            <p className='text-sm text-muted-foreground'>
+              {t('Draft translation', 'Draft translation')}
+            </p>
+          )}
+          <p className='mt-3 font-semibold' data-testid='my-report-unit'>
+            {data.polling_unit_name}
+          </p>
+          {/* Keeps its line, so nothing jumps when the words come */}
+          <p className='min-h-5 text-sm text-muted-foreground tabular-nums'>
+            {incident &&
+              `${t(CATEGORY_WORDS[incident.category].en, CATEGORY_WORDS[incident.category].pcm)} · ${incident.polling_unit_code}`}
+          </p>
+        </div>
+        <dl className='ps-tear grid grid-cols-2 gap-4 px-5 py-4 text-sm'>
+          <div>
+            <dt className='text-muted-foreground'>
+              {t('Report number', 'Report number')}
+            </dt>
+            <dd
+              data-testid='my-report-number'
+              className='text-base font-semibold tabular-nums'
+            >
+              {id.slice(-6).toUpperCase()}
+            </dd>
+          </div>
+          <div>
+            <dt className='text-muted-foreground'>
+              {t('Reported', 'You report am')}
+            </dt>
+            <dd className='font-semibold tabular-nums'>
+              {fullTime(data.created_at)}
+            </dd>
+          </div>
+        </dl>
       </header>
 
       {statusQuery.isError && (
@@ -246,16 +279,25 @@ function MyReportScreen() {
           onRetry={() => void statusQuery.refetch()}
         />
       )}
-      {justSent && <Receipt reportId={id} />}
+      {justSent && (
+        <Receipt incident={incident} loading={incidentsQuery.isPending} />
+      )}
 
       <section aria-labelledby='next-title'>
         <h2 id='next-title' className='text-lg font-bold'>
           {t('What happens next', 'Wetin go happen next')}
         </h2>
-        <p className='text-sm text-muted-foreground'>
+        <p
+          className={cn(
+            'mt-2 text-sm',
+            data.status === 'waiting_confirmation'
+              ? 'rounded-lg bg-amber-soft p-3'
+              : 'text-muted-foreground'
+          )}
+        >
           {t(
-            'One person alone can never trigger an alert. A different observer must confirm.',
-            'One person alone no fit trigger alert. Another observer must confirm.'
+            'One person alone can never trigger an alert. A different accredited observer must confirm.',
+            'One person alone no fit trigger alert. Another accredited observer must confirm.'
           )}
         </p>
         <ol className='mt-4' data-testid='my-report-timeline'>

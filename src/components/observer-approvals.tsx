@@ -95,7 +95,13 @@ export function ObserverApprovals({ token }: { token: string }) {
                 {person.polling_unit_code && ` · ${person.polling_unit_code}`}
               </p>
               <ToneBadge
-                tone={person.observer_status === 'approved' ? 'good' : 'quiet'}
+                tone={
+                  person.observer_status === 'approved'
+                    ? 'good'
+                    : person.observer_status === 'pending'
+                      ? 'waiting'
+                      : 'quiet'
+                }
                 className='mt-1.5'
               >
                 {t(

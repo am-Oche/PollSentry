@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { DANGER_TINT } from '@/data/danger'
 import { CATEGORY_WORDS } from '@/data/labels'
 import { ArrowLeft, BellRing, CheckCircle2, Search } from 'lucide-react'
 import { useAlertReadStore } from '@/stores/alert-read-store'
@@ -384,10 +385,12 @@ function AlertRow({
       >
         <Icon
           aria-hidden
-          className={cn(
-            'mt-0.5 size-5 shrink-0',
-            isAllClear ? 'text-brand' : 'text-sun-text'
-          )}
+          className='mt-0.5 size-5 shrink-0 text-brand'
+          style={
+            isAllClear || over
+              ? undefined
+              : { color: DANGER_TINT[alert.danger_level ?? 'Unconfirmed'].fg }
+          }
         />
         <span className='min-w-0 flex-1'>
           <span className='flex items-baseline justify-between gap-3'>

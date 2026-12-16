@@ -15,7 +15,10 @@ export function Facts({
   items: (Fact | false | null | undefined)[]
 } & React.ComponentProps<'dl'>) {
   return (
-    <dl className={cn('divide-y text-sm', className)} {...props}>
+    <dl
+      className={cn('divide-y divide-foreground/10 text-sm', className)}
+      {...props}
+    >
       {items.map(
         (item) =>
           item && (

@@ -10,7 +10,7 @@ import { Check } from 'lucide-react'
 import type { ProblemCategory, Severity } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
-import { CategoryIcon } from '@/components/category-icon'
+import { CATEGORY_TINT, CategoryIcon } from '@/components/category-icon'
 import { LanguageSelect } from '@/components/language-select'
 
 const CHOICE =
@@ -94,10 +94,16 @@ export function ReportProblemStep({
                   'relative flex min-h-28 flex-col items-start gap-2 p-3'
                 )}
               >
-                <CategoryIcon
-                  category={item.category}
-                  className={cn('size-6', !selected && 'text-brand')}
-                />
+                <span
+                  className={cn(
+                    'flex size-10 items-center justify-center rounded-lg',
+                    selected
+                      ? 'bg-primary text-primary-foreground'
+                      : CATEGORY_TINT[item.category]
+                  )}
+                >
+                  <CategoryIcon category={item.category} className='size-6' />
+                </span>
                 {selected && (
                   <Check aria-hidden className='absolute end-3 top-3 size-5' />
                 )}

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import { EXAMPLE_PINS } from '@/data/landing-examples'
 import { useLanguage } from '@/context/language-provider'
 import { DangerBadge } from '@/components/danger-badge'
+import { LeafletMap } from '@/components/leaflet-map'
 import { StageMark } from '@/components/stage-mark'
 import { AllClearBadge, StatusBadge } from '@/components/status-badge'
 
 const STEP_MS = 500
+/** The card lies over the end of the map */
+const COVER = { top: 0, bottom: 24 }
 
 /**
  * One problem at one polling unit, from the first report to the All-Clear. An example,
@@ -69,48 +73,63 @@ export function LandingStory() {
   ]
 
   return (
-    <figure className='panel p-5'>
-      <figcaption className='border-b pb-4'>
-        <span className='block font-bold'>Garki Model Primary School</span>
-        <span className='block text-sm text-muted-foreground'>
-          {t(
-            'AMAC, Abuja. An example, not a real report.',
-            'AMAC, Abuja. Na example, no be real report.'
-          )}
-        </span>
+    <figure className='rounded-xl bg-deep p-3'>
+      <figcaption className='px-1 pb-3 text-sm text-white'>
+        <span className='font-semibold'>{t('Sample.', 'Sample.')}</span>{' '}
+        {t(
+          'The map and this story are examples, not real reports.',
+          'The map and this story na example, no be real report.'
+        )}
       </figcaption>
-      <ol ref={listRef} data-testid='landing-story' className='mt-4'>
-        {rows.map(({ time, title, text, tag }, i) => (
-          <li key={time} className='flex gap-3'>
-            <span className='w-10 shrink-0 pt-0.5 text-sm text-muted-foreground tabular-nums'>
-              {time}
-            </span>
-            <span aria-hidden className='flex flex-col items-center'>
-              <StageMark
-                size={24}
-                state={i < done ? 'done' : i === done ? 'now' : 'later'}
-              />
-              {i < rows.length - 1 && (
-                <span className='w-0.5 flex-1 bg-border'>
-                  <span
-                    className='ps-grow block h-full bg-primary'
-                    style={
-                      {
-                        '--grow-y': i + 1 < done ? 1 : 0,
-                      } as React.CSSProperties
-                    }
-                  />
-                </span>
-              )}
-            </span>
-            <div className={i < rows.length - 1 ? 'min-w-0 pb-5' : 'min-w-0'}>
-              <p className='font-semibold'>{title}</p>
-              <p className='text-sm text-muted-foreground'>{text}</p>
-              {tag && <div className='mt-1.5'>{tag}</div>}
-            </div>
-          </li>
-        ))}
-      </ol>
+      <LeafletMap
+        showWords
+        pins={EXAMPLE_PINS}
+        cover={COVER}
+        className='h-56 overflow-hidden rounded-lg'
+      />
+      <div className='relative z-10 -mt-6 rounded-lg bg-card p-4 text-card-foreground sm:p-5'>
+        <p>
+          <span className='block font-bold'>Garki Model Primary School</span>
+          <span className='block text-sm text-muted-foreground'>
+            {t(
+              'Missing materials · AMAC, Abuja',
+              'Materials no dey · AMAC, Abuja'
+            )}
+          </span>
+        </p>
+        <ol ref={listRef} data-testid='landing-story' className='mt-4'>
+          {rows.map(({ time, title, text, tag }, i) => (
+            <li key={time} className='flex gap-3'>
+              <span className='w-10 shrink-0 pt-0.5 text-sm text-muted-foreground tabular-nums'>
+                {time}
+              </span>
+              <span aria-hidden className='flex flex-col items-center'>
+                <StageMark
+                  size={24}
+                  state={i < done ? 'done' : i === done ? 'now' : 'later'}
+                />
+                {i < rows.length - 1 && (
+                  <span className='w-0.5 flex-1 bg-border'>
+                    <span
+                      className='ps-grow block h-full bg-primary'
+                      style={
+                        {
+                          '--grow-y': i + 1 < done ? 1 : 0,
+                        } as React.CSSProperties
+                      }
+                    />
+                  </span>
+                )}
+              </span>
+              <div className={i < rows.length - 1 ? 'min-w-0 pb-5' : 'min-w-0'}>
+                <p className='font-semibold'>{title}</p>
+                <p className='text-sm text-muted-foreground'>{text}</p>
+                {tag && <div className='mt-1.5'>{tag}</div>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
     </figure>
   )
 }

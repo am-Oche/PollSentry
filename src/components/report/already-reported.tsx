@@ -47,7 +47,7 @@ export function AlreadyReported({
     <section
       data-testid='already-reported'
       aria-labelledby='already-title'
-      className='space-y-3 rounded-lg border border-sun bg-sun-soft p-4'
+      className='space-y-3 rounded-lg bg-river-soft p-4'
     >
       <div>
         <h3 id='already-title' className='font-semibold'>

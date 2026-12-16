@@ -20,7 +20,7 @@ export function OfflineStrip() {
       {!online && (
         <p
           data-testid='offline-strip'
-          className='flex items-center justify-center gap-2 border-t bg-muted px-4 py-2 text-sm'
+          className='flex items-center justify-center gap-2 bg-amber-soft px-4 py-2 text-sm'
         >
           <WifiOff aria-hidden className='size-4 shrink-0' />
           {t(

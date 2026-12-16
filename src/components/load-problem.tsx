@@ -58,7 +58,7 @@ export function StaleNote({
     <div
       role='status'
       data-testid='stale-note'
-      className='flex items-center justify-between gap-3 border-s-4 border-sun bg-sun-soft py-2 ps-3 pe-2 text-sm'
+      className='flex items-center justify-between gap-3 border-s-4 border-amber bg-amber-soft py-2 ps-3 pe-2 text-sm'
     >
       <p>
         <span className='font-semibold'>

@@ -12,6 +12,7 @@ import {
 } from '@/data/danger'
 import { CATEGORY_WORDS } from '@/data/labels'
 import {
+  isUnsafe,
   MAP_FILTERS,
   matchesFilter,
   sortIncidents,
@@ -215,13 +216,16 @@ function HomeScreen() {
             : {
                 ...place,
                 category: 'place',
-                word: t('Polling unit', 'Polling unit'),
+                word:
+                  unit.code === myUnit?.code
+                    ? t('My polling unit', 'My polling unit')
+                    : t('Polling unit', 'Polling unit'),
                 label: unit.name,
                 ...PLAIN_PIN,
               }
         }),
     ],
-    [shown, units, filter, selectedId, lang, t]
+    [shown, units, filter, selectedId, myUnit, lang, t]
   )
 
   function closeFinder() {
@@ -252,6 +256,19 @@ function HomeScreen() {
     closeFinder()
   }
 
+  /** Is a confirmed, serious problem still on at this polling unit? */
+  const unsafeAt = (code?: string) =>
+    all.some((inc) => inc.polling_unit_code === code && isUnsafe(inc))
+  // Only ever to the person's own polling unit, and never into danger
+  const guideTo =
+    here &&
+    !selected &&
+    selectedUnit &&
+    selectedUnit.code === myUnit?.code &&
+    !unsafeAt(selectedUnit.code)
+      ? selectedUnit
+      : undefined
+
   /** Only after the person said yes to our own question */
   function locate() {
     setPrimerOpen(false)
@@ -270,6 +287,8 @@ function HomeScreen() {
     navigator.geolocation.getCurrentPosition(
       ({ coords: { latitude, longitude } }) => {
         setHere({ latitude, longitude })
+        // Asked from my own unit: keep it open, the line shows the way
+        if (selectedUnit && !selected) return
         setFilter('nearby')
         setFocus({ latitude, longitude, at: Date.now() })
       },
@@ -386,6 +405,9 @@ function HomeScreen() {
         unit={selectedUnit}
         alert={selected && alertFor(selected, false)}
         allClear={selected && alertFor(selected, true)}
+        here={here}
+        unsafe={unsafeAt(selectedUnit?.code)}
+        onGuide={() => setPrimerOpen(true)}
         headingRef={headingRef}
         onClose={close}
       />
@@ -446,6 +468,8 @@ function HomeScreen() {
           onSelect={open}
           cover={cover}
           focus={focus}
+          here={here}
+          guideTo={guideTo}
         />
         {!(isPhone && selectedId) && (
           <>

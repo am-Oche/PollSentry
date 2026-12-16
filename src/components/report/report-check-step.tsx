@@ -3,6 +3,7 @@ import type { ReportStep } from '@/data/report-flow'
 import type { ReportDraft } from '@/stores/report-draft-store'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
+import { NoticeBox } from '@/components/notice-box'
 import { UnitPinMap } from '@/components/report-unit-step'
 import { LostFileNote } from '@/components/report/report-proof-step'
 
@@ -34,7 +35,12 @@ export function ReportCheckStep({
     video && t('Video', 'Video'),
     voice && t('Voice note', 'Voice note'),
   ].filter(Boolean)
-  const rows: { name: string; value: string; step: ReportStep }[] = [
+  const rows: {
+    name: string
+    value: string
+    detail?: string
+    step: ReportStep
+  }[] = [
     {
       name: t('Problem', 'Wahala'),
       value: picture?.translations[lang]?.shortLabel ?? category,
@@ -45,7 +51,12 @@ export function ReportCheckStep({
       value: level?.translations[lang] ?? severity,
       step: 'picture',
     },
-    { name: t('Polling unit', 'Polling unit'), value: unit.name, step: 'unit' },
+    {
+      name: t('Polling unit', 'Polling unit'),
+      value: unit.name,
+      detail: unit.code,
+      step: 'unit',
+    },
     {
       name: t('What you saw', 'Wetin you see'),
       value: whatHappened,
@@ -61,12 +72,28 @@ export function ReportCheckStep({
   return (
     <div className='space-y-4'>
       {draft.lostFile && <LostFileNote />}
-      <dl data-testid='report-summary' className='divide-y border-y'>
-        {rows.map(({ name, value, step }) => (
+      {category === 'violence_intimidation' && (
+        <NoticeBox tone='danger' data-testid='stay-safe'>
+          <strong>{t('Keep your distance.', 'No go near am.')}</strong>{' '}
+          {t(
+            'Send this only from a safe place. Do not go to another polling unit to vote.',
+            'Send this one only from where safe. No go another polling unit go vote.'
+          )}
+        </NoticeBox>
+      )}
+      <dl data-testid='report-summary' className='divide-y'>
+        {rows.map(({ name, value, detail, step }) => (
           <div key={name} className='flex items-center gap-2 py-2'>
             <div className='min-w-0 flex-1'>
               <dt className='text-sm text-muted-foreground'>{name}</dt>
-              <dd className='font-semibold break-words'>{value}</dd>
+              <dd className='font-semibold break-words'>
+                {value}
+                {detail && (
+                  <span className='block text-sm font-normal text-muted-foreground tabular-nums'>
+                    {detail}
+                  </span>
+                )}
+              </dd>
             </div>
             <dd className='shrink-0'>
               <button
@@ -83,6 +110,12 @@ export function ReportCheckStep({
         ))}
       </dl>
       <UnitPinMap unit={unit} category={category} />
+      <p data-testid='gate-note' className='font-semibold'>
+        {t(
+          'A different accredited observer must confirm this before any alert goes out.',
+          'Another accredited observer must confirm this one before any alert go out.'
+        )}
+      </p>
 
       <label
         data-testid='anonymous-toggle'

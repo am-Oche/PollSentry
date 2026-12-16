@@ -19,7 +19,7 @@ export function ApiStatus() {
       <span
         aria-hidden
         className={
-          ok ? 'size-2 rounded-full bg-brand' : 'size-2 rounded-full bg-sun'
+          ok ? 'size-2 rounded-full bg-brand' : 'size-2 rounded-full bg-amber'
         }
       />
       {demoEnabled

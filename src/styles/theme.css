@@ -33,27 +33,51 @@
   --sun: #d9a441;
   --sun-foreground: #17201b;
   --sun-soft: #fbf3de;
-  --sun-text: #7a5200;
+  --sun-text: #5c3d05;
+  --sun-hover: #cc9530;
+
+  /* One job for each colour, on every screen, and a word is always beside it.
+     river: information and Low. amber: waiting, old or careful, and Medium.
+     clay: High. red: Critical, and forms that failed. plum: observer and team.
+     slate: plain facts. Green: confirmed, All-Clear, chosen. Gold: Report. */
+  --river: #1b7a9e;
+  --river-text: #175e7a;
+  --river-soft: #e6f2f7;
+  --amber: #9a5b00;
+  --amber-text: #9a5b00;
+  --amber-soft: #fff3d6;
+  --clay: #c2512c;
+  --clay-text: #a63d1f;
+  --clay-soft: #fbede7;
+  --red: #b42318;
+  --red-text: #b42318;
+  --red-soft: #fdecea;
+  --plum-text: #6b3a6e;
+  --plum-soft: #f3eaf4;
+  --slate-text: #3e4c59;
+  --slate-soft: #edf1f4;
+  /* Only on the first page. Dark green in both light and dark. */
+  --deep: #073b26;
   --float: 0 1px 2px rgb(23 32 27 / 8%), 0 6px 20px rgb(23 32 27 / 12%);
 
   /* The danger word always comes from the API. These are only its colours. */
-  --danger-low: #facc15;
-  --danger-medium: #f59e0b;
-  --danger-high: #f97316;
-  --danger-critical: #b42318;
-  --danger-text: #1c1400;
+  --danger-low: var(--river);
+  --danger-medium: var(--amber);
+  --danger-high: var(--clay);
+  --danger-critical: var(--red);
   --pin-open: #ffffff;
-  --pin-open-text: #4b5750;
-  --pin-open-edge: #6b766f;
-  --pin-closed: #6b7280;
-  --pin-good: #15803d;
+  --pin-open-text: #3e4c59;
+  --pin-open-edge: #3e4c59;
+  --pin-closed: #3e4c59;
+  --pin-good: #0b5d3b;
+  --pin-over: #e7f2eb;
   --pin-text: #ffffff;
   --pin-unit: #17201b;
 
   --chart-1: #0b5d3b;
-  --chart-2: #d9a441;
+  --chart-2: #1b7a9e;
   --chart-3: #5c665f;
-  --chart-4: #9a6700;
+  --chart-4: #9a5b00;
   --chart-5: #17201b;
 
   --sidebar: var(--surface-muted);
@@ -92,6 +116,19 @@
   --brand: #62cf98;
   --sun-soft: #33290f;
   --sun-text: #f0c767;
+  /* The strong colours stay the same in the dark: they only lie under white */
+  --river-text: #8ccbe4;
+  --river-soft: #12303c;
+  --amber-text: #f0c267;
+  --amber-soft: #33290f;
+  --clay-text: #f3a88f;
+  --clay-soft: #3a1d13;
+  --red-text: #ff9c94;
+  --red-soft: #3a1613;
+  --plum-text: #d9abdc;
+  --plum-soft: #321f34;
+  --slate-text: #b9c5d0;
+  --slate-soft: #222a31;
   --float: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 20px rgb(0 0 0 / 45%);
   --chart-1: #62cf98;
   --chart-3: #a9b5ad;
@@ -149,6 +186,22 @@
   --color-sun-text: var(--sun-text);
   --color-sun-soft: var(--sun-soft);
   --color-sun-foreground: var(--sun-foreground);
+  --color-sun-hover: var(--sun-hover);
+  --color-river: var(--river);
+  --color-river-text: var(--river-text);
+  --color-river-soft: var(--river-soft);
+  --color-amber: var(--amber);
+  --color-amber-text: var(--amber-text);
+  --color-amber-soft: var(--amber-soft);
+  --color-clay: var(--clay);
+  --color-clay-text: var(--clay-text);
+  --color-clay-soft: var(--clay-soft);
+  --color-red-soft: var(--red-soft);
+  --color-plum-text: var(--plum-text);
+  --color-plum-soft: var(--plum-soft);
+  --color-slate-text: var(--slate-text);
+  --color-slate-soft: var(--slate-soft);
+  --color-deep: var(--deep);
   --color-primary-hover: var(--primary-hover);
   --color-surface-muted: var(--surface-muted);
   --color-destructive-foreground: var(--destructive-foreground);

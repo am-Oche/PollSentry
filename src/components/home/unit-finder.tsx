@@ -3,6 +3,7 @@ import { Search, X } from 'lucide-react'
 import type { PollingUnit } from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
 import { useAllGoodWords } from '@/hooks/use-all-good-words'
+import { useMyUnit } from '@/hooks/use-my-unit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -24,9 +25,12 @@ export function UnitFinder({
   const allGoodWords = useAllGoodWords()
   const [search, setSearch] = useState('')
   const words = search.trim().toLowerCase()
-  const found = units.filter((unit) =>
-    `${unit.name} ${unit.code} ${unit.lga}`.toLowerCase().includes(words)
-  )
+  const myCode = useMyUnit()?.code
+  const found = units
+    .filter((unit) =>
+      `${unit.name} ${unit.code} ${unit.lga}`.toLowerCase().includes(words)
+    )
+    .sort((a, b) => Number(b.code === myCode) - Number(a.code === myCode))
 
   return (
     <section data-testid='unit-finder' aria-labelledby='finder-title'>
@@ -39,6 +43,10 @@ export function UnitFinder({
             {t(
               'From the PollSentry list only. This is not the INEC voter check.',
               'Na PollSentry list only. E no be INEC voter check.'
+            )}{' '}
+            {t(
+              'Your voter card shows the unit code. We never ask for your card number.',
+              'Your voter card dey show the unit code. We no dey ever ask for your card number.'
             )}
           </p>
         </div>
@@ -62,7 +70,7 @@ export function UnitFinder({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label={t('Search polling unit', 'Search polling unit')}
-          placeholder='Wuse, Kubwa, Bwari'
+          placeholder={t('Name or code', 'Name or code')}
           className='ps-10'
         />
       </div>
@@ -84,7 +92,7 @@ export function UnitFinder({
           </Button>
         </div>
       )}
-      <ul className='mt-4 divide-y border-y'>
+      <ul className='mt-4 divide-y'>
         {found.map((unit) => (
           <li key={unit.id}>
             <button
@@ -93,7 +101,15 @@ export function UnitFinder({
               onClick={() => onPick(unit)}
               className='block w-full press-row py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
             >
+              {unit.code === myCode && (
+                <span className='block text-sm font-semibold text-brand'>
+                  {t('Your polling unit', 'Your polling unit')}
+                </span>
+              )}
               <span className='block font-semibold'>{unit.name}</span>
+              <span className='block text-sm text-muted-foreground tabular-nums'>
+                {unit.code}
+              </span>
               <span className='block text-sm text-muted-foreground'>
                 {unit.lga}, {unit.state} ·{' '}
                 {unit.observer_present

@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import type { ReportStatus } from '@/lib/api'
 
-export type StatusTone = 'quiet' | 'good' | 'alert'
+export type StatusTone = 'quiet' | 'waiting' | 'good' | 'info' | 'team'
 
 /** Words, icon and tone for a report status: tags and lists. */
 export const REPORT_STATUS: Record<
@@ -19,7 +19,7 @@ export const REPORT_STATUS: Record<
     en: 'Not confirmed yet',
     pcm: 'Never confirm',
     icon: CircleHelp,
-    tone: 'quiet',
+    tone: 'waiting',
   },
   confirmed: {
     en: 'Confirmed',
@@ -31,13 +31,13 @@ export const REPORT_STATUS: Record<
     en: 'Alert sent',
     pcm: 'Alert don go',
     icon: BellRing,
-    tone: 'alert',
+    tone: 'info',
   },
   rejection_pending_review: {
     en: 'Waiting for 2nd review',
     pcm: 'Dey wait 2nd review',
     icon: CircleDashed,
-    tone: 'quiet',
+    tone: 'waiting',
   },
   rejected: {
     en: 'Rejected',
