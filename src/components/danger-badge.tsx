@@ -1,4 +1,4 @@
-import { DANGER_LOOK } from '@/data/danger'
+import { DANGER_TINT } from '@/data/danger'
 import type { DangerLevel } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
@@ -15,13 +15,21 @@ const BARS: Record<DangerLevel, number> = {
 
 export function DangerBadge({
   level,
+  wordOnly = false,
   ...props
-}: { level: DangerLevel } & React.ComponentProps<'span'>) {
+}: {
+  level: DangerLevel
+  /** In a column that is already called Danger */
+  wordOnly?: boolean
+} & React.ComponentProps<'span'>) {
   const { t } = useLanguage()
-  const { bg, fg } = DANGER_LOOK[level]
+  const { bg, fg } = DANGER_TINT[level]
   return (
     <Badge
       variant='outline'
+      className={
+        level === 'Unconfirmed' ? 'border-input' : 'border-transparent'
+      }
       style={{ backgroundColor: bg, color: fg }}
       {...props}
     >
@@ -37,7 +45,8 @@ export function DangerBadge({
           />
         ))}
       </span>
-      {t('Danger', 'Danger')}: {level}
+      {!wordOnly && `${t('Danger', 'Danger')}: `}
+      {level}
     </Badge>
   )
 }

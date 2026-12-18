@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CATEGORY_WORDS } from '@/data/labels'
 import { ShieldCheck } from 'lucide-react'
 import { getPhotoVerify, type PhotoVerify } from '@/lib/api'
+import { fullTime } from '@/lib/time-ago'
 import { useLanguage } from '@/context/language-provider'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,6 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { Facts } from '@/components/facts'
 
 type Props = {
   reportId: string
@@ -58,10 +60,7 @@ export function PhotoVerifyButton({ reportId, token, demo }: Props) {
             ? t('Yes, from the public copy', 'Yes, for public copy')
             : t('No', 'No'),
         ],
-        [
-          t('Uploaded', 'Time dem upload am'),
-          new Date(data.uploaded_at).toLocaleString(),
-        ],
+        [t('Uploaded', 'Time dem upload am'), fullTime(data.uploaded_at)],
         [t('Polling unit', 'Polling unit'), data.polling_unit_name],
         [
           t('Problem type', 'Problem type'),
@@ -80,9 +79,8 @@ export function PhotoVerifyButton({ reportId, token, demo }: Props) {
           type='button'
           variant='outline'
           data-testid='photo-verify-button'
-          className='w-full'
         >
-          <ShieldCheck className='size-4' />
+          <ShieldCheck />
           {t('Verify photo', 'Verify photo')}
         </Button>
       </DialogTrigger>
@@ -101,27 +99,21 @@ export function PhotoVerifyButton({ reportId, token, demo }: Props) {
         </DialogHeader>
 
         {data ? (
-          <dl className='space-y-3 text-sm'>
-            <div>
-              <dt className='text-xs font-semibold text-muted-foreground'>
-                {t(
+          <Facts
+            className='border-y'
+            items={[
+              {
+                name: t(
                   'Photo fingerprint (SHA-256)',
                   'Photo fingerprint (SHA-256)'
-                )}
-              </dt>
-              <dd>
-                <code className='text-xs break-all'>{data.photo_sha256}</code>
-              </dd>
-            </div>
-            {rows.map(([label, value]) => (
-              <div key={label}>
-                <dt className='text-xs font-semibold text-muted-foreground'>
-                  {label}
-                </dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+                ),
+                value: (
+                  <code className='text-xs break-all'>{data.photo_sha256}</code>
+                ),
+              },
+              ...rows.map(([name, value]) => ({ name, value })),
+            ]}
+          />
         ) : isError && !isFetching ? (
           <div className='space-y-3 text-sm' role='alert'>
             <p>

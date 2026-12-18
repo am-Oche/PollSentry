@@ -38,7 +38,7 @@ export function DataTablePagination<TData>({
       style={{ overflowClipMargin: 1 }}
     >
       <div className='flex w-full items-center justify-between'>
-        <div className='flex w-25 items-center justify-center text-sm font-medium @2xl/content:hidden'>
+        <div className='flex w-25 items-center justify-center text-sm @2xl/content:hidden'>
           Page {currentPage} of {totalPages}
         </div>
         <div className='flex items-center gap-2 @max-2xl/content:flex-row-reverse'>
@@ -59,12 +59,12 @@ export function DataTablePagination<TData>({
               ))}
             </SelectContent>
           </Select>
-          <p className='hidden text-sm font-medium sm:block'>Rows per page</p>
+          <p className='hidden text-sm sm:block'>Rows per page</p>
         </div>
       </div>
 
       <div className='flex items-center sm:space-x-6 lg:space-x-8'>
-        <div className='flex w-25 items-center justify-center text-sm font-medium @max-3xl/content:hidden'>
+        <div className='flex w-25 items-center justify-center text-sm @max-3xl/content:hidden'>
           Page {currentPage} of {totalPages}
         </div>
         <div className='flex items-center space-x-2'>
@@ -94,7 +94,7 @@ export function DataTablePagination<TData>({
                 <span className='px-1 text-sm text-muted-foreground'>...</span>
               ) : (
                 <Button
-                  variant={currentPage === pageNumber ? 'default' : 'outline'}
+                  variant={currentPage === pageNumber ? 'secondary' : 'outline'}
                   className='min-w-12 px-2'
                   onClick={() => table.setPageIndex((pageNumber as number) - 1)}
                 >

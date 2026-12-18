@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useLanguage } from '@/context/language-provider'
 import {
   Dialog,
@@ -7,7 +8,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { SignInForm, SignUpForm } from '@/components/auth-forms'
+import {
+  AccountForm,
+  ConfirmEmail,
+  SignInForm,
+  type OpenedAccount,
+} from '@/components/auth-forms'
 
 interface AuthDialogProps {
   open: boolean
@@ -17,6 +23,7 @@ interface AuthDialogProps {
 /** Sign in without leaving the report you are filling */
 export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   const { t } = useLanguage()
+  const [account, setAccount] = useState<OpenedAccount>()
   const close = () => onOpenChange(false)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -43,7 +50,16 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
             <SignInForm onDone={close} />
           </TabsContent>
           <TabsContent value='signup' className='pt-3'>
-            <SignUpForm onDone={close} />
+            {/* Short, because a report is waiting: the polling unit is in it already */}
+            {account ? (
+              <ConfirmEmail
+                account={account}
+                onDone={close}
+                onChangeEmail={() => setAccount(undefined)}
+              />
+            ) : (
+              <AccountForm role='voter' onOpened={setAccount} />
+            )}
           </TabsContent>
         </Tabs>
       </DialogContent>

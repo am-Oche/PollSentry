@@ -10,7 +10,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { ProblemCategory } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
 // Our own drawing: the ready-made ballot box has a tick on it, which looks like "fine"
 const BallotBox = createLucideIcon('ballot-box', [
@@ -36,32 +35,23 @@ const CATEGORY_ICONS: Record<ProblemCategory, LucideIcon> = {
   other: CircleQuestionMark,
 }
 
+/** A quiet ground behind the picture. The words under it always name the problem. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const CATEGORY_TINT: Record<ProblemCategory, string> = {
+  violence_intimidation: 'bg-clay-soft',
+  missing_materials: 'bg-sun-soft',
+  vote_buying: 'bg-sun-soft',
+  late_start: 'bg-river-soft',
+  fake_inec_notice: 'bg-slate-soft',
+  other: 'bg-slate-soft',
+}
+
 export function CategoryIcon({
   category,
   ...props
 }: { category: ProblemCategory } & React.ComponentProps<LucideIcon>) {
   const Icon = CATEGORY_ICONS[category]
   return <Icon aria-hidden data-category={category} {...props} />
-}
-
-/** The picture on a round glass chip, for cards. The words always stand beside it. */
-export function CategoryChip({
-  category,
-  className,
-}: {
-  category: ProblemCategory
-  className?: string
-}) {
-  return (
-    <span
-      className={cn(
-        'flex size-12 shrink-0 items-center justify-center rounded-full text-brand glass-chip',
-        className
-      )}
-    >
-      <CategoryIcon category={category} className='size-6' />
-    </span>
-  )
 }
 
 /** Hidden copies that the Leaflet map clones into its pins */

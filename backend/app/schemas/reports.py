@@ -120,6 +120,7 @@ class ReportSummary(BaseModel):
     is_demo: bool = False
     has_all_clear: bool = False
     confirmation_count: int = 0
+    confirmed_at: datetime | None = None
     witness_count: int = 0
     witnessed_by_me: bool = False
     notice_check_status: NoticeCheckStatus = "not_run"
@@ -353,6 +354,7 @@ class PublicAlert(BaseModel):
     report_count: int = 1
     confirmed_count: int = 0
     danger_level: DangerLevel = "Unconfirmed"
+    confirmed_at: datetime | None = None
     created_at: datetime
 
 
@@ -463,6 +465,7 @@ class IncidentSummary(BaseModel):
     witnessed_by_me: bool = False
     notice_check_status: NoticeCheckStatus = "not_run"
     has_all_clear: bool = False
+    confirmed_at: datetime | None = None
     first_reported_at: datetime
     last_reported_at: datetime
 
@@ -526,4 +529,5 @@ class MyReportStatusOut(BaseModel):
     labels_draft: bool = True
     share_text: str
     is_demo: bool
+    confirmed_at: datetime | None = None
     created_at: datetime

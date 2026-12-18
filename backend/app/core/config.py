@@ -38,7 +38,15 @@ class Settings(BaseSettings):
 
     BACKEND_CORS_ORIGINS: Annotated[
         list[AnyUrl] | str, BeforeValidator(parse_cors)
-    ] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    ] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
+    BACKEND_CORS_ORIGIN_REGEX: str = (
+        r"^https://poll-?sentry(?:-[a-zA-Z0-9-]+)*\.vercel\.app$"
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property

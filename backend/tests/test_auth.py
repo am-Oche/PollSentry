@@ -28,6 +28,7 @@ class FakeSupabaseAuth:
         self.auto_approve = auto_approve
         self.users_by_email: dict[str, dict[str, Any]] = {}
         self.users_by_token: dict[str, SimpleNamespace] = {}
+        self.otp_by_email: dict[str, dict[str, Any]] = {}
 
         class _Admin:
             def __init__(self, parent: "FakeSupabaseAuth") -> None:
@@ -104,6 +105,43 @@ class FakeSupabaseAuth:
 
     async def sign_out(self, options: dict[str, str] | None = None) -> None:
         pass
+
+    async def sign_in_with_otp(self, creds: dict[str, Any]) -> SimpleNamespace:
+        email = str(creds["email"]).lower()
+        should_create = bool(creds.get("options", {}).get("should_create_user", True))
+        if email not in self.users_by_email:
+            if not should_create:
+                raise ValueError("User not found")
+            sb_user = SimpleNamespace(
+                id=str(uuid4()),
+                email=email,
+                app_metadata={"role": "voter"},
+                user_metadata={},
+                created_at=datetime.now(timezone.utc),
+            )
+            self.users_by_email[email] = {"password": "", "user": sb_user}
+        code = f"{(len(self.otp_by_email) + 1) * 111111 % 1000000:06d}"
+        self.otp_by_email[email] = {"code": code, "expired": False}
+        return SimpleNamespace(message_id="msg-otp-1", user=None, session=None)
+
+    async def verify_otp(self, params: dict[str, Any]) -> SimpleNamespace:
+        email = str(params["email"]).lower()
+        token = str(params["token"])
+        entry = self.otp_by_email.get(email)
+        if not entry:
+            raise ValueError("Invalid OTP token")
+        if entry.get("expired"):
+            raise ValueError("Token has expired or is invalid")
+        if entry["code"] != token:
+            raise ValueError("Invalid OTP token")
+        del self.otp_by_email[email]
+        sb_user = self.users_by_email[email]["user"]
+        jwt = f"jwt-{sb_user.id}-{sb_user.app_metadata.get('role', 'voter')}"
+        self.users_by_token[jwt] = sb_user
+        return SimpleNamespace(
+            user=sb_user,
+            session=SimpleNamespace(access_token=jwt),
+        )
 
     async def get_user(self, jwt: str) -> SimpleNamespace:
         sb_user = self.users_by_token.get(jwt)
@@ -315,3 +353,137 @@ def test_signup_without_name_still_works(
     )
     assert res.status_code == 201
     assert res.json()["user"]["full_name"] is None
+
+
+def test_save_user_polling_unit(tmp_path: Any) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import Session, SQLModel
+
+    from app.api.deps import get_db
+    from app.db.seed import seed_database
+    from app.models.tables import UserAccount
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        seed_database(s)
+
+    fake_sb = FakeSupabaseClient()
+
+    def _override_db() -> Any:
+        with Session(engine) as s:
+            yield s
+
+    async def _override_sb() -> FakeSupabaseClient:
+        return fake_sb
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_supabase_client] = _override_sb
+    try:
+        with TestClient(app) as tc:
+            signup = tc.post(
+                "/auth/signup",
+                json={"email": "unitvoter@pollsentry.ng", "password": "Password123!"},
+            )
+            assert signup.status_code == 201
+            headers = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+            user_id = signup.json()["user"]["id"]
+
+            # Unknown polling unit rejected with 404
+            missing = tc.patch(
+                "/auth/me",
+                headers=headers,
+                json={"polling_unit_code": "NO/SUCH/UNIT/999"},
+            )
+            assert missing.status_code == 404
+            assert missing.json()["code"] == "POLLING_UNIT_NOT_FOUND"
+
+            # Valid polling unit saves to Supabase app_metadata and mirrors to public.users
+            saved = tc.patch(
+                "/auth/me",
+                headers=headers,
+                json={"polling_unit_code": "FCT/AMAC/01/001", "role": "admin"},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["polling_unit_code"] == "FCT/AMAC/01/001"
+            assert saved.json()["role"] == "voter"
+            assert tc.get("/auth/me", headers=headers).json()["polling_unit_code"] == "FCT/AMAC/01/001"
+
+            from uuid import UUID
+
+            with Session(engine) as check_s:
+                db_user = check_s.get(UserAccount, UUID(user_id))
+                assert db_user is not None
+                assert db_user.polling_unit_code == "FCT/AMAC/01/001"
+
+            # Empty body rejected
+            assert tc.patch("/auth/me", headers=headers, json={}).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_email_otp_send_verify_errors_and_rate_limit(
+    client: TestClient, fake_supabase: FakeSupabaseClient
+) -> None:
+    email = "otp.voter@pollsentry.ng"
+
+    # Send 6-digit code
+    sent = client.post("/auth/email-code/send", json={"email": email})
+    assert sent.status_code == 200
+    assert sent.json()["ok"] is True
+    issued_code = fake_supabase.auth.otp_by_email[email]["code"]
+    assert len(issued_code) == 6 and issued_code.isdigit()
+
+    # Non-6-digit payload rejected by validation
+    bad_fmt = client.post(
+        "/auth/email-code/verify", json={"email": email, "code": "abc"}
+    )
+    assert bad_fmt.status_code == 422
+
+    # Wrong code -> INVALID_CODE
+    wrong = client.post(
+        "/auth/email-code/verify", json={"email": email, "code": "000000"}
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["code"] == "INVALID_CODE"
+
+    # Expired code -> CODE_EXPIRED
+    fake_supabase.auth.otp_by_email[email]["expired"] = True
+    expired = client.post(
+        "/auth/email-code/verify", json={"email": email, "code": issued_code}
+    )
+    assert expired.status_code == 400
+    assert expired.json()["code"] == "CODE_EXPIRED"
+
+    # Resend generates fresh code and succeeds
+    resent = client.post("/auth/email-code/send", json={"email": email})
+    assert resent.status_code == 200
+    fresh_code = fake_supabase.auth.otp_by_email[email]["code"]
+
+    ok = client.post(
+        "/auth/email-code/verify", json={"email": email, "code": fresh_code}
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["user"]["email"] == email
+    assert body["user"]["role"] == "voter"
+    me = client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"}
+    )
+    assert me.status_code == 200
+
+    # Verify endpoint rate limit triggers on excessive attempts (5/minute)
+    for _ in range(2):
+        client.post(
+            "/auth/email-code/verify", json={"email": email, "code": "999999"}
+        )
+    limited = client.post(
+        "/auth/email-code/verify", json={"email": email, "code": "999999"}
+    )
+    assert limited.status_code == 429
+    assert limited.json()["code"] == "RATE_LIMIT_EXCEEDED"

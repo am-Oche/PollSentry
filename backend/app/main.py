@@ -7,6 +7,7 @@ import uvicorn
 from bh_fastapi_audit import AuditConfig, AuditMiddleware, ChainState, JsonlFileSink
 from fastapi import FastAPI, Request
 from fastapi.concurrency import asynccontextmanager
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -103,10 +104,11 @@ app.add_middleware(
     config=create_audit_middleware_config(),
 )
 
-if settings.all_cors_origins:
+if settings.all_cors_origins or settings.BACKEND_CORS_ORIGIN_REGEX:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.all_cors_origins,
+        allow_origin_regex=settings.BACKEND_CORS_ORIGIN_REGEX or None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -144,7 +146,7 @@ async def validation_error_handler(
         message="Request validation failed.",
         details={"errors": exc.errors()},
     )
-    return JSONResponse(status_code=422, content=body.model_dump())
+    return JSONResponse(status_code=422, content=jsonable_encoder(body.model_dump()))
 
 
 app.include_router(api_router, prefix=settings.API_V1_STR)

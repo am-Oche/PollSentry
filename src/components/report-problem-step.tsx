@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   getAvailablePictogramLanguages,
   PICKER_UI_STRINGS,
@@ -10,21 +10,23 @@ import { Check } from 'lucide-react'
 import type { ProblemCategory, Severity } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useLanguage } from '@/context/language-provider'
-import { CategoryIcon } from '@/components/category-icon'
-import { PillPicker } from '@/components/pill-picker'
+import { CATEGORY_TINT, CategoryIcon } from '@/components/category-icon'
+import { LanguageSelect } from '@/components/language-select'
 
 const CHOICE =
-  'ps-pick rounded-3xl border text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
+  'rounded-lg border text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
 const choiceLook = (on: boolean) =>
   on
-    ? 'border-primary bg-primary text-primary-foreground'
-    : 'glass bg-card hover:bg-muted'
+    ? 'border-primary bg-secondary text-secondary-foreground shadow-[inset_0_0_0_1px_var(--primary)]'
+    : 'border-input bg-card hover:bg-accent'
 
 interface ReportProblemStepProps {
   category: ProblemCategory | null
   severity: Severity | null
   onCategory: (category: ProblemCategory) => void
   onSeverity: (severity: Severity) => void
+  /** After the picture, bring the second question into view */
+  showNext?: boolean
 }
 
 /** Pictures with words in 5 languages. Nothing is chosen for the person. */
@@ -33,8 +35,10 @@ export function ReportProblemStep({
   severity,
   onCategory,
   onSeverity,
+  showNext = true,
 }: ReportProblemStepProps) {
   const { lang } = useLanguage()
+  const severityRef = useRef<HTMLDivElement | null>(null)
   // A language with any missing word is not in this list
   const langs = getAvailablePictogramLanguages()
   const [chosenLang, setChosenLang] = useState<PickerLang | null>(null)
@@ -43,24 +47,26 @@ export function ReportProblemStep({
   const ui = PICKER_UI_STRINGS[pickerLang] ?? PICKER_UI_STRINGS.en!
 
   return (
-    <div lang={pickerLang} className='space-y-7'>
-      <div className='space-y-3'>
-        <PillPicker
-          label={ui.pickerLabel}
-          testId='pictogram-lang'
-          value={pickerLang}
-          onChange={setChosenLang}
-          options={langs.map((code) => ({
-            value: code,
-            label: PICKER_UI_STRINGS[code]!.label,
-          }))}
-        />
-        <p className='text-sm text-muted-foreground'>{ui.draftNote}</p>
+    <div lang={pickerLang} className='space-y-8'>
+      <div className='space-y-4'>
+        <div data-tour-keeps-playing className='max-w-xs space-y-2'>
+          <LanguageSelect
+            label={ui.pickerLabel}
+            testId='pictogram-lang'
+            value={pickerLang}
+            onChange={setChosenLang}
+            options={langs.map((code) => ({
+              value: code,
+              label: PICKER_UI_STRINGS[code]!.label,
+            }))}
+          />
+          <p className='text-sm text-muted-foreground'>{ui.draftNote}</p>
+        </div>
         <p>{ui.categoryHint}</p>
         <div
           role='group'
           aria-label={ui.categoryHeading}
-          className='grid grid-cols-2 gap-3 sm:grid-cols-3'
+          className='grid grid-cols-2 gap-2 sm:grid-cols-3'
         >
           {PICTOGRAM_CATEGORIES.map((item) => {
             const words = item.translations[pickerLang]
@@ -72,29 +78,42 @@ export function ReportProblemStep({
                 type='button'
                 data-testid={`pictogram-${item.category}`}
                 aria-pressed={selected}
-                onClick={() => onCategory(item.category)}
+                onClick={() => {
+                  onCategory(item.category)
+                  if (showNext && !severity) {
+                    const still = matchMedia('(prefers-reduced-motion: reduce)')
+                    severityRef.current?.scrollIntoView({
+                      behavior: still.matches ? 'auto' : 'smooth',
+                      block: 'nearest',
+                    })
+                  }
+                }}
                 className={cn(
                   CHOICE,
                   choiceLook(selected),
-                  'relative flex min-h-36 flex-col items-start gap-3 p-4'
+                  'relative flex min-h-28 flex-col items-start gap-2 p-3'
                 )}
               >
-                <span aria-hidden className='ps-pick-icon'>
-                  <CategoryIcon category={item.category} className='size-8' />
+                <span
+                  className={cn(
+                    'flex size-10 items-center justify-center rounded-lg',
+                    selected
+                      ? 'bg-primary text-primary-foreground'
+                      : CATEGORY_TINT[item.category]
+                  )}
+                >
+                  <CategoryIcon category={item.category} className='size-6' />
                 </span>
                 {selected && (
-                  <Check
-                    aria-hidden
-                    className='absolute top-4 right-4 size-6'
-                  />
+                  <Check aria-hidden className='absolute end-3 top-3 size-5' />
                 )}
                 <span>
-                  <span className='block leading-tight font-bold'>
+                  <span className='block leading-snug font-semibold'>
                     {words.shortLabel}
                   </span>
                   <span
                     className={cn(
-                      'mt-1 block text-sm leading-snug',
+                      'mt-1 block text-sm',
                       !selected && 'text-muted-foreground'
                     )}
                   >
@@ -107,12 +126,13 @@ export function ReportProblemStep({
         </div>
       </div>
 
-      <div className='space-y-3'>
+      {/* The margin keeps it clear of the bar with Back and Next */}
+      <div ref={severityRef} className='scroll-mb-28 space-y-3'>
         <h3 className='text-lg font-bold'>{ui.severityHeading}</h3>
         <div
           role='group'
           aria-label={ui.severityHeading}
-          className='grid grid-cols-2 gap-2.5 sm:grid-cols-4'
+          className='grid grid-cols-2 gap-2 sm:grid-cols-4'
         >
           {SEVERITY_SCALE.map((item) => {
             const word = item.translations[pickerLang]
@@ -128,7 +148,7 @@ export function ReportProblemStep({
                 className={cn(
                   CHOICE,
                   choiceLook(selected),
-                  'flex min-h-16 items-center justify-between gap-2 px-4 py-3 font-semibold'
+                  'flex min-h-14 items-center justify-between gap-2 px-3 py-2 font-semibold'
                 )}
               >
                 {word}

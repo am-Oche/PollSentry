@@ -108,14 +108,14 @@ export function ObserverCheckIn() {
   }
 
   return (
-    <div className='max-w-2xl space-y-5' data-testid='observer-checkin-card'>
-      <div className='rounded-4xl p-5 wallet'>
-        <p className='text-sm font-semibold opacity-90'>
+    <div className='max-w-xl space-y-6' data-testid='observer-checkin-card'>
+      <section>
+        <h2 className='text-sm font-semibold text-muted-foreground'>
           {t('You are now', 'Where you dey now')}
-        </p>
+        </h2>
         <p
           data-testid={active ? 'active-checkin-badge' : undefined}
-          className='mt-1 text-2xl leading-tight font-bold'
+          className='mt-1 text-lg leading-snug font-bold'
         >
           {active
             ? t(
@@ -124,7 +124,7 @@ export function ObserverCheckIn() {
               )
             : t('Not checked in', 'You never check in')}
         </p>
-        <p className='mt-1 text-sm opacity-90'>
+        <p className='mt-1 text-sm text-muted-foreground'>
           {t(
             'Voters see only that an observer is there. They never see who.',
             'Voters go only see say observer dey there. Dem no go see who.'
@@ -135,7 +135,7 @@ export function ObserverCheckIn() {
             type='button'
             variant='outline'
             data-testid='observer-checkout-button'
-            className='mt-4 border-transparent bg-white text-[#084730] hover:bg-white/90 hover:text-[#084730]'
+            className='mt-4'
             disabled={checkOut.isPending}
             onClick={() => checkOut.mutate()}
           >
@@ -143,9 +143,9 @@ export function ObserverCheckIn() {
             {t('Check out', 'Check out')}
           </Button>
         )}
-      </div>
+      </section>
 
-      <div className='space-y-4 rounded-3xl border glass bg-card p-4 sm:p-5'>
+      <div className='space-y-4 border-t pt-6'>
         <div className='space-y-2'>
           <Label htmlFor='checkin-unit'>
             {t('Which polling unit are you at?', 'Which polling unit you dey?')}
@@ -193,11 +193,8 @@ export function ObserverCheckIn() {
           size='lg'
           className='w-full'
           data-testid='observer-checkin-button'
-          disabled={
-            !unitCode ||
-            checkIn.isPending ||
-            active?.polling_unit_code === unitCode
-          }
+          disabled={!unitCode || active?.polling_unit_code === unitCode}
+          busy={checkIn.isPending}
           onClick={() => checkIn.mutate()}
         >
           <MapPinCheck />
@@ -214,11 +211,11 @@ export function ObserverCheckIn() {
       </div>
 
       {history.length > 0 && (
-        <section aria-labelledby='checkin-history'>
+        <section aria-labelledby='checkin-history' className='border-t pt-6'>
           <h3 id='checkin-history' className='text-lg font-bold'>
             {t('Your check-ins', 'Your check-ins')}
           </h3>
-          <ul className='mt-2 divide-y rounded-3xl border glass bg-card px-4'>
+          <ul className='mt-2 divide-y'>
             {history.slice(0, 4).map((entry) => (
               <li key={entry.id} className='py-3'>
                 <p className='font-semibold'>{entry.polling_unit_name}</p>

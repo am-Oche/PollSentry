@@ -1,17 +1,16 @@
 import { Link } from '@tanstack/react-router'
-import { ShieldCheck } from 'lucide-react'
+import { Shield } from '@/components/layout/shield'
 
 export function BrandLink({ to = '/' }: { to?: '/' | '/home' }) {
   return (
     <Link
       to={to}
-      className='inline-flex min-h-12 min-w-12 shrink-0 items-center gap-1.5 rounded-full text-base font-bold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:gap-2 sm:text-lg'
+      aria-label='PollSentry'
+      className='inline-flex min-h-12 min-w-12 shrink-0 items-center gap-2 rounded-lg text-lg font-bold tracking-[-0.03em] outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
     >
-      {/* Very narrow phones keep the name and drop the picture */}
-      <span className='hidden size-8 items-center justify-center rounded-xl bg-primary text-primary-foreground min-[380px]:flex sm:size-9'>
-        <ShieldCheck aria-hidden className='size-5' />
-      </span>
-      PollSentry
+      <Shield className='size-7 text-[#0b5d3b] dark:text-[#0e7a4c]' />
+      {/* Very narrow phones keep only the shield */}
+      <span className='max-[359px]:hidden'>PollSentry</span>
     </Link>
   )
 }

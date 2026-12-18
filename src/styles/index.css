@@ -1,5 +1,9 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/800.css';
+@import '@fontsource-variable/inter/wght.css';
 @import './theme.css';
 
 @custom-variant dark (&:is(.dark *));
@@ -11,39 +15,24 @@
     scrollbar-color: var(--border) transparent;
   }
   html {
-    @apply overflow-x-hidden bg-background font-inter;
-    /* Single-storey a: easier to read, and closer to handwriting */
-    font-feature-settings: 'cv11';
+    @apply overflow-x-hidden bg-background font-vietnam;
+  }
+  /* Be Vietnam Pro has no ɓ ɗ ƙ ṣ ṅ. One font for the whole word is easier to read. */
+  :lang(ha),
+  :lang(yo),
+  :lang(ig) {
+    @apply font-inter;
   }
   body {
     @apply min-h-svh w-full text-foreground;
   }
-
-  /* Soft green and yellow light behind the glass: clear shapes, so you can see
-     that the cards are see-through. No image, no motion. */
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(
-        clamp(11rem, 26vw, 24rem) 34rem at 66% -3rem,
-        var(--glow-green),
-        transparent 72%
-      ),
-      radial-gradient(
-        clamp(13rem, 26vw, 26rem) 24rem at 2% 34%,
-        var(--glow-sun),
-        transparent 72%
-      ),
-      radial-gradient(
-        clamp(13rem, 30vw, 30rem) 26rem at 102% 62%,
-        var(--glow-lime),
-        transparent 72%
-      ),
-      linear-gradient(to top, var(--glow-floor), transparent 46%);
+  /* Headings are tight and heavy, words to read are open and light */
+  h1,
+  h2 {
+    letter-spacing: -0.022em;
+  }
+  h3 {
+    letter-spacing: -0.012em;
   }
 
   /* Override Radix scroll locking for sticky headers */
@@ -72,93 +61,81 @@
   padding-inline: 2rem;
 }
 
-/* Glass card: see-through fill (bg-card), soft light across it, real blur behind,
-   a bright edge with a highlight on top, and a soft green shadow so it floats. */
-@utility glass {
-  border-color: var(--glass-edge);
-  background-image: var(--glass-sheen);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    var(--glass-shadow);
-  -webkit-backdrop-filter: blur(16px) saturate(1.5);
-  backdrop-filter: blur(16px) saturate(1.5);
-  @media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
-    border-color: var(--input);
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+/* One object on the page: white, a thin line, no shadow. Rows inside use divide-y. */
+@utility panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+/* The line where a ticket is torn off: dashes, and a small bite on each side */
+@utility ps-tear {
+  position: relative;
+  border-top: 2px dashed var(--border);
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -9px;
+    width: 9px;
+    height: 16px;
+    border: 1px solid var(--border);
+    background: var(--background);
+  }
+  &::before {
+    left: -1px;
+    border-left: 0;
+    border-radius: 0 8px 8px 0;
+  }
+  &::after {
+    right: -1px;
+    border-right: 0;
+    border-radius: 8px 0 0 8px;
   }
 }
 
-/* Glass bar: top, side and bottom bars. Content slides under them, so more blur. */
-@utility glass-bar {
-  border: 1px solid var(--glass-edge);
+/* A colour from one side of the screen to the other, behind one part of a page */
+@utility band-deep {
+  border-image: linear-gradient(170deg, #0b5d3b, var(--deep) 70%) fill 0 //
+    0 100vw;
+}
+@utility band {
+  border-image: conic-gradient(var(--band, var(--surface-muted)) 0 0) fill 0 //
+    0 100vw;
+}
+
+/* Anything that lies over the map or the page: sheet, menu, map button */
+@utility floating {
+  border: 1px solid var(--border);
   background: var(--popover);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    var(--glass-shadow);
-  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    background: var(--glass-bar);
-    -webkit-backdrop-filter: blur(22px) saturate(1.7);
-    backdrop-filter: blur(22px) saturate(1.7);
-  }
-  @media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
-    border-color: var(--input);
-    background: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  color: var(--popover-foreground);
+  box-shadow: var(--float);
 }
 
-/* Glass sheet: lies over the map or over reading text, so it is less see-through */
-@utility glass-sheet {
-  border: 1px solid var(--glass-edge);
-  background: var(--popover);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    var(--glass-shadow);
-  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    background: var(--glass-sheet);
-    -webkit-backdrop-filter: blur(22px) saturate(1.6);
-    backdrop-filter: blur(22px) saturate(1.6);
-  }
-  @media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
-    background: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+/* The app answers the finger at once. Rows are wide, so they move less. */
+@utility press {
+  transition-property: scale, background-color, border-color, color;
+  transition-duration: var(--t-press);
+  transition-timing-function: var(--ease-out);
+  @media (prefers-reduced-motion: no-preference) {
+    &:active:not(:disabled) {
+      scale: 0.97;
+    }
   }
 }
-
-/* The one deep green card on a screen, like the card in a wallet. Text is white. */
-@utility wallet {
-  border: 1px solid rgb(255 255 255 / 24%);
-  background:
-    radial-gradient(
-      20rem 13rem at 100% 0%,
-      rgb(242 183 5 / 30%),
-      transparent 70%
-    ),
-    linear-gradient(
-      115deg,
-      transparent 42%,
-      rgb(255 255 255 / 9%) 42.3%,
-      rgb(255 255 255 / 2%) 66%,
-      transparent 66.3%
-    ),
-    linear-gradient(150deg, #0c6a45, #084730 58%, #06382a);
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 34%),
-    0 26px 50px -22px rgb(6 56 42 / 75%);
-}
-
-/* Round frosted button or icon holder on top of a glass card */
-@utility glass-chip {
-  border: 1px solid var(--glass-edge);
-  background: var(--popover);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    0 8px 18px -10px rgb(11 70 45 / 45%);
+@utility press-row {
+  transition-property: scale, background-color, border-color;
+  transition-duration: var(--t-press);
+  transition-timing-function: var(--ease-out);
+  &:active {
+    background-color: var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:active {
+      scale: 0.99;
+    }
+  }
 }
 
 @utility no-scrollbar {
@@ -171,19 +148,27 @@
   scrollbar-width: none; /* Firefox */
 }
 
-@utility faded-bottom {
-  @apply after:pointer-events-none after:absolute after:inset-s-0 after:bottom-0 after:hidden after:h-32 after:w-full after:rounded-b-2xl after:bg-[linear-gradient(180deg,transparent_10%,var(--background)_70%)] md:after:block;
-}
-
-/* Big headline. The line height leaves room for Yoruba and Igbo marks. */
+/* Big headline, English and Pidgin only. Yoruba and Igbo marks need more room. */
 @utility text-display {
-  letter-spacing: -0.03em;
-  line-height: 1.18;
+  letter-spacing: -0.035em;
+  line-height: 1.06;
+}
+/* A polling unit code, as on the voter card: even numbers, and 0 is never an O */
+@utility unit-code {
+  font-family: var(--font-inter);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: 0.02em;
+  color: var(--slate-text);
 }
 
 /* Map: normal map colours. Dark mode turns the same tiles dark, not green. */
 .ps-map {
   background: #e8e6e0;
+}
+/* Both names: Leaflet brings its own font */
+.ps-map.leaflet-container {
   font-family: inherit;
 }
 .dark .ps-map {
@@ -196,8 +181,8 @@
 .ps-map.leaflet-container .leaflet-bar {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 1rem;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  border-radius: 0.5rem;
+  box-shadow: var(--float);
 }
 .ps-map.leaflet-container .leaflet-bar a {
   width: 48px;
@@ -211,24 +196,21 @@
 .ps-map.leaflet-container .leaflet-bar a.leaflet-disabled {
   color: var(--input);
 }
-.ps-map .leaflet-tooltip {
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--popover);
-  color: var(--popover-foreground);
-  font-size: 13px;
+/* Where the top bar and the bottom sheet end, so map buttons and the map credit
+   stay visible. Set by LeafletMap. */
+.ps-map .leaflet-top {
+  top: var(--map-top, 0);
 }
-.ps-map .leaflet-tooltip::before {
-  display: none;
+.ps-map .leaflet-bottom {
+  bottom: var(--map-bottom, 0);
 }
-
-/* Pin: a drop with the number inside and the word under it */
+/* Pin: a drop with the picture inside. Only the chosen pin shows its word. */
 /* Both names: Leaflet's own style would put the pin beside its polling unit */
 .ps-pin.leaflet-marker-icon {
   display: flex;
   flex-direction: column;
   align-items: center;
-  border-radius: 1rem;
+  border-radius: 0.5rem;
 }
 .ps-pin:focus-visible {
   outline: 3px solid var(--ring);
@@ -239,23 +221,50 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border: 2px solid #fff;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--pin-edge, #fff);
   border-radius: 50% 50% 50% 4px;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
-  font-size: 17px;
-  font-weight: 800;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
+  font-size: 16px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   transform: rotate(-45deg);
+}
+/* Nobody has confirmed it: a broken edge and no movement */
+.ps-pin[data-state='open'] .ps-pin-dot {
+  border-style: dashed;
+}
+/* All-Clear: a still green tick. The place stays on the map. */
+.ps-pin-tick {
+  position: absolute;
+  top: -5px;
+  left: 2px;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: var(--pin-good);
+}
+.ps-pin-tick::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 .ps-pin-dot > * {
   transform: rotate(45deg);
 }
 .ps-pin-dot svg {
   display: block;
-  width: 25px;
-  height: 25px;
+  width: 20px;
+  height: 20px;
 }
 /* Steady, slow ring: "a confirmed problem is here". Behind the pin, never taps. */
 .ps-pin-pulse {
@@ -263,15 +272,14 @@
   top: 0;
   left: 50%;
   z-index: -1;
-  width: 42px;
-  height: 42px;
-  margin-left: -21px;
-  border: 6px solid var(--pulse);
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  border: 4px solid var(--pulse);
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--pulse) 45%, transparent);
-  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 50%);
+  background: color-mix(in srgb, var(--pulse) 35%, transparent);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
   opacity: 0;
-  will-change: transform, opacity;
   pointer-events: none;
 }
 .dark .ps-pin-pulse {
@@ -284,113 +292,125 @@
 }
 @keyframes ps-heartbeat {
   0% {
-    opacity: 1;
+    opacity: 0.7;
     transform: scale(0.95);
   }
-  40% {
-    opacity: 0.75;
-    transform: scale(1.6);
-  }
-  80%,
+  70%,
   100% {
     opacity: 0;
-    transform: scale(1.95);
+    transform: scale(1.8);
   }
 }
 .ps-pin-count {
   position: absolute;
   top: -5px;
-  right: 1px;
-  min-width: 21px;
-  padding: 0 5px;
-  border: 2px solid #111;
+  right: 2px;
+  min-width: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--pin-unit);
   border-radius: 9999px;
-  background: #fff;
-  color: #111;
+  background: var(--pin-text);
+  color: var(--pin-unit);
   font-size: 12px;
-  font-weight: 800;
-  line-height: 17px;
+  font-weight: 700;
+  line-height: 18px;
   text-align: center;
 }
 .ps-pin-word {
-  margin-top: 11px;
-  padding: 1px 7px;
-  border: 1px solid rgb(0 0 0 / 25%);
-  border-radius: 9999px;
-  background: #fff;
-  color: #111;
+  margin-top: 10px;
+  padding: 2px 8px;
+  border-radius: 0.5rem;
+  background: var(--pin-unit);
+  color: var(--pin-text);
   font-size: 12px;
   font-weight: 700;
-  line-height: 17px;
+  line-height: 18px;
   white-space: nowrap;
 }
 .ps-pin-selected .ps-pin-dot {
   box-shadow:
-    0 0 0 4px #111,
-    0 2px 6px rgb(0 0 0 / 45%);
-}
-.ps-pin-selected .ps-pin-word {
-  background: #111;
-  color: #fff;
-}
-.dark .ps-pin-selected .ps-pin-dot {
-  box-shadow: 0 0 0 4px var(--sun);
+    0 0 0 3px var(--sun),
+    0 0 0 5px var(--pin-unit);
 }
 
-/* Picture choices: a ring, a tick and a solid fill show the choice without any motion */
-.ps-pick[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 3px var(--sun),
-    0 12px 30px -10px rgb(11 107 69 / 55%);
+/* Where this phone is. Blue, because green means confirmed. */
+.ps-here.leaflet-marker-icon {
+  border: 3px solid #fff;
+  border-radius: 9999px;
+  background: var(--river);
+  box-shadow: 0 0 0 1px var(--pin-unit);
 }
-.ps-pick-icon {
+/* How sure the phone is. The person is somewhere inside this circle. */
+.ps-here-around {
+  fill: var(--river);
+  fill-opacity: 0.12;
+  stroke: var(--river);
+  stroke-opacity: 0.5;
+  stroke-width: 1;
+}
+/* How far, in the middle of the guide line */
+.ps-guide-far.leaflet-marker-icon {
+  display: grid;
+  place-content: center;
+  border: 2px solid var(--pin-unit);
+  border-radius: 0.5rem;
+  background: var(--sun);
+  color: var(--sun-foreground);
+  font-family: var(--font-inter);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* From this phone to my own polling unit. Straight, because it is not a road. */
+.ps-guide,
+.ps-guide-edge {
+  fill: none;
+  stroke: var(--sun);
+  stroke-width: 5;
+  stroke-dasharray: 12 7;
+  stroke-linecap: butt;
+}
+.ps-guide-edge {
+  stroke: var(--pin-unit);
+  stroke-width: 8;
+  stroke-opacity: 0.8;
+  stroke-dasharray: none;
+}
+
+/* Several places too close together at this zoom. A tap zooms in. */
+.ps-cluster.leaflet-marker-icon {
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 1.1rem;
-  background: var(--secondary);
-  color: var(--brand);
+  border: 4px solid var(--cluster-edge);
+  border-radius: 9999px;
+  background: var(--pin-text);
+  box-shadow:
+    0 0 0 1px var(--pin-unit),
+    0 1px 4px rgb(0 0 0 / 40%);
+  color: var(--pin-unit);
+  font-size: 16px;
+  font-weight: 700;
 }
-.ps-pick[aria-pressed='true'] .ps-pick-icon {
-  background: var(--sun);
-  color: #14201a;
+/* What is inside the group, so a confirmed problem is never hidden in a number */
+.ps-cluster-word {
+  /* Above: the pin of a place just below would cover it */
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  padding: 2px 8px;
+  border-radius: 0.5rem;
+  background: var(--pin-unit);
+  color: var(--pin-text);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  transform: translateX(-50%);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .ps-pick,
-  .ps-pick-icon {
-    transition:
-      transform 180ms ease-out,
-      background-color 180ms ease-out,
-      box-shadow 180ms ease-out;
-  }
-  .ps-pick[aria-pressed='true'] {
-    transform: scale(1.025);
-  }
-  .ps-pick:active {
-    transform: scale(0.98);
-  }
-  .ps-pick[aria-pressed='true'] .ps-pick-icon {
-    animation: ps-pop 420ms ease-out;
-  }
-  @media (hover: hover) {
-    .ps-pick:hover .ps-pick-icon {
-      transform: translateY(-3px) rotate(-4deg);
-    }
-  }
-}
-@keyframes ps-pop {
-  0% {
-    transform: scale(0.82);
-  }
-  55% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
-  }
+.ps-cluster:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /* While the guide is talking, pop-up messages would cover what it shows */
@@ -411,8 +431,7 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   border: 3px solid var(--sun);
   box-shadow:
     0 0 0 1.5px rgb(16 36 26 / 70%),
-    inset 0 0 0 1px rgb(16 36 26 / 45%),
-    0 0 26px 2px rgb(242 183 5 / 55%);
+    inset 0 0 0 1px rgb(16 36 26 / 45%);
   transition: opacity 200ms ease-out;
 }
 .ps-hand {
@@ -453,8 +472,174 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   }
 }
 
+/* Pages and new lines. Nothing here holds a transform after it ends: a fixed bar
+   inside a page would lose its place. */
+.ps-fade {
+  animation: ps-fade var(--t-fast) var(--ease-out);
+}
+.ps-spin {
+  animation: ps-spin 0.8s linear infinite;
+}
+/* A quick answer needs no grey lines. They come only after a short wait. */
+.ps-late {
+  animation: ps-fade var(--t-fast) var(--ease-out) 300ms backwards;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ps-page {
+    animation: ps-rise 220ms var(--ease-out);
+  }
+  .ps-forward {
+    animation: ps-forward var(--t-standard) var(--ease-out);
+  }
+  .ps-back {
+    animation: ps-back var(--t-standard) var(--ease-out);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  *,
+  .ps-page,
+  .ps-forward,
+  .ps-back {
+    animation: ps-fade var(--t-fast) var(--ease-out);
+  }
+}
+@keyframes ps-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ps-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes ps-forward {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+@keyframes ps-back {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+@keyframes ps-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes ps-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Windows and sheets come in calmly and leave faster than they came */
+[data-slot][data-state='open'] {
+  animation-timing-function: var(--ease-out);
+}
+[data-slot][data-state='closed'] {
+  animation-duration: var(--t-exit);
+  animation-timing-function: var(--ease-in);
+}
+
+/* One step of a report. Waiting: a broken ring. Done: the ring closes, fills, and a
+   tick is drawn. These are transitions, so they run only when the step really changes. */
+.ps-mark {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  font-weight: 600;
+}
+.ps-mark > * {
+  grid-area: 1 / 1;
+}
+.ps-mark svg {
+  width: 100%;
+  height: 100%;
+}
+.ps-mark-ring {
+  fill: var(--card);
+  stroke: var(--input);
+  stroke-width: 1.5;
+}
+.ps-mark[data-state='now'] .ps-mark-ring {
+  stroke: var(--primary);
+  stroke-width: 2.5;
+  stroke-dasharray: 5.6 3.5;
+}
+.ps-mark-fill {
+  fill: var(--primary);
+  opacity: 0;
+  transform: scale(0.6);
+  transform-origin: center;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+.ps-mark-tick {
+  fill: none;
+  stroke: var(--primary-foreground);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset 200ms var(--ease-out) 180ms;
+}
+.ps-mark[data-state='done'] .ps-mark-fill {
+  opacity: 1;
+  transform: none;
+}
+.ps-mark[data-state='done'] .ps-mark-tick {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.ps-mark-in {
+  z-index: 1;
+  transition: opacity 120ms var(--ease-out);
+}
+.ps-mark[data-state='done'] .ps-mark-in {
+  opacity: 0;
+}
+.ps-grow {
+  transform: scale(var(--grow-x, 1), var(--grow-y, 1));
+  transform-origin: 0 0;
+  transition: transform var(--t-standard) var(--ease-in-out);
+}
+
+/* A new alert: the bell swings once, only when the number goes up */
+@media (prefers-reduced-motion: no-preference) {
+  .ps-ring {
+    animation: ps-ring 400ms var(--ease-out);
+    transform-origin: 50% 10%;
+  }
+}
+@keyframes ps-ring {
+  25% {
+    transform: rotate(12deg);
+  }
+  60% {
+    transform: rotate(-8deg);
+  }
+}
+
+/* The gate between one report and an alert. It lifts only for a second person. */
+.ps-gate-bar {
+  transform-origin: 6px 50%;
+  transition: transform 400ms var(--ease-out);
+}
+[data-open='true'] .ps-gate-bar {
+  transform: rotate(-72deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Short fades and the waiting circle stay: they tell a person something */
+  *:not(.ps-fade, .ps-late, .ps-page, .ps-forward, .ps-back, .ps-spin),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
@@ -469,10 +654,10 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   overflow: hidden;
 }
 .CollapsibleContent[data-state='open'] {
-  animation: slideDown 300ms ease-out;
+  animation: slideDown var(--t-standard) var(--ease-out);
 }
 .CollapsibleContent[data-state='closed'] {
-  animation: slideUp 300ms ease-out;
+  animation: slideUp var(--t-exit) var(--ease-in);
 }
 
 @keyframes slideDown {
@@ -498,10 +683,10 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   appearance: none;
   display: grid;
   place-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
   flex-shrink: 0;
-  border: 2px solid var(--muted-foreground);
+  border: 2px solid var(--input);
   border-radius: 0.5rem;
   background: var(--popover);
 }
@@ -511,8 +696,8 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
 }
 .ps-check:checked::after {
   content: '';
-  width: 0.45rem;
-  height: 0.9rem;
+  width: 0.4rem;
+  height: 0.8rem;
   margin-top: -0.2rem;
   border: solid var(--primary-foreground);
   border-width: 0 3px 3px 0;
@@ -528,7 +713,7 @@ body:has([data-testid='demo-tour'][data-playing='true']) [data-sonner-toaster] {
   appearance: none;
   display: block;
   width: 100%;
-  height: 0.75rem;
+  height: 0.25rem;
   overflow: hidden;
   border: 0;
   border-radius: 999px;

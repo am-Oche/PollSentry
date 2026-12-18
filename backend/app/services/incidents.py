@@ -98,11 +98,16 @@ def group_reports_into_incidents(
 
     report_ids = [r.id for r in reports]
     conf_rows = session.exec(
-        select(Confirmation.report_id, func.count(col(Confirmation.id)))
+        select(
+            Confirmation.report_id,
+            func.count(col(Confirmation.id)),
+            func.min(col(Confirmation.created_at)),
+        )
         .where(col(Confirmation.report_id).in_(report_ids))
         .group_by(Confirmation.report_id)
     ).all()
     conf_counts = {row[0]: int(row[1]) for row in conf_rows}
+    conf_first_at = {row[0]: row[2] for row in conf_rows if row[2] is not None}
 
     nc_rows = session.exec(
         select(NoticeCheck)
@@ -168,6 +173,14 @@ def group_reports_into_incidents(
 
         confirmed_count = sum(conf_counts.get(r.id, 0) for r in cluster)
         danger_level = compute_danger_level(confirmed_count)
+        cluster_confirmed_times = [
+            conf_first_at[r.id] for r in cluster if r.id in conf_first_at
+        ]
+        confirmed_at = (
+            min(cluster_confirmed_times, key=_as_utc)
+            if cluster_confirmed_times
+            else None
+        )
 
         distinct_witnesses: set[UUID] = set()
         for r in cluster:
@@ -224,6 +237,7 @@ def group_reports_into_incidents(
                 for r in cluster
                 if r.id in cleared_at
             ),
+            confirmed_at=confirmed_at,
             first_reported_at=first_rep.created_at,
             last_reported_at=last_rep.created_at,
         )

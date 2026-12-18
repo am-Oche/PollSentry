@@ -18,10 +18,8 @@ import {
   getPollingUnits,
   type IncidentSummary,
 } from '@/lib/api'
-import { plainError } from '@/lib/plain-error'
 import { useLanguage } from '@/context/language-provider'
 import { useSession } from '@/hooks/use-session'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -34,11 +32,12 @@ import {
 import { AllGoodList } from '@/components/all-good'
 import { DangerBadge } from '@/components/danger-badge'
 import { DataTableColumnHeader } from '@/components/data-table'
+import { LoadingRows, LoadProblem } from '@/components/load-problem'
 
 function OpenReport({ incident }: { incident: IncidentSummary }) {
   const { t } = useLanguage()
   return (
-    <Button asChild variant='outline' className='max-md:w-full'>
+    <Button asChild variant='ghost' className='-ms-3 px-3 text-brand'>
       <Link to='/confirm' search={{ report: incident.primary_report_id }}>
         {t('Open report', 'Open report')}
         <ArrowRight />
@@ -95,6 +94,7 @@ export function ObserverDashboard() {
         header: header(t('Danger', 'Danger')),
         cell: ({ row }) => (
           <DangerBadge
+            wordOnly
             level={row.original.danger_level}
             data-testid='dashboard-danger-level'
           />
@@ -104,9 +104,9 @@ export function ObserverDashboard() {
         accessorKey: 'report_count',
         header: header(t('Reports', 'Reports')),
         cell: ({ row }) => (
-          <Badge variant='secondary' data-testid='dashboard-report-count'>
+          <span data-testid='dashboard-report-count'>
             {formatReportCount(row.original.report_count, lang)}
-          </Badge>
+          </span>
         ),
       },
       {
@@ -135,56 +135,58 @@ export function ObserverDashboard() {
   const rows = table.getRowModel().rows
 
   return (
-    <div className='space-y-4' data-testid='observer-dashboard'>
+    <div className='space-y-6' data-testid='observer-dashboard'>
       <p className='text-muted-foreground'>
         {t(
           'Reports about the same problem at the same polling unit are counted together.',
           'Report wey talk the same wahala for the same polling unit, we count am together.'
         )}
       </p>
+      {incidentsQuery.isPending && <LoadingRows rows={4} />}
       {incidentsQuery.isError && (
-        <p role='alert' className='rounded-3xl border border-destructive p-4'>
-          {plainError(incidentsQuery.error, t)}
-        </p>
+        <LoadProblem
+          error={incidentsQuery.error}
+          busy={incidentsQuery.isFetching}
+          onRetry={() => void incidentsQuery.refetch()}
+        />
       )}
       {incidentsQuery.isSuccess && !rows.length && (
-        <p>{t('No reports yet.', 'No report yet.')}</p>
+        <p className='border-y py-5'>
+          {t(
+            'No report yet. That does not mean every place is safe.',
+            'No report yet. E no mean say everywhere safe.'
+          )}
+        </p>
       )}
 
       {rows.length > 0 && (
         <>
-          {/* Phone: cards */}
-          <ul className='space-y-3 md:hidden'>
+          {/* Phone: summary rows */}
+          <ul className='divide-y border-y md:hidden'>
             {rows.map(({ original: inc }) => (
-              <li
-                key={inc.incident_key}
-                className='space-y-3 rounded-3xl border glass bg-card p-4'
-              >
-                <div>
-                  <p className='text-lg leading-snug font-bold'>
-                    {inc.polling_unit_name}
-                  </p>
-                  <p className='text-muted-foreground'>
-                    {t(
-                      CATEGORY_WORDS[inc.category].en,
-                      CATEGORY_WORDS[inc.category].pcm
-                    )}
-                  </p>
-                </div>
-                <div className='flex flex-wrap gap-2'>
+              <li key={inc.incident_key} className='py-4'>
+                <div className='flex items-start justify-between gap-3'>
+                  <div className='min-w-0'>
+                    <p className='font-semibold break-words'>
+                      {inc.polling_unit_name}
+                    </p>
+                    <p className='text-sm text-muted-foreground'>
+                      {t(
+                        CATEGORY_WORDS[inc.category].en,
+                        CATEGORY_WORDS[inc.category].pcm
+                      )}
+                    </p>
+                  </div>
                   <DangerBadge
                     level={inc.danger_level}
                     data-testid='dashboard-danger-level'
                   />
-                  <Badge
-                    variant='secondary'
-                    data-testid='dashboard-report-count'
-                  >
-                    {formatReportCount(inc.report_count, lang)}
-                  </Badge>
                 </div>
-                <p className='text-sm text-muted-foreground'>
-                  {t('Confirmed', 'Don confirm')}: {inc.confirmed_count} ·{' '}
+                <p className='mt-1 text-sm text-muted-foreground'>
+                  <span data-testid='dashboard-report-count'>
+                    {formatReportCount(inc.report_count, lang)}
+                  </span>{' '}
+                  · {t('Confirmed', 'Don confirm')}: {inc.confirmed_count} ·{' '}
                   {formatWitnessLabel(inc.witness_count, lang)}
                 </p>
                 <OpenReport incident={inc} />
@@ -193,7 +195,7 @@ export function ObserverDashboard() {
           </ul>
 
           {/* Laptop: table */}
-          <div className='hidden overflow-hidden rounded-3xl border glass bg-card md:block'>
+          <div className='hidden overflow-x-auto rounded-xl border bg-card md:block'>
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((group) => (

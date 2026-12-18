@@ -22,7 +22,7 @@ export function PasswordInput({
     <div className={cn('relative', className)}>
       <input
         type={showPassword ? 'text' : 'password'}
-        className='flex h-12 w-full rounded-2xl border border-input bg-card py-1 ps-4 pe-13 text-base shadow-xs transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50'
+        className='flex h-12 w-full rounded-lg border border-input bg-card py-1 ps-3 pe-13 text-base transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50'
         ref={ref}
         disabled={disabled}
         {...props}

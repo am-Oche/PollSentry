@@ -3,7 +3,7 @@ import { Moon, Sun } from 'lucide-react'
 import { useLanguage } from '@/context/language-provider'
 import { useTheme } from '@/context/theme-provider'
 import { Button } from '@/components/ui/button'
-import { PillPicker } from '@/components/pill-picker'
+import { Segmented } from '@/components/segmented'
 
 /** One tap: light or dark */
 export function ThemeSwitch({ className }: { className?: string }) {
@@ -14,7 +14,7 @@ export function ThemeSwitch({ className }: { className?: string }) {
   useEffect(() => {
     document
       .querySelector("meta[name='theme-color']")
-      ?.setAttribute('content', dark ? '#0a110d' : '#faf9f6')
+      ?.setAttribute('content', dark ? '#101512' : '#fafaf7')
   }, [dark])
 
   return (
@@ -40,7 +40,7 @@ export function ThemePicker() {
   const { resolvedTheme, setTheme } = useTheme()
   const { t } = useLanguage()
   return (
-    <PillPicker
+    <Segmented
       label={t('Screen colour', 'Screen colour')}
       testId='theme'
       value={resolvedTheme}
@@ -49,7 +49,6 @@ export function ThemePicker() {
         { value: 'light', label: t('Light', 'Light') },
         { value: 'dark', label: t('Dark', 'Dark') },
       ]}
-      className='grid grid-cols-2'
     />
   )
 }

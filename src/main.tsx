@@ -15,7 +15,12 @@ const queryClient = new QueryClient({
     queries: {
       retry: false,
       staleTime: 5 * 1000,
+      // Without internet, fail at once and say so. The default waits in silence.
+      networkMode: 'always',
+      refetchOnReconnect: true,
     },
+    // Never keep a save and send it later without the person knowing
+    mutations: { networkMode: 'always' },
   },
 })
 
@@ -36,6 +41,27 @@ declare module '@tanstack/react-router' {
     router: typeof router
   }
 }
+
+// The first page is on the screen: the splash goes at once, never held back
+const unwatch = router.subscribe('onRendered', () => {
+  unwatch()
+  const splash = document.getElementById('splash')
+  splash?.classList.add('ready')
+  setTimeout(() => splash?.remove(), 160)
+})
+
+// iPhones show the pressed look of a button only when the page listens for touches
+document.addEventListener('touchstart', () => {}, { passive: true })
+
+// Load the other pages' code early. If the network drops later, a tap on the
+// menu still opens the page and its own "no internet" message.
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    for (const route of Object.values(router.routesById)) {
+      router.loadRouteChunk(route)?.catch(() => {})
+    }
+  }, 2000)
+})
 
 const rootElement = document.getElementById('root')!
 if (!rootElement.innerHTML) {

@@ -1,17 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Copy, KeyRound, Link2, Undo2 } from 'lucide-react'
+import { Copy, Link2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ApiError, withdrawReport, type FollowStatus } from '@/lib/api'
 import { useLanguage } from '@/context/language-provider'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -90,43 +83,40 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
         : null
 
   return (
-    <Card data-testid='withdraw-card'>
-      <CardHeader className='pb-2'>
-        <CardTitle className='flex items-center gap-2 text-xl'>
-          <KeyRound aria-hidden className='size-5 text-brand' />
+    <section data-testid='withdraw-card' className='space-y-3'>
+      <div>
+        <h2 className='text-lg font-bold'>
           {t('Withdraw a report', 'Withdraw report')}
-        </CardTitle>
+        </h2>
         {!withdrawn && !locked && (
-          <CardDescription>
+          <p className='text-sm text-muted-foreground'>
             {t(
               'You can withdraw only before an observer confirms. The report is then hidden from everyone.',
               'You fit withdraw only before observer confirm am. After dat, nobody go see the report again.'
             )}
-          </CardDescription>
+          </p>
         )}
-      </CardHeader>
-      <CardContent className='space-y-3' aria-live='polite'>
+      </div>
+      <div className='space-y-3' aria-live='polite'>
         {withdrawn ? (
-          <p data-testid='withdraw-done' className='text-sm font-medium'>
+          <p data-testid='withdraw-done'>
             {t(
               'Withdrawn. Nobody can see this report any more.',
               'You don withdraw am. Nobody fit see dis report again.'
             )}
           </p>
         ) : locked ? (
-          <p data-testid='withdraw-locked' className='text-sm font-medium'>
-            {errorText({ code: locked })}
-          </p>
+          <p data-testid='withdraw-locked'>{errorText({ code: locked })}</p>
         ) : (
           <>
             {linkCode ? (
               <>
-                <p className='text-sm font-medium'>
+                <p className='text-sm font-semibold'>
                   {t('Your private withdraw code', 'Your secret withdraw code')}
                 </p>
                 <p
                   data-testid='withdraw-code'
-                  className='rounded-2xl border-2 border-dashed border-sun bg-card p-3 text-center font-mono text-lg font-bold tracking-wide'
+                  className='rounded-lg bg-amber-soft p-3 text-center font-mono text-lg font-bold break-all'
                 >
                   {linkCode}
                 </p>
@@ -140,21 +130,19 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
                   <Button
                     type='button'
                     variant='outline'
-                    className='h-12'
                     data-testid='withdraw-copy-code'
                     onClick={() => copy(linkCode)}
                   >
-                    <Copy className='size-4' />
+                    <Copy />
                     {t('Copy code', 'Copy code')}
                   </Button>
                   <Button
                     type='button'
                     variant='outline'
-                    className='h-12'
                     data-testid='withdraw-copy-link'
                     onClick={() => copy(window.location.href)}
                   >
-                    <Link2 className='size-4' />
+                    <Link2 />
                     {t('Copy link', 'Copy link')}
                   </Button>
                 </div>
@@ -174,7 +162,7 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
                   autoCapitalize='characters'
                   spellCheck={false}
                   maxLength={64}
-                  className='h-12 font-mono'
+                  className='font-mono'
                 />
               </div>
             )}
@@ -182,7 +170,7 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
               <p
                 data-testid='withdraw-error'
                 role='alert'
-                className='text-sm font-medium text-destructive'
+                className='text-sm font-semibold text-destructive'
               >
                 {errorText(mutation.error)}
               </p>
@@ -190,12 +178,12 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
             <Button
               type='button'
               variant='outline'
-              className='h-12 w-full'
+              className='w-full'
               data-testid='withdraw-button'
               disabled={!code || mutation.isPending}
               onClick={() => setAskOpen(true)}
             >
-              <Undo2 className='size-4' />
+              <Undo2 />
               {t('Withdraw this report', 'Withdraw dis report')}
             </Button>
             <ConfirmDialog
@@ -215,7 +203,7 @@ export function WithdrawReport({ linkCode = '', status }: WithdrawReportProps) {
             />
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }

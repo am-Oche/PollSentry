@@ -5,18 +5,21 @@ import { ROLE_WORDS } from '@/data/labels'
 import {
   CheckCircle2,
   ChevronRight,
-  CircleUser,
   FlaskConical,
   HelpCircle,
   LayoutDashboard,
   LogOut,
+  MapPin,
   MapPinCheck,
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
+import { useMyUnitStore } from '@/stores/my-unit-store'
+import { useReportDraftStore } from '@/stores/report-draft-store'
 import { updateMyName } from '@/lib/api'
+import { pendingEmail } from '@/lib/pending-email'
 import { plainError } from '@/lib/plain-error'
 import { useLanguage } from '@/context/language-provider'
 import { useDemoControls } from '@/hooks/use-demo-controls'
@@ -26,6 +29,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Facts } from '@/components/facts'
+import { ApiStatus } from '@/components/layout/api-status'
 import { LangSwitch } from '@/components/layout/lang-switch'
 import { MyReports } from '@/components/my-reports'
 import { ObserverAccess } from '@/components/observer-access'
@@ -40,14 +45,14 @@ export const Route = createFileRoute('/profile')({
   component: ProfileScreen,
 })
 
-const PANEL = 'overflow-hidden glass rounded-3xl border bg-card'
+const PANEL = 'divide-y'
 const ROW =
-  'flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left font-semibold outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
+  'flex min-h-14 w-full items-center gap-3 py-3 text-start outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset'
 
 function RowText({ icon: Icon, name }: { icon: LucideIcon; name: string }) {
   return (
     <>
-      <Icon aria-hidden className='size-5 shrink-0 text-brand' />
+      <Icon aria-hidden className='size-5 shrink-0 text-muted-foreground' />
       <span className='flex-1'>{name}</span>
       <ChevronRight aria-hidden className='size-5 text-muted-foreground' />
     </>
@@ -62,7 +67,7 @@ function MoreLinks() {
     <nav
       aria-label={t('More', 'More')}
       data-testid='profile-links'
-      className={`${PANEL} divide-y`}
+      className={PANEL}
     >
       {role === 'observer' && (
         <>
@@ -90,6 +95,12 @@ function MoreLinks() {
           <RowText icon={LayoutDashboard} name={t('Dashboard', 'Dashboard')} />
         </Link>
       )}
+      <Link to='/home' search={{ find: true }} className={ROW}>
+        <RowText
+          icon={MapPin}
+          name={t('Find a polling unit', 'Find polling unit')}
+        />
+      </Link>
       <Link to='/help' className={ROW}>
         <RowText
           icon={HelpCircle}
@@ -107,13 +118,9 @@ function ProfileTabContent() {
 
   if (!user) {
     return (
-      <div className='space-y-6'>
-        <section className='rounded-3xl border glass bg-card p-5 text-center'>
-          <CircleUser
-            aria-hidden
-            className='mx-auto size-14 text-muted-foreground'
-          />
-          <h2 className='mt-2 text-xl font-bold'>
+      <div className='space-y-8'>
+        <section>
+          <h2 className='text-lg font-bold'>
             {t('You are not signed in', 'You never login')}
           </h2>
           <p className='mt-1 text-muted-foreground'>
@@ -122,7 +129,7 @@ function ProfileTabContent() {
               'You need account only to report or confirm.'
             )}
           </p>
-          <div className='mt-4 grid grid-cols-2 gap-3'>
+          <div className='mt-4 flex gap-3 max-sm:[&>*]:flex-1'>
             <Button asChild>
               <Link to='/sign-in'>{t('Sign in', 'Login')}</Link>
             </Button>
@@ -138,7 +145,15 @@ function ProfileTabContent() {
 
   const facts = [
     [t('Name', 'Name'), user.full_name || t('Not added', 'You never add am')],
-    [t('Email', 'Email'), user.email],
+    [
+      t('Email', 'Email'),
+      pendingEmail.is(user.email)
+        ? t(
+            `${user.email}. Not confirmed yet: we ask for the code the next time you sign in.`,
+            `${user.email}. E never confirm: we go ask for the code next time you login.`
+          )
+        : user.email,
+    ],
     [t('Role', 'Role'), t(ROLE_WORDS[user.role].en, ROLE_WORDS[user.role].pcm)],
     [
       t('Polling unit', 'Polling unit'),
@@ -149,15 +164,11 @@ function ProfileTabContent() {
   ]
 
   return (
-    <div className='space-y-6'>
-      <dl data-testid='profile-facts' className={`${PANEL} divide-y px-4`}>
-        {facts.map(([name, value]) => (
-          <div key={name} className='py-3'>
-            <dt className='text-sm text-muted-foreground'>{name}</dt>
-            <dd className='font-semibold break-words'>{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <div className='space-y-8'>
+      <Facts
+        data-testid='profile-facts'
+        items={facts.map(([name, value]) => ({ name, value }))}
+      />
       <p className='text-sm text-muted-foreground'>
         {t(
           'Only you can see this page. Voters never see your name or email.',
@@ -215,7 +226,7 @@ function NameForm() {
         onChange={(e) => setName(e.target.value)}
       />
       {save.isError && (
-        <p role='alert' className='font-medium text-destructive'>
+        <p role='alert' className='font-semibold text-destructive'>
           {plainError(save.error, t)}
         </p>
       )}
@@ -243,15 +254,20 @@ function SettingsTabContent() {
 
   function signOut() {
     reset()
+    // The next person on this phone must not see an unfinished report
+    useReportDraftStore.getState().clear('real')
+    useMyUnitStore.getState().choose(false, null)
     queryClient.clear()
     toast.success(t('You are signed out.', 'You don logout.'))
   }
 
   return (
-    <div className='space-y-6'>
-      <section className='space-y-3 rounded-3xl border glass bg-card p-4'>
-        <h2 className='font-bold'>{t('App language', 'App language')}</h2>
-        <LangSwitch full />
+    <div className='space-y-8'>
+      <section className='space-y-3'>
+        <h2 className='text-lg font-bold'>
+          {t('App language', 'App language')}
+        </h2>
+        <LangSwitch />
         <p className='text-sm text-muted-foreground'>
           {t(
             'Alerts, voter help and report pictures also have Hausa, Yoruba and Igbo. Change them on those pages.',
@@ -260,19 +276,23 @@ function SettingsTabContent() {
         </p>
       </section>
 
-      <section className='space-y-3 rounded-3xl border glass bg-card p-4'>
-        <h2 className='font-bold'>{t('Screen colour', 'Screen colour')}</h2>
+      <section className='space-y-3'>
+        <h2 className='text-lg font-bold'>
+          {t('Screen colour', 'Screen colour')}
+        </h2>
         <ThemePicker />
       </section>
 
       {user && (
-        <section className='space-y-3 rounded-3xl border glass bg-card p-4'>
-          <h2 className='font-bold'>{t('Change name', 'Change name')}</h2>
+        <section className='space-y-3'>
+          <h2 className='text-lg font-bold'>
+            {t('Change name', 'Change name')}
+          </h2>
           <NameForm key={user.id} />
         </section>
       )}
 
-      <section className={`${PANEL} divide-y`}>
+      <section className={PANEL}>
         <button
           type='button'
           data-testid='settings-demo'
@@ -302,9 +322,12 @@ function SettingsTabContent() {
       </section>
       <p className='text-sm text-muted-foreground'>
         {t(
-          'You cannot change your email, role or polling unit here yet.',
-          'You never fit change your email, role or polling unit here.'
+          'You cannot change your email or role here yet.',
+          'You never fit change your email or role here.'
         )}
+      </p>
+      <p className='text-sm text-muted-foreground'>
+        <ApiStatus />
       </p>
     </div>
   )
@@ -317,7 +340,7 @@ function ProfileScreen() {
 
   return (
     <div className='mx-auto max-w-2xl space-y-5'>
-      <PageHeading title={t('Profile', 'Profile')} />
+      <PageHeading title={t('More', 'More')} />
       <Tabs
         value={tab}
         onValueChange={(value) =>
@@ -327,16 +350,16 @@ function ProfileScreen() {
           })
         }
       >
-        <TabsList className='grid w-full grid-cols-2'>
+        <TabsList>
           <TabsTrigger value='profile'>{t('Profile', 'Profile')}</TabsTrigger>
           <TabsTrigger value='settings'>
             {t('Settings', 'Settings')}
           </TabsTrigger>
         </TabsList>
-        <TabsContent value='profile' className='pt-4'>
+        <TabsContent value='profile' className='pt-6'>
           <ProfileTabContent />
         </TabsContent>
-        <TabsContent value='settings' className='pt-4'>
+        <TabsContent value='settings' className='pt-6'>
           <SettingsTabContent />
         </TabsContent>
       </Tabs>

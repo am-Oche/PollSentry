@@ -22,6 +22,9 @@ def ensure_user_row(session: Session, user: UserOut) -> UUID:
             )
         )
         session.flush()
+    elif existing.polling_unit_code != user.polling_unit_code:
+        existing.polling_unit_code = user.polling_unit_code
+        session.flush()
     return uid
 
 

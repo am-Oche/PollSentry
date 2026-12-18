@@ -276,7 +276,7 @@ export const TOUR_STEPS: TourStep[] = [
         optional: true,
       },
       { at: 0.4, find: '[data-testid=admin-totals]', asAdmin: true },
-      { at: 0.66, find: 'main table tbody tr' },
+      { at: 0.66, find: 'main [data-testid=admin-row]' },
     ],
   },
 ]

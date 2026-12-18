@@ -77,6 +77,7 @@ def test_alert_gating_and_public_get_alerts(step7_env: TestClient) -> None:
         },
     ).json()["report"]
     report_id = rep["id"]
+    assert rep["confirmed_at"] is None
 
     # 2. Voter cannot trigger alert (403 ROLE_NOT_ALLOWED)
     voter_alert = step7_env.post(
@@ -100,6 +101,15 @@ def test_alert_gating_and_public_get_alerts(step7_env: TestClient) -> None:
         headers={"Authorization": f"Bearer {obs_tok}"},
     )
     assert conf.status_code == 200
+    expected_confirmed_at = conf.json()["confirmation"]["created_at"]
+    assert step7_env.get("/incidents").json()["items"][0]["confirmed_at"] == expected_confirmed_at
+    assert (
+        step7_env.get(
+            f"/reports/{report_id}/status",
+            headers={"Authorization": f"Bearer {voter_tok}"},
+        ).json()["confirmed_at"]
+        == expected_confirmed_at
+    )
 
     before_nc = step7_env.post(
         f"/reports/{report_id}/alert",
@@ -140,6 +150,7 @@ def test_alert_gating_and_public_get_alerts(step7_env: TestClient) -> None:
     assert pcm_data["lang"] == "pcm"
     assert pcm_data["total"] == 1
     item = pcm_data["items"][0]
+    assert item["confirmed_at"] == expected_confirmed_at
     assert "Abeg, for Wuse II Primary School" in item["text"]
     assert item["audio_url"] is None
     assert "reporter_id" not in item
@@ -165,3 +176,20 @@ def test_alert_gating_and_public_get_alerts(step7_env: TestClient) -> None:
     # Audit log ends with ALERT_SENT
     detail = step7_env.get(f"/reports/{report_id}").json()
     assert detail["audit_log"][-1]["action"] == "ALERT_SENT"
+
+
+def test_violence_alert_wording_does_not_tell_voters_to_vote() -> None:
+    from app.services.alerts import build_alert_translations
+
+    translations = build_alert_translations(
+        "Wuse II Primary School", "violence_intimidation"
+    )
+    for lang, text in translations.model_dump().items():
+        lowered = text.lower()
+        assert "go vote" not in lowered, f"{lang} unexpectedly tells voters to vote"
+        assert "proceed to vote" not in lowered, f"{lang} unexpectedly tells voters to vote"
+        assert "dibo" not in lowered, f"{lang} unexpectedly tells voters to vote"
+        assert "kuri'a" not in lowered, f"{lang} unexpectedly tells voters to vote"
+        assert "tuo votu" not in lowered, f"{lang} unexpectedly tells voters to vote"
+        assert "all-clear" in lowered, f"{lang} missing All-Clear guidance"
+        assert "wuse ii primary school" in lowered

@@ -119,6 +119,11 @@ components:
         - SUSPECT_ALREADY_UNBLURRED
         - NO_BLURRED_FACES
         - INVALID_FACE_INDEX
+        - INVALID_CODE
+        - CODE_EXPIRED
+        - OTP_SEND_FAILED
+        - OTP_VERIFY_FAILED
+        - PROFILE_UPDATE_FAILED
         - RATE_LIMIT_EXCEEDED
         - VALIDATION_ERROR
 
@@ -224,12 +229,18 @@ components:
 
     UpdateMeRequest:
       type: object
-      required: [full_name]
+      description: Provide full_name, polling_unit_code (or null to clear), or both.
       properties:
         full_name:
           type: string
+          nullable: true
           minLength: 2
           maxLength: 80
+        polling_unit_code:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 64
 
     LoginRequest:
       type: object
@@ -253,6 +264,39 @@ components:
           example: bearer
         user:
           $ref: "#/components/schemas/User"
+
+    EmailCodeSendRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    EmailCodeSendResponse:
+      type: object
+      required: [ok, email, message]
+      properties:
+        ok:
+          type: boolean
+          default: true
+        email:
+          type: string
+          format: email
+        message:
+          type: string
+
+    EmailCodeVerifyRequest:
+      type: object
+      required: [email, code]
+      properties:
+        email:
+          type: string
+          format: email
+        code:
+          type: string
+          pattern: "^\\d{6}$"
+          example: "123456"
 
     PollingUnit:
       type: object
@@ -525,6 +569,11 @@ components:
         notice_check_status:
           type: string
           enum: [not_run, matched, unverified]
+        confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the first observer confirmation, or null while unconfirmed.
         created_at:
           type: string
           format: date-time
@@ -668,6 +717,11 @@ components:
         has_all_clear:
           type: boolean
           default: false
+        confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the first observer confirmation across this incident, or null while unconfirmed.
         first_reported_at:
           type: string
           format: date-time
@@ -807,6 +861,11 @@ components:
         is_demo:
           type: boolean
           default: false
+        confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the first observer confirmation, or null while unconfirmed.
         created_at:
           type: string
           format: date-time
@@ -1245,6 +1304,11 @@ components:
           description: Grouped observer confirmation count for this incident.
         danger_level:
           $ref: "#/components/schemas/DangerLevel"
+        confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the first observer confirmation, or null if unavailable.
         created_at:
           type: string
           format: date-time
@@ -1586,6 +1650,74 @@ paths:
                 code: INVALID_CREDENTIALS
                 message: Invalid email or password.
 
+  /auth/email-code/send:
+    post:
+      tags: [Auth]
+      summary: Send or resend a 6-digit email OTP verification code via Supabase Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailCodeSendRequest"
+      responses:
+        "200":
+          description: Verification code sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailCodeSendResponse"
+        "429":
+          description: Too many code requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Email delivery provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/email-code/verify:
+    post:
+      tags: [Auth]
+      summary: Verify a 6-digit email OTP code via Supabase Auth and return a session JWT
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailCodeVerifyRequest"
+      responses:
+        "200":
+          description: Email code verified and JWT issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Wrong or expired 6-digit code (`INVALID_CODE` or `CODE_EXPIRED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many verification attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Auth verification provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /auth/observer-request:
     post:
       tags: [Auth]
@@ -1636,7 +1768,7 @@ paths:
                 message: Authentication required.
     patch:
       tags: [Auth]
-      summary: Change your own display name (role, email and polling unit cannot change here)
+      summary: Change your own display name or saved polling unit (role and email cannot change here)
       security:
         - BearerAuth: []
       requestBody:
@@ -1654,6 +1786,18 @@ paths:
                 $ref: "#/components/schemas/User"
         "401":
           description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Polling unit code not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Invalid profile fields (empty body or invalid name/unit)
           content:
             application/json:
               schema:

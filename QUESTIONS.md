@@ -75,3 +75,41 @@ Found while comparing `AGENTS.md`, `docs/pollsentry-master-prompt.md`, and `docs
 - **Questions:**
   1. **Answered (13 Dec 2026): observers need team approval.** Voter sign up stays open. Added on request: `POST /auth/observer-request`, `GET /admin/observers`, `PATCH /admin/observers/{user_id}/access`, and `403 SAME_PERSON_FORBIDDEN` when the reporter's second account (same mailbox or same phone) acts on their report. Team admins now see the name and email of people who ask. Still open: a person with two emails **and** two phones cannot be caught by the app, so the team must know each observer. How will the team check who a person is?
   2. An All-Clear must come from someone other than the reporter, but the observer who confirmed may also send it. Should it need a third person?
+
+## 15. Font licence for the phone redesign (15 Dec 2026)
+- **`AGENTS.md` §5:** only MIT / Apache / BSD dependencies.
+- **Redesign plan:** self-host Be Vietnam Pro. Its licence is the SIL Open Font License (OFL-1.1). It is free to use and self-host, but it is not on the list. Inter, the font in use now, is also OFL.
+- **Answered (15 Dec 2026): yes, fonts may use OFL-1.1.** Be Vietnam Pro and Inter are now served by the app itself, so the app no longer asks Google for fonts.
+- Be Vietnam Pro has no ɓ ɗ ƙ (Hausa), ṣ (Yoruba) or ṅ (Igbo). Text in those three languages therefore uses Inter. English and Pidgin use Be Vietnam Pro.
+
+## 16. Backend needs found in the web app redesign (15 Dec 2026)
+The frontend does not fake any of these. Each needs a backend decision first.
+- **Unread alerts on every device:** "New" and "Unread" are kept on this phone only. A second phone shows the same alert as new.
+- **Push notifications:** a person sees a new alert only when the app is open.
+- **Time of confirmation:** `GET /alerts` and `GET /incidents` do not return when the observer confirmed, so "How we know this" shows only the report time and the alert time.
+- **"I could not verify this":** an observer can confirm or reject. There is no way to save "I went, but I could not tell".
+- **Safe offline sending:** a report is never queued and sent later. That needs a server key that stops the same report arriving twice.
+
+## 17. Found while adding motion and freshness (16 Dec 2026)
+- **The app now asks again every 30 seconds** (Home, Alerts, My Report, and the menu counts) while it is open and in front. Before, nothing changed until a person moved or tapped. The page says "Updated 14:32 WAT", not "Live". **Question:** is that fine for the free server on a busy day, or should it be 60 seconds? It is one number: `REFRESH_MS` in `src/hooks/use-now.ts`.
+- **Time of confirmation** (see 16) is still missing from the two public lists. The public timeline shows "Confirmed" with no time, and the activity list has no "confirmed" line. Observers do see the time.
+- **The alert text says "Go vote, or wait for INEC official" for every problem**, also for violence. The brief asks for stay-away words there. The server writes that text, so the frontend did not change it.
+
+## 18. Found while adding colours, the unit card and the guide line (16 Dec 2026)
+- **Email code at sign up needs the backend.** `POST /auth/signup` makes the account and signs the person in at once. There is no address to check a code or send a new one. The screen is ready (`src/components/email-code-step.tsx`, with tests) but no page uses it. It needs: a "check code" and a "send again" address, the codes `INVALID_CODE` and `CODE_EXPIRED`, a limit on tries, and a tested mail sender in Supabase.
+- **The server cannot save a new polling unit.** "Yes, this is my unit" is kept on this phone only. It needs `polling_unit_code` in `PATCH /auth/me`.
+- **Confirmed pins keep the colour of their danger word.** One design note asked for green. Green already means "All good here" and All-Clear, so a green pin on a fight could look safe. **Question:** is that fine?
+- **A confirmed fight can still be "Low"**, because the danger word only counts confirmations. The app then hides the way there and says "keep your distance", but the tag says Low. **Question:** should violence start at a higher word?
+- **Polling unit places** come from our seed list. Has somebody checked each one on a map?
+
+## 19. Found while joining sign up, the email code and the saved unit (16 Dec 2026)
+The backend work in `78cc37f` answers these parts of 16, 17 and 18: the email code addresses, `polling_unit_code` in `PATCH /auth/me`, `confirmed_at`, and the violence alert words. The frontend now uses them. These points are still open:
+- **The live server may be older than this branch.** When checked on 16 Dec 2026, the Railway server did not have the new addresses. They were tested only against a stand-in server. Deploy the backend first, then the frontend.
+- **The server does not enforce the email code.** `POST /auth/signup` marks the email as confirmed at once, so sign in never says "email not confirmed". The app remembers an unconfirmed email on that phone only. On another phone the person gets in with no code. **Question:** should sign in refuse an account until the code is used?
+- **`POST /auth/email-code/send` can create accounts.** It uses `should_create_user: True`, so an unknown email gets an account with no password. `False` looks safer.
+- **Supabase must send the 6 numbers.** The email template needs the code itself, not only a link, and a tested mail sender. Nobody has seen a real email arrive yet.
+- **If the server cannot send the code**, the person can "Go on, confirm email later". This shows only when sending fails. **Question:** is that fine, or should sign up stop there?
+- **Polling units have no ward name**, only a ward number inside the code. The seeded codes (like `FCT/AMAC/01/001`) may not look like the number on a voter card.
+- **The server cannot save a person's language.** It stays on the phone.
+- **Words:** the landing page says "Report an incident". Inside the app it is still "Report a problem". **Question:** should both be the same?
+- **New Pidgin words are a draft** until a native speaker checks them.

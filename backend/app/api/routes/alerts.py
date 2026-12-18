@@ -122,6 +122,7 @@ def build_public_alert_feed(
             report_count=report_count,
             confirmed_count=confirmed_count,
             danger_level=danger_level,
+            confirmed_at=inc.confirmed_at if inc else None,
             created_at=ts,
         )
         prev = grouped_entries.get(dedup_key)
@@ -157,6 +158,7 @@ def build_public_alert_feed(
             report_count=report_count,
             confirmed_count=confirmed_count,
             danger_level=danger_level,
+            confirmed_at=inc.confirmed_at if inc else None,
             created_at=ts,
         )
         prev = grouped_entries.get(dedup_key)

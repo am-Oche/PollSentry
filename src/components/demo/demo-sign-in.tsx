@@ -11,10 +11,7 @@ import { Label } from '@/components/ui/label'
 export function DemoSignIn({ onDone }: { onDone: () => void }) {
   const { t } = useLanguage()
   return (
-    <div
-      data-testid='demo-sign-in'
-      className='space-y-4 rounded-4xl border glass bg-card p-5'
-    >
+    <div data-testid='demo-sign-in' className='space-y-4'>
       <div>
         <h2 className='text-2xl font-bold'>{t('Sign in', 'Login')}</h2>
         <p className='text-sm text-muted-foreground'>
