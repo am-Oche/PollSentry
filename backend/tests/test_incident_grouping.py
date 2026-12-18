@@ -128,8 +128,12 @@ def test_duplicate_reports_group_by_unit_category_window_and_api_danger_level(
         == 200
     )
 
-    # Verify grouping: 2 incidents (the 5 recent grouped into 1 + the 4h-old one)
-    inc_res = client.get("/incidents")
+    # Public view hides unconfirmed reports; observer queue still groups them:
+    # 2 incidents (the 5 recent grouped into 1 + the 4h-old one)
+    assert client.get("/incidents").json()["total"] == 0
+    inc_res = client.get(
+        "/incidents", headers={"Authorization": f"Bearer {obs_tok}"}
+    )
     assert inc_res.status_code == 200
     assert inc_res.json()["total"] == 2
     cluster = inc_res.json()["items"][0]
@@ -187,14 +191,17 @@ def test_duplicate_reports_group_by_unit_category_window_and_api_danger_level(
             ).status_code
             == 200
         )
+        # Public cluster contains only the reports confirmed so far; the
+        # remaining unconfirmed duplicates must not inflate it.
         cur = next(
             i
             for i in client.get("/incidents").json()["items"]
-            if i["polling_unit_code"] == "FCT/AMAC/01/001" and i["report_count"] == 5
+            if i["polling_unit_code"] == "FCT/AMAC/01/001"
         )
+        assert cur["report_count"] == idx + 1
         assert cur["confirmed_count"] == idx + 1
         assert cur["danger_level"] == level_word
-        assert cur["witness_count"] == 2  # stays separate!
+        assert cur["witness_count"] == min(idx + 1, 2)  # stays separate!
 
     # Publish alert on TWO of the grouped reports -> GET /alerts collapses them into ONE card!
     assert (
@@ -216,7 +223,7 @@ def test_duplicate_reports_group_by_unit_category_window_and_api_danger_level(
     assert alerts_res.status_code == 200
     assert alerts_res.json()["total"] == 1
     alert_item = alerts_res.json()["items"][0]
-    assert alert_item["report_count"] == 5
+    assert alert_item["report_count"] == 4  # 5th duplicate is still unconfirmed
     assert alert_item["confirmed_count"] == 4
     assert alert_item["danger_level"] == "Critical"
     assert alert_item["witness_count"] == 2
@@ -246,8 +253,15 @@ def test_duplicate_reports_group_by_unit_category_window_and_api_danger_level(
     assert wuse_inc["report_count"] == 2
     assert wuse_inc["danger_level"] == "Unconfirmed"
 
-    # Real incidents unchanged (still 3: 5-report Wuse II cluster, 4h-old Wuse II report, Garki other)
-    assert client.get("/incidents").json()["total"] == 3
+    # Real public incidents: only the confirmed Wuse II cluster. The observer
+    # queue still sees all 3 (Wuse II cluster, 4h-old report, Garki other).
+    assert client.get("/incidents").json()["total"] == 1
+    assert (
+        client.get(
+            "/incidents", headers={"Authorization": f"Bearer {obs_tok}"}
+        ).json()["total"]
+        == 3
+    )
 
     # Reset Demo clears grouped duplicate back to 1
     assert client.post("/demo/reset").status_code == 200
@@ -288,6 +302,11 @@ def test_new_report_after_all_clear_opens_the_incident_again(
     assert client.get("/incidents").json()["items"][0]["has_all_clear"] is True
 
     report()
+    # The new report is unconfirmed, so publicly the incident stays cleared
+    # with only the confirmed report; the observer queue sees it reopen.
     incident = client.get("/incidents").json()["items"][0]
-    assert incident["report_count"] == 2
-    assert incident["has_all_clear"] is False
+    assert incident["report_count"] == 1
+    assert incident["has_all_clear"] is True
+    observer_incident = client.get("/incidents", headers=obs).json()["items"][0]
+    assert observer_incident["report_count"] == 2
+    assert observer_incident["has_all_clear"] is False

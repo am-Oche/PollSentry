@@ -25,9 +25,8 @@ async def list_incidents(
     polling_unit_code: str | None = None,
 ) -> IncidentListResponse:
     """List reports grouped into incidents by polling unit + category + close time window."""
-    include_original = bool(
-        current_user and current_user.role in ("observer", "admin")
-    )
+    privileged = bool(current_user and current_user.role in ("observer", "admin"))
+    include_original = privileged
     viewer_id = UUID(current_user.id) if current_user else None
     items, _ = group_reports_into_incidents(
         session,
@@ -39,5 +38,6 @@ async def list_incidents(
         category=category,
         lga=lga,
         polling_unit_code=polling_unit_code,
+        confirmed_only=not privileged,
     )
     return IncidentListResponse(items=items, total=len(items))

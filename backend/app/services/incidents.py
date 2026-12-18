@@ -70,6 +70,7 @@ def group_reports_into_incidents(
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    confirmed_only: bool = False,
 ) -> tuple[list[IncidentSummary], dict[UUID, IncidentSummary]]:
     """Group duplicate reports by polling_unit_code + category + close time window."""
     stmt = (
@@ -79,7 +80,11 @@ def group_reports_into_incidents(
     )
     if is_demo:
         stmt = stmt.where(col(Report.demo_cleared_at).is_(None))
-    if status in ("rejected", "rejection_pending_review"):
+    if confirmed_only:
+        # Public view: filter at report level so an unconfirmed duplicate cannot
+        # supply text/media or inflate counts for a confirmed cluster.
+        stmt = stmt.where(col(Report.status).in_(["confirmed", "alerted"]))
+    elif status in ("rejected", "rejection_pending_review"):
         stmt = stmt.where(Report.status == status)
     else:
         stmt = stmt.where(

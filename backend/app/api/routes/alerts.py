@@ -86,6 +86,7 @@ def build_public_alert_feed(
         viewer_id=viewer_id,
         lga=lga,
         polling_unit_code=polling_unit_code,
+        confirmed_only=not is_demo,
     )
 
     # Collapse duplicate Alerts or All-Clears belonging to the same grouped incident

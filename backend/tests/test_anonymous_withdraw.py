@@ -98,8 +98,8 @@ def test_anonymous_reporter_hidden_from_everyone(
         assert detail["report"]["voice_url"] is None
         assert detail["report"]["video_url"] is None
         assert [m["file_type"] for m in detail["media"]] == ["photo"]
-        incident = client.get("/incidents", headers=viewer).json()["items"][0]
-        assert incident["voice_url"] is None
+        # Unconfirmed: not in the public incident feed at all
+        assert client.get("/incidents", headers=viewer).json()["total"] == 0
     detail = client.get(base, headers=_auth(observer)).json()
     assert detail["report"]["voice_url"] and len(detail["media"]) == 3
 
