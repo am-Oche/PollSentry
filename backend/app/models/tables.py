@@ -72,6 +72,26 @@ class Report(SQLModel, table=True):
     # Anonymous: reporter_id is kept only to stop self-confirmation, never returned by the API.
     is_anonymous: bool = Field(default=False)
     withdraw_code_hash: str | None = Field(default=None, index=True, max_length=64)
+    matched_report_id: uuid.UUID | None = Field(
+        default=None,
+        foreign_key="reports.id",
+        nullable=True,
+        index=True,
+        ondelete="SET NULL",
+    )
+    recheck_status: str = Field(default="none", max_length=32)  # none | still_active | could_not_verify | resolved
+    recheck_count: int = Field(default=0)
+    last_rechecked_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    correction_status: str = Field(default="none", max_length=32)  # none | corrected
+    correction_count: int = Field(default=0)
+    last_corrected_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    last_correction_reason: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
     is_demo: bool = Field(default=False, index=True)
     demo_cleared_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
@@ -345,4 +365,91 @@ class RejectionReview(SQLModel, table=True):
     )
     reviewed_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+
+
+class IdempotencyRecord(SQLModel, table=True):
+    """15. idempotency_keys — persists offline retry keys to prevent duplicate mutations."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint(
+            "scope",
+            "actor_id",
+            "idempotency_key",
+            name="uq_idempotency_scope_actor_key",
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    scope: str = Field(index=True, max_length=128)
+    actor_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    idempotency_key: str = Field(index=True, max_length=128)
+    request_hash: str = Field(max_length=64)
+    response_status: int
+    response_body: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False),
+    )
+    resource_id: uuid.UUID | None = Field(default=None, index=True)
+    is_demo: bool = Field(default=False, index=True)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class ReportRecheck(SQLModel, table=True):
+    """16. report_rechecks — different-observer freshness rechecks on ongoing/ageing reports."""
+
+    __tablename__ = "report_rechecks"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    observer_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    outcome: str = Field(max_length=32)  # still_active | could_not_verify | resolved
+    note: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    is_demo: bool = Field(default=False, index=True)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class ReportCorrection(SQLModel, table=True):
+    """17. report_corrections — immutable correction log when an observer/admin fixes factual fields."""
+
+    __tablename__ = "report_corrections"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    report_id: uuid.UUID = Field(
+        foreign_key="reports.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    corrected_by_id: uuid.UUID = Field(
+        foreign_key="users.id", nullable=False, index=True
+    )
+    previous_category: str = Field(max_length=64)
+    new_category: str = Field(max_length=64)
+    previous_severity: str = Field(max_length=32)
+    new_severity: str = Field(max_length=32)
+    previous_polling_unit_code: str = Field(max_length=64)
+    new_polling_unit_code: str = Field(max_length=64)
+    previous_what_happened: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    new_what_happened: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    reason: str = Field(sa_column=Column(Text, nullable=False))
+    audit_hash: str = Field(max_length=128)
+    is_demo: bool = Field(default=False, index=True)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
     )

@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 
 from app.api.deps import SessionDep
-from app.api.routes.alerts import build_public_alert_feed
+from app.api.routes.alerts import build_alert_receipt, build_public_alert_feed
 from app.api.routes.observer_checkins import (
     check_in_observer_record,
     check_out_observer_record,
@@ -12,13 +12,17 @@ from app.api.routes.observer_checkins import (
 )
 from app.api.routes.polling_units import query_polling_units_with_presence
 from app.api.routes.reports import (
+    build_duplicate_candidates,
     build_photo_verify,
     build_report_detail,
     confirm_report_record,
+    correct_report_record,
     create_alert_record,
     create_all_clear_record,
     create_report_record,
+    match_confirm_report_record,
     query_filtered_reports,
+    recheck_report_record,
     reject_report_record,
     run_notice_check_record,
     toggle_report_witness_record,
@@ -36,19 +40,27 @@ from app.schemas.polling_units import (
 )
 from app.schemas.reports import (
     AlertListResponse,
+    AlertReceiptResponse,
     AlertRecordOut,
     AllClearRecordOut,
     ConfirmReportRequest,
     ConfirmReportResponse,
+    CorrectionOut,
+    CorrectionRequest,
     CreateAlertRequest,
     CreateReportResponse,
     DemoResetResponse,
+    DuplicateListResponse,
     IncidentListResponse,
+    MatchConfirmRequest,
+    MatchConfirmResponse,
     MyReportStatusOut,
     NoticeCheckOut,
     NoticeCheckRequest,
     PhotoVerifyOut,
     ProblemCategory,
+    RecheckOut,
+    RecheckRequest,
     RejectReportRequest,
     RejectReportResponse,
     ReportDetail,
@@ -69,6 +81,7 @@ from app.services.demo import (
     reset_demo_data,
 )
 from app.services.follow import build_status_view
+from app.services.idempotency import IdempotencyKeyHeader, normalize_idempotency_key
 from app.services.incidents import group_reports_into_incidents
 from app.services.storage import StorageDep
 from app.services.withdraw import withdraw_by_code
@@ -97,6 +110,8 @@ async def list_demo_reports(
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    needs_recheck: bool | None = None,
+    stale_only: bool = False,
 ) -> ReportListResponse:
     """List active demo-only reports (never mixed with real election reports)."""
     ensure_demo_seeded(session)
@@ -110,6 +125,8 @@ async def list_demo_reports(
         include_original=False,
         is_demo=True,
         viewer_id=DEMO_VOTER_ID,
+        needs_recheck=needs_recheck,
+        stale_only=stale_only,
     )
     return ReportListResponse(items=items, total=len(items))
 
@@ -129,8 +146,11 @@ async def create_demo_report(
     video: Annotated[UploadFile | None, File()] = None,
     voice: Annotated[UploadFile | None, File()] = None,
     is_anonymous: Annotated[bool, Form()] = False,
+    client_request_id: Annotated[str | None, Form()] = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> CreateReportResponse:
     """Create a report marked is_demo=true as the Demo Voter (no login required)."""
+    resolved_key = normalize_idempotency_key(idempotency_key, body_key=client_request_id)
     ensure_demo_seeded(session)
     ensure_demo_users(session)
     return await create_report_record(
@@ -149,6 +169,7 @@ async def create_demo_report(
         voice=voice,
         is_anonymous=is_anonymous,
         is_demo=True,
+        idempotency_key=resolved_key,
     )
 
 
@@ -223,8 +244,10 @@ async def confirm_demo_report(
     id: UUID,
     session: SessionDep,
     payload: ConfirmReportRequest | None = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> ConfirmReportResponse:
     """Confirm a demo report as the Demo Observer (enforces confirmer != reporter)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     ensure_demo_users(session)
     return confirm_report_record(
         id,
@@ -232,6 +255,79 @@ async def confirm_demo_report(
         current_user=DEMO_OBSERVER_USER,
         payload=payload,
         require_demo=True,
+        idempotency_key=resolved_key,
+    )
+
+
+@router.get("/reports/{id}/duplicates", response_model=DuplicateListResponse)
+async def list_demo_report_duplicates(
+    id: UUID,
+    session: SessionDep,
+) -> DuplicateListResponse:
+    """List duplicate sibling demo reports in the same unit + category window."""
+    ensure_demo_seeded(session)
+    return build_duplicate_candidates(
+        id, session, current_user=DEMO_OBSERVER_USER, require_demo=True
+    )
+
+
+@router.post("/reports/{id}/match-confirm", response_model=MatchConfirmResponse)
+async def match_confirm_demo_report(
+    id: UUID,
+    session: SessionDep,
+    payload: MatchConfirmRequest | None = None,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> MatchConfirmResponse:
+    """Confirm a demo report and link eligible unconfirmed duplicates as Demo Observer."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
+    ensure_demo_users(session)
+    return match_confirm_report_record(
+        id,
+        session,
+        current_user=DEMO_OBSERVER_USER,
+        payload=payload,
+        require_demo=True,
+        idempotency_key=resolved_key,
+    )
+
+
+@router.post("/reports/{id}/recheck", response_model=RecheckOut)
+async def recheck_demo_report(
+    id: UUID,
+    payload: RecheckRequest,
+    session: SessionDep,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> RecheckOut:
+    """Record a Demo Observer site recheck (resets freshness timer; never auto-confirms)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
+    ensure_demo_users(session)
+    return recheck_report_record(
+        id,
+        payload,
+        session,
+        current_user=DEMO_OBSERVER_USER,
+        require_demo=True,
+        idempotency_key=resolved_key,
+    )
+
+
+@router.post("/reports/{id}/correct", response_model=CorrectionOut)
+async def correct_demo_report(
+    id: UUID,
+    payload: CorrectionRequest,
+    session: SessionDep,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> CorrectionOut:
+    """Correct factual fields on a demo report/alert as Demo Observer."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
+    ensure_demo_users(session)
+    return correct_report_record(
+        id,
+        payload,
+        session,
+        current_user=DEMO_OBSERVER_USER,
+        require_demo=True,
+        idempotency_key=resolved_key,
     )
 
 
@@ -257,8 +353,10 @@ async def run_demo_notice_check(
     id: UUID,
     session: SessionDep,
     payload: NoticeCheckRequest | None = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> NoticeCheckOut:
     """Run Notice Checker on a demo report as the Demo Observer."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     ensure_demo_users(session)
     return run_notice_check_record(
         id,
@@ -266,6 +364,7 @@ async def run_demo_notice_check(
         current_user=DEMO_OBSERVER_USER,
         payload=payload,
         require_demo=True,
+        idempotency_key=resolved_key,
     )
 
 
@@ -274,8 +373,10 @@ async def create_demo_alert(
     id: UUID,
     session: SessionDep,
     payload: CreateAlertRequest | None = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> AlertRecordOut:
     """Publish a calm demo alert ONLY if confirmed and notice-checked."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     ensure_demo_users(session)
     return create_alert_record(
         id,
@@ -283,6 +384,7 @@ async def create_demo_alert(
         current_user=DEMO_OBSERVER_USER,
         payload=payload,
         require_demo=True,
+        idempotency_key=resolved_key,
     )
 
 
@@ -290,14 +392,17 @@ async def create_demo_alert(
 async def create_demo_all_clear(
     id: UUID,
     session: SessionDep,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> AllClearRecordOut:
     """Publish a calm demo All-Clear ONLY after Alert and by a different demo observer."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     ensure_demo_users(session)
     return create_all_clear_record(
         id,
         session,
         current_user=DEMO_OBSERVER_USER,
         require_demo=True,
+        idempotency_key=resolved_key,
     )
 
 
@@ -320,6 +425,19 @@ async def list_demo_alerts(
     )
 
 
+@router.get("/alerts/{id}/receipt", response_model=AlertReceiptResponse)
+async def get_demo_alert_receipt(
+    id: UUID,
+    session: SessionDep,
+    lang: str = "pcm",
+) -> AlertReceiptResponse:
+    """Return tamper-evident 'why this demo alert was published' receipt."""
+    ensure_demo_seeded(session)
+    return build_alert_receipt(
+        session, alert_or_report_id=id, lang=lang, is_demo=True
+    )
+
+
 @router.get("/polling-units", response_model=PollingUnitListResponse)
 async def list_demo_polling_units(
     session: SessionDep,
@@ -339,12 +457,18 @@ async def list_demo_polling_units(
 async def demo_tap_all_good(
     payload: AllGoodRequest,
     session: SessionDep,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> AllGoodResponse:
     """Tap 'All good here' as the demo voter (demo rows only, cleared by Reset Demo)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     ensure_demo_seeded(session)
     ensure_demo_users(session)
     return record_all_good(
-        session, current_user=DEMO_VOTER_USER, payload=payload, is_demo=True
+        session,
+        current_user=DEMO_VOTER_USER,
+        payload=payload,
+        is_demo=True,
+        idempotency_key=resolved_key,
     )
 
 
@@ -395,6 +519,8 @@ async def list_demo_incidents(
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    needs_recheck: bool | None = None,
+    stale_only: bool = False,
 ) -> IncidentListResponse:
     """List active demo reports grouped into incidents (never mixed with real incidents)."""
     ensure_demo_seeded(session)
@@ -408,5 +534,7 @@ async def list_demo_incidents(
         category=category,
         lga=lga,
         polling_unit_code=polling_unit_code,
+        needs_recheck=needs_recheck,
+        stale_only=stale_only,
     )
     return IncidentListResponse(items=items, total=len(items))

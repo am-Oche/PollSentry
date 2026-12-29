@@ -8,9 +8,12 @@ from app.models.tables import (
     Alert,
     AllGoodTap,
     Confirmation,
+    IdempotencyRecord,
     NoticeCheck,
     ObserverCheckIn,
     Report,
+    ReportCorrection,
+    ReportRecheck,
     ReportWitness,
 )
 from app.schemas.auth import UserOut
@@ -83,6 +86,18 @@ def reset_demo_data(session: Session) -> dict[str, int]:
         select(AllGoodTap).where(col(AllGoodTap.is_demo).is_(True))
     ).all():
         session.delete(tap)
+    for row in session.exec(
+        select(IdempotencyRecord).where(col(IdempotencyRecord.is_demo).is_(True))
+    ).all():
+        session.delete(row)
+    for row in session.exec(
+        select(ReportRecheck).where(col(ReportRecheck.is_demo).is_(True))
+    ).all():
+        session.delete(row)
+    for row in session.exec(
+        select(ReportCorrection).where(col(ReportCorrection.is_demo).is_(True))
+    ).all():
+        session.delete(row)
     session.flush()
 
     r1_id = uuid4()

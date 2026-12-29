@@ -42,8 +42,28 @@ components:
       schema:
         type: string
         maxLength: 100
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: "Optional offline retry key (max 128 chars). Repeating the same key + payload returns the original response (X-Idempotent-Replay: true); reusing it with a different payload returns 409 IDEMPOTENCY_KEY_CONFLICT."
+      schema:
+        type: string
+        maxLength: 128
 
   schemas:
+    FreshnessStatus:
+      type: string
+      enum: [fresh, needs_recheck, stale, resolved]
+    RecheckStatus:
+      type: string
+      enum: [none, still_active, could_not_verify, resolved]
+    RecheckOutcome:
+      type: string
+      enum: [still_active, could_not_verify, resolved]
+    CorrectionStatus:
+      type: string
+      enum: [none, corrected]
     Role:
       type: string
       enum: [voter, observer, admin]
@@ -119,6 +139,8 @@ components:
         - SUSPECT_ALREADY_UNBLURRED
         - NO_BLURRED_FACES
         - INVALID_FACE_INDEX
+        - IDEMPOTENCY_KEY_CONFLICT
+        - ALERT_NOT_FOUND
         - INVALID_CODE
         - CODE_EXPIRED
         - OTP_SEND_FAILED
@@ -574,9 +596,73 @@ components:
           format: date-time
           nullable: true
           description: Timestamp of the first observer confirmation, or null while unconfirmed.
+        matched_report_id:
+          type: string
+          format: uuid
+          nullable: true
+        recheck_status:
+          $ref: "#/components/schemas/RecheckStatus"
+        recheck_count:
+          type: integer
+          default: 0
+        last_rechecked_at:
+          type: string
+          format: date-time
+          nullable: true
+        correction_status:
+          $ref: "#/components/schemas/CorrectionStatus"
+        correction_count:
+          type: integer
+          default: 0
+        last_corrected_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_correction_reason:
+          type: string
+          nullable: true
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        age_minutes:
+          type: integer
+          default: 0
+        is_stale:
+          type: boolean
+          default: false
+        needs_recheck:
+          type: boolean
+          default: false
         created_at:
           type: string
           format: date-time
+
+    DuplicateMatchSummary:
+      type: object
+      required: [incident_key, primary_report_id, matched_report_ids, report_count, confirmed_count, danger_level, status, already_confirmed]
+      properties:
+        incident_key:
+          type: string
+        primary_report_id:
+          type: string
+          format: uuid
+        matched_report_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        report_count:
+          type: integer
+        confirmed_count:
+          type: integer
+        danger_level:
+          $ref: "#/components/schemas/DangerLevel"
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        already_confirmed:
+          type: boolean
+        requires_different_observer:
+          type: boolean
+          default: true
 
     CreateReportResponse:
       type: object
@@ -590,6 +676,10 @@ components:
           type: string
           example: ABCD-EFGH-JKMN-PQRS
           description: Private code, returned once. Only its SHA-256 is stored.
+        matched_incident:
+          allOf:
+            - $ref: "#/components/schemas/DuplicateMatchSummary"
+          nullable: true
 
     WithdrawReportRequest:
       type: object
@@ -722,6 +812,38 @@ components:
           format: date-time
           nullable: true
           description: Timestamp of the first observer confirmation across this incident, or null while unconfirmed.
+        recheck_status:
+          $ref: "#/components/schemas/RecheckStatus"
+        recheck_count:
+          type: integer
+          default: 0
+        last_rechecked_at:
+          type: string
+          format: date-time
+          nullable: true
+        correction_status:
+          $ref: "#/components/schemas/CorrectionStatus"
+        correction_count:
+          type: integer
+          default: 0
+        last_corrected_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_correction_reason:
+          type: string
+          nullable: true
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        age_minutes:
+          type: integer
+          default: 0
+        is_stale:
+          type: boolean
+          default: false
+        needs_recheck:
+          type: boolean
+          default: false
         first_reported_at:
           type: string
           format: date-time
@@ -866,6 +988,42 @@ components:
           format: date-time
           nullable: true
           description: Timestamp of the first observer confirmation, or null while unconfirmed.
+        matched_report_id:
+          type: string
+          format: uuid
+          nullable: true
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        age_minutes:
+          type: integer
+          default: 0
+        is_stale:
+          type: boolean
+          default: false
+        needs_recheck:
+          type: boolean
+          default: false
+        recheck_status:
+          $ref: "#/components/schemas/RecheckStatus"
+        recheck_count:
+          type: integer
+          default: 0
+        last_rechecked_at:
+          type: string
+          format: date-time
+          nullable: true
+        correction_status:
+          $ref: "#/components/schemas/CorrectionStatus"
+        correction_count:
+          type: integer
+          default: 0
+        last_corrected_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_correction_reason:
+          type: string
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -1309,6 +1467,368 @@ components:
           format: date-time
           nullable: true
           description: Timestamp of the first observer confirmation, or null if unavailable.
+        reported_at:
+          type: string
+          format: date-time
+          nullable: true
+        alerted_at:
+          type: string
+          format: date-time
+          nullable: true
+        all_clear_at:
+          type: string
+          format: date-time
+          nullable: true
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        age_minutes:
+          type: integer
+          default: 0
+        is_stale:
+          type: boolean
+          default: false
+        needs_recheck:
+          type: boolean
+          default: false
+        recheck_count:
+          type: integer
+          default: 0
+        correction_count:
+          type: integer
+          default: 0
+        why_alert:
+          allOf:
+            - $ref: "#/components/schemas/WhyAlertReceipt"
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    WhyAlertReceipt:
+      type: object
+      description: Tamper-evident public explanation for why an alert was published (no PII).
+      required:
+        - report_count
+        - confirmed_count
+        - independent_confirmers_count
+        - witness_count
+        - danger_level
+        - two_person_verified
+        - notice_check_status
+        - reported_at
+        - alerted_at
+        - summary
+      properties:
+        report_count:
+          type: integer
+        confirmed_count:
+          type: integer
+        independent_confirmers_count:
+          type: integer
+        witness_count:
+          type: integer
+        danger_level:
+          $ref: "#/components/schemas/DangerLevel"
+        two_person_verified:
+          type: boolean
+        notice_check_status:
+          type: string
+          enum: [not_run, matched, unverified]
+        notice_title:
+          type: string
+          nullable: true
+        notice_source_url:
+          type: string
+          nullable: true
+        notice_source_domain:
+          type: string
+          nullable: true
+        notice_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+        photo_sha256:
+          type: string
+          nullable: true
+        photo_count:
+          type: integer
+          default: 0
+        reported_at:
+          type: string
+          format: date-time
+        confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+        alerted_at:
+          type: string
+          format: date-time
+        all_clear_at:
+          type: string
+          format: date-time
+          nullable: true
+        audit_hash:
+          type: string
+          nullable: true
+        recheck_count:
+          type: integer
+          default: 0
+        last_rechecked_at:
+          type: string
+          format: date-time
+          nullable: true
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        age_minutes:
+          type: integer
+          default: 0
+        is_stale:
+          type: boolean
+          default: false
+        needs_recheck:
+          type: boolean
+          default: false
+        correction_count:
+          type: integer
+          default: 0
+        last_corrected_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_correction_reason:
+          type: string
+          nullable: true
+        reason_codes:
+          type: array
+          items:
+            type: string
+        summary:
+          type: string
+
+    AlertReceiptResponse:
+      type: object
+      required: [id, report_id, alert_type, lang, polling_unit_name, polling_unit_code, lga, state, category, severity, why_alert]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        alert_type:
+          type: string
+          enum: [alert, all_clear]
+        lang:
+          $ref: "#/components/schemas/AlertLang"
+        polling_unit_name:
+          type: string
+        polling_unit_code:
+          type: string
+        lga:
+          type: string
+        state:
+          type: string
+        category:
+          $ref: "#/components/schemas/ProblemCategory"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        why_alert:
+          $ref: "#/components/schemas/WhyAlertReceipt"
+
+    DuplicateCandidateOut:
+      type: object
+      required: [report_id, polling_unit_name, polling_unit_code, category, severity, status, what_happened, eligible_to_confirm, created_at]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        polling_unit_name:
+          type: string
+        polling_unit_code:
+          type: string
+        category:
+          $ref: "#/components/schemas/ProblemCategory"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        what_happened:
+          type: string
+        matched_report_id:
+          type: string
+          format: uuid
+          nullable: true
+        eligible_to_confirm:
+          type: boolean
+        ineligible_reason:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    DuplicateListResponse:
+      type: object
+      required: [report_id, incident_key, report_count, confirmed_count, danger_level, items, total]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        incident_key:
+          type: string
+        report_count:
+          type: integer
+        confirmed_count:
+          type: integer
+        danger_level:
+          $ref: "#/components/schemas/DangerLevel"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DuplicateCandidateOut"
+        total:
+          type: integer
+
+    MatchConfirmRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          nullable: true
+          maxLength: 500
+
+    MatchConfirmResponse:
+      type: object
+      required: [report_id, status, confirmation, matched_report_ids, skipped_self_reported_ids, incident_key, confirmed_count, danger_level, audit_hash]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        confirmation:
+          $ref: "#/components/schemas/Confirmation"
+        matched_report_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        skipped_self_reported_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        incident_key:
+          type: string
+        confirmed_count:
+          type: integer
+        danger_level:
+          $ref: "#/components/schemas/DangerLevel"
+        audit_hash:
+          type: string
+
+    RecheckRequest:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          $ref: "#/components/schemas/RecheckOutcome"
+        note:
+          type: string
+          nullable: true
+          maxLength: 500
+
+    RecheckOut:
+      type: object
+      required: [id, report_id, outcome, freshness_status, recheck_count, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        observer_id:
+          type: string
+          format: uuid
+          nullable: true
+        outcome:
+          $ref: "#/components/schemas/RecheckOutcome"
+        note:
+          type: string
+          nullable: true
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        recheck_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        audit_hash:
+          type: string
+          nullable: true
+
+    CorrectionRequest:
+      type: object
+      required: [reason]
+      properties:
+        category:
+          allOf:
+            - $ref: "#/components/schemas/ProblemCategory"
+          nullable: true
+        severity:
+          allOf:
+            - $ref: "#/components/schemas/Severity"
+          nullable: true
+        polling_unit_code:
+          type: string
+          nullable: true
+        what_happened:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    CorrectionOut:
+      type: object
+      required: [id, report_id, previous_category, new_category, previous_severity, new_severity, previous_polling_unit_code, new_polling_unit_code, reason, alert_updated, audit_hash, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        corrected_by_id:
+          type: string
+          format: uuid
+          nullable: true
+        previous_category:
+          $ref: "#/components/schemas/ProblemCategory"
+        new_category:
+          $ref: "#/components/schemas/ProblemCategory"
+        previous_severity:
+          $ref: "#/components/schemas/Severity"
+        new_severity:
+          $ref: "#/components/schemas/Severity"
+        previous_polling_unit_code:
+          type: string
+        new_polling_unit_code:
+          type: string
+        previous_what_happened:
+          type: string
+          nullable: true
+        new_what_happened:
+          type: string
+          nullable: true
+        reason:
+          type: string
+        alert_updated:
+          type: boolean
+        audit_hash:
+          type: string
         created_at:
           type: string
           format: date-time
@@ -1344,7 +1864,7 @@ components:
           description: Observer/admin only; null for voters and the public.
         action:
           type: string
-          enum: [REPORT_CREATED, REPORT_CONFIRMED, REPORT_REJECTED, REPORT_WITHDRAWN, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED, OBSERVER_APPROVED, OBSERVER_DECLINED]
+          enum: [REPORT_CREATED, REPORT_CONFIRMED, DUPLICATE_CONFIRMED, REPORT_RECHECKED, REPORT_CORRECTED, REPORT_REJECTED, REPORT_WITHDRAWN, REJECTION_REVIEWED, SECOND_REVIEW_UPDATED, SUSPECT_UNBLURRED, NOTICE_CHECKED, ALERT_SENT, ALL_CLEAR_SENT, WITNESS_ADDED, WITNESS_REMOVED, OBSERVER_CHECKED_IN, OBSERVER_CHECKED_OUT, EVIDENCE_EXPORTED, OBSERVER_APPROVED, OBSERVER_DECLINED]
         previous_hash:
           type: string
         hash:
@@ -1372,6 +1892,14 @@ components:
         all_clear:
           $ref: "#/components/schemas/AllClearRecord"
           nullable: true
+        rechecks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecheckOut"
+        corrections:
+          type: array
+          items:
+            $ref: "#/components/schemas/CorrectionOut"
         media:
           type: array
           items:
@@ -1446,6 +1974,14 @@ components:
         all_clear:
           $ref: "#/components/schemas/AllClearRecord"
           nullable: true
+        rechecks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecheckOut"
+        corrections:
+          type: array
+          items:
+            $ref: "#/components/schemas/CorrectionOut"
         media:
           type: array
           items:
@@ -2376,6 +2912,112 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /reports/{id}/duplicates:
+    get:
+      tags: [Confirm & Notice Check]
+      summary: List duplicate sibling reports in the same incident cluster (zero PII)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Duplicate sibling candidates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DuplicateListResponse"
+
+  /reports/{id}/match-confirm:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Confirm a report once and match-confirm eligible unconfirmed duplicates (two-person rule enforced)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/DeviceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchConfirmRequest"
+      responses:
+        "200":
+          description: Report confirmed and duplicate siblings matched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchConfirmResponse"
+
+  /reports/{id}/recheck:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Record a site recheck by a different observer (resets freshness timer; never auto-confirms)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/DeviceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecheckRequest"
+      responses:
+        "200":
+          description: Recheck recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecheckOut"
+
+  /reports/{id}/correct:
+    post:
+      tags: [Confirm & Notice Check]
+      summary: Correct factual fields on a report/alert with immutable history (different person only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/DeviceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorrectionRequest"
+      responses:
+        "200":
+          description: Factual correction saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorrectionOut"
+
   /reports/{id}/confirm:
     post:
       tags: [Confirm & Notice Check]
@@ -2669,6 +3311,36 @@ paths:
               example:
                 code: UNSUPPORTED_LANGUAGE
                 message: "Supported languages are: pcm, ha, yo, ig, en."
+
+  /alerts/{id}/receipt:
+    get:
+      tags: [Alerts]
+      summary: Return tamper-evident why-alert receipt for an Alert, All-Clear, or report ID (no PII)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: lang
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertLang"
+      responses:
+        "200":
+          description: Why-alert receipt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertReceiptResponse"
+        "404":
+          description: Alert not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /admin/reports:
     get:
@@ -3299,6 +3971,103 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /demo/reports/{id}/duplicates:
+    get:
+      tags: [Demo Mode]
+      summary: List duplicate sibling demo reports in the same unit + category window
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Demo duplicate siblings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DuplicateListResponse"
+
+  /demo/reports/{id}/match-confirm:
+    post:
+      tags: [Demo Mode]
+      summary: Confirm a demo report and link eligible unconfirmed duplicates as Demo Observer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchConfirmRequest"
+      responses:
+        "200":
+          description: Demo report confirmed and duplicates matched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchConfirmResponse"
+
+  /demo/reports/{id}/recheck:
+    post:
+      tags: [Demo Mode]
+      summary: Record a Demo Observer site recheck (resets freshness timer; never auto-confirms)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecheckRequest"
+      responses:
+        "200":
+          description: Demo recheck recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecheckOut"
+
+  /demo/reports/{id}/correct:
+    post:
+      tags: [Demo Mode]
+      summary: Correct factual fields on a demo report/alert as Demo Observer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorrectionRequest"
+      responses:
+        "200":
+          description: Demo correction saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorrectionOut"
+
   /demo/reports/{id}/confirm:
     post:
       tags: [Demo Mode]
@@ -3463,6 +4232,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AlertListResponse"
+
+  /demo/alerts/{id}/receipt:
+    get:
+      tags: [Demo Mode]
+      summary: Return why-alert receipt for a demo alert or all-clear
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: lang
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AlertLang"
+      responses:
+        "200":
+          description: Demo why-alert receipt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertReceiptResponse"
 
   /demo/polling-units:
     get:

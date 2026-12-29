@@ -68,6 +68,38 @@ async def _load_user(supabase_client: AsyncClient, user_id: UUID | str) -> Any |
     return getattr(rsp, "user", None)
 
 
+async def is_same_person_for_report(
+    session: Session,
+    supabase_client: AsyncClient,
+    *,
+    report: Report,
+    observer: UserOut,
+    device_id: str | None,
+) -> bool:
+    """Return True when observer shares account, mailbox, or device with report's creator."""
+    if str(report.reporter_id) == str(observer.id):
+        return True
+    if report.is_demo:
+        return False
+
+    reporter_row = session.get(UserAccount, report.reporter_id)
+    if reporter_row is not None and mailbox_key(reporter_row.email) == mailbox_key(
+        str(observer.email)
+    ):
+        return True
+
+    reporter_devices = set(
+        known_devices(await _load_user(supabase_client, report.reporter_id))
+    )
+    if reporter_devices:
+        mine = set(known_devices(await _load_user(supabase_client, observer.id)))
+        if hashed := device_hash(device_id):
+            mine.add(hashed)
+        if reporter_devices & mine:
+            return True
+    return False
+
+
 async def ensure_different_person(
     session: Session,
     supabase_client: AsyncClient,
@@ -85,21 +117,13 @@ async def ensure_different_person(
     if report is None or report.is_demo or str(report.reporter_id) == observer.id:
         return
 
-    reporter_row = session.get(UserAccount, report.reporter_id)
-    same_person = reporter_row is not None and mailbox_key(
-        reporter_row.email
-    ) == mailbox_key(str(observer.email))
-
-    if not same_person:
-        reporter_devices = set(
-            known_devices(await _load_user(supabase_client, report.reporter_id))
-        )
-        if reporter_devices:
-            mine = set(known_devices(await _load_user(supabase_client, observer.id)))
-            mine.add(device_hash(device_id) or "")
-            same_person = bool(reporter_devices & mine)
-
-    if same_person:
+    if await is_same_person_for_report(
+        session,
+        supabase_client,
+        report=report,
+        observer=observer,
+        device_id=device_id,
+    ):
         raise ApiError(
             403,
             "SAME_PERSON_FORBIDDEN",

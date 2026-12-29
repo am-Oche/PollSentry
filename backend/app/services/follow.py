@@ -6,17 +6,22 @@ invents a status. The payload carries no reporter or observer identity (no
 name, phone, or email) and never points the voter at another polling unit.
 """
 
+from typing import cast
+
 from sqlmodel import Session, col, func, select
 
-from app.models.tables import AllClear, Confirmation, Report
+from app.models.tables import Alert, AllClear, Confirmation, Report
 from app.schemas.reports import (
+    CorrectionStatus,
     FollowLabels,
     FollowStep,
     FollowStepKey,
     FollowStatus,
     MyReportStatusOut,
+    RecheckStatus,
     StepState,
 )
+from app.services.freshness import compute_freshness, latest_activity_timestamp
 
 LABEL_LANGS: tuple[str, ...] = ("en", "pcm", "ha", "yo", "ig")
 
@@ -112,17 +117,30 @@ def derive_follow_status(session: Session, report: Report) -> FollowStatus:
     if report.status in ("rejected", "rejection_pending_review"):
         return "rejected"
 
+    target_ids = [report.id]
+    parent: Report | None = None
+    if report.matched_report_id is not None:
+        parent = session.get(Report, report.matched_report_id)
+        if parent is not None and parent.status not in (
+            "rejected",
+            "rejection_pending_review",
+            "withdrawn",
+        ):
+            target_ids.append(parent.id)
+
     has_all_clear = (
         session.exec(
-            select(col(AllClear.id)).where(AllClear.report_id == report.id)
+            select(col(AllClear.id)).where(col(AllClear.report_id).in_(target_ids))
         ).first()
         is not None
     )
     if has_all_clear:
         return "all_clear"
-    if report.status == "alerted":
+    if report.status == "alerted" or (parent is not None and parent.status == "alerted"):
         return "alert_sent"
-    if report.status == "confirmed":
+    if report.status == "confirmed" or (
+        parent is not None and parent.status == "confirmed"
+    ):
         return "confirmed"
     return "waiting_confirmation"
 
@@ -160,11 +178,36 @@ def build_status_view(
         label=getattr(label, resolved_lang),
     )
 
+    target_ids = [report.id]
+    if report.matched_report_id is not None:
+        target_ids.append(report.matched_report_id)
     confirmed_at = session.exec(
         select(func.min(col(Confirmation.created_at))).where(
-            Confirmation.report_id == report.id
+            col(Confirmation.report_id).in_(target_ids)
         )
     ).first()
+    alerted_at = session.exec(
+        select(func.min(col(Alert.created_at))).where(col(Alert.report_id).in_(target_ids))
+    ).first()
+    all_clear_at = session.exec(
+        select(func.max(col(AllClear.created_at))).where(
+            col(AllClear.report_id).in_(target_ids)
+        )
+    ).first()
+    last_activity = latest_activity_timestamp(
+        report.created_at,
+        confirmed_at,
+        alerted_at,
+        report.last_rechecked_at,
+        report.last_corrected_at,
+        all_clear_at,
+    )
+    freshness = compute_freshness(
+        status=report.status,
+        has_all_clear=status == "all_clear",
+        last_activity_at=last_activity,
+        recheck_status=report.recheck_status,
+    )
 
     return MyReportStatusOut(
         report_id=report.id,
@@ -176,6 +219,18 @@ def build_status_view(
         labels_draft=True,
         share_text=share_text,
         is_demo=report.is_demo,
+        matched_report_id=report.matched_report_id,
         confirmed_at=confirmed_at,
+        recheck_status=cast(RecheckStatus, report.recheck_status),
+        recheck_count=report.recheck_count,
+        last_rechecked_at=report.last_rechecked_at,
+        correction_status=cast(CorrectionStatus, report.correction_status),
+        correction_count=report.correction_count,
+        last_corrected_at=report.last_corrected_at,
+        last_correction_reason=report.last_correction_reason,
+        freshness_status=freshness.freshness_status,
+        age_minutes=freshness.age_minutes,
+        is_stale=freshness.is_stale,
+        needs_recheck=freshness.needs_recheck,
         created_at=report.created_at,
     )

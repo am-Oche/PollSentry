@@ -35,6 +35,12 @@ def _pollsentry_audit_action(request: Request) -> dict[str, Any] | None:
         return {"type": "CREATE", "name": "REPORT_CREATED"}
     if method == "POST" and path.endswith("/confirm"):
         return {"type": "UPDATE", "name": "REPORT_CONFIRMED"}
+    if method == "POST" and path.endswith("/match-confirm"):
+        return {"type": "UPDATE", "name": "DUPLICATE_CONFIRMED"}
+    if method == "POST" and path.endswith("/recheck"):
+        return {"type": "UPDATE", "name": "REPORT_RECHECKED"}
+    if method == "POST" and path.endswith("/correct"):
+        return {"type": "UPDATE", "name": "REPORT_CORRECTED"}
     if method == "POST" and path.endswith("/reject"):
         return {"type": "UPDATE", "name": "REPORT_REJECTED"}
     if method == "POST" and path.endswith("/review-rejection"):

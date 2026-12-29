@@ -23,6 +23,8 @@ async def list_incidents(
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    needs_recheck: bool | None = None,
+    stale_only: bool = False,
 ) -> IncidentListResponse:
     """List reports grouped into incidents by polling unit + category + close time window."""
     include_original = bool(
@@ -39,5 +41,7 @@ async def list_incidents(
         category=category,
         lga=lga,
         polling_unit_code=polling_unit_code,
+        needs_recheck=needs_recheck,
+        stale_only=stale_only,
     )
     return IncidentListResponse(items=items, total=len(items))

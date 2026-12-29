@@ -13,13 +13,16 @@ from app.models import (  # noqa: F401
     AllGoodTap,
     AuditLog,
     Confirmation,
+    IdempotencyRecord,
     Notice,
     NoticeCheck,
     ObserverCheckIn,
     PollingUnit,
     RejectionReview,
     Report,
+    ReportCorrection,
     ReportMedia,
+    ReportRecheck,
     ReportWitness,
     UserAccount,
 )
@@ -39,6 +42,9 @@ EXPECTED_TABLES = {
     "polling_units",
     "report_media",
     "rejection_reviews",
+    "idempotency_keys",
+    "report_rechecks",
+    "report_corrections",
 }
 
 
@@ -98,6 +104,10 @@ def test_supabase_sql_migration_complete() -> None:
             (migrations_dir / "0006_observer_checkins.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0007_report_witnesses.sql").read_text(encoding="utf-8"),
             (migrations_dir / "0010_all_good_taps.sql").read_text(encoding="utf-8"),
+            (
+                migrations_dir
+                / "0013_lifecycle_idempotency_recheck_correction.sql"
+            ).read_text(encoding="utf-8"),
         ]
     )
     for tbl in EXPECTED_TABLES:
@@ -143,7 +153,16 @@ def test_direct_supabase_access_to_report_data_is_removed() -> None:
     protected = EXPECTED_TABLES - {"polling_units", "notices", "users"}
     later_sql = (migrations_dir / "0010_all_good_taps.sql").read_text(encoding="utf-8")
     assert "revoke all on table public.all_good_taps from anon, authenticated;" in later_sql
-    assert set(re.findall(r"public\.(\w+)", revoked)) | {"all_good_taps"} == protected
+    step13_sql = (
+        migrations_dir / "0013_lifecycle_idempotency_recheck_correction.sql"
+    ).read_text(encoding="utf-8")
+    for tbl in ("idempotency_keys", "report_rechecks", "report_corrections"):
+        assert f"revoke all on table public.{tbl} from anon, authenticated;" in step13_sql
+    assert (
+        set(re.findall(r"public\.(\w+)", revoked))
+        | {"all_good_taps", "idempotency_keys", "report_rechecks", "report_corrections"}
+        == protected
+    )
 
 
 def test_alembic_offline_sql_generation(capsys: object) -> None:

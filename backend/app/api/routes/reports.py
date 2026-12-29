@@ -28,7 +28,9 @@ from app.models.tables import (
     PollingUnit,
     RejectionReview,
     Report,
+    ReportCorrection,
     ReportMedia,
+    ReportRecheck,
     ReportWitness,
 )
 from app.schemas.auth import UserOut
@@ -43,10 +45,17 @@ from app.schemas.reports import (
     ConfirmationOut,
     ConfirmReportRequest,
     ConfirmReportResponse,
+    CorrectionOut,
+    CorrectionRequest,
+    CorrectionStatus,
     CreateAlertRequest,
     CreateReportResponse,
+    DuplicateCandidateOut,
+    DuplicateListResponse,
     EvidencePackOut,
     MapPin,
+    MatchConfirmRequest,
+    MatchConfirmResponse,
     MediaFileType,
     MyReportStatusOut,
     NoticeCheckOut,
@@ -57,6 +66,9 @@ from app.schemas.reports import (
     PhotoBlurStatus,
     PhotoVerifyOut,
     ProblemCategory,
+    RecheckOut,
+    RecheckRequest,
+    RecheckStatus,
     RejectReportRequest,
     RejectReportResponse,
     RejectionReviewOut,
@@ -80,8 +92,24 @@ from app.services.alerts import (
 )
 from app.services.audit import append_audit_entry, verify_audit_chain
 from app.services.follow import build_status_view
+from app.services.freshness import compute_freshness, latest_activity_timestamp
+from app.services.idempotency import (
+    IdempotencyKeyHeader,
+    compute_request_hash,
+    lookup_idempotent_replay,
+    normalize_idempotency_key,
+    save_idempotent_response,
+)
+from app.services.incidents import (
+    find_active_duplicate_match,
+    group_reports_into_incidents,
+)
 from app.services.notice_checker import match_official_notice, recorded_source
-from app.services.people import DeviceId, ensure_different_person
+from app.services.people import (
+    DeviceId,
+    ensure_different_person,
+    is_same_person_for_report,
+)
 from app.services.photo_processing import (
     process_uploaded_photo,
     render_unblurred_suspect_photo,
@@ -113,6 +141,9 @@ def _to_summary(
     include_original: bool = False,
     has_all_clear: bool = False,
     confirmed_at: datetime | None = None,
+    last_confirmed_at: datetime | None = None,
+    alerted_at: datetime | None = None,
+    all_clear_at: datetime | None = None,
     witness_count: int = 0,
     witnessed_by_me: bool = False,
     viewer_id: UUID | None = None,
@@ -130,6 +161,21 @@ def _to_summary(
         )
     # A voice or video can identify an anonymous reporter: observers/admins only.
     show_recordings = include_original or not report.is_anonymous
+    last_activity = latest_activity_timestamp(
+        report.created_at,
+        confirmed_at,
+        last_confirmed_at,
+        alerted_at,
+        report.last_rechecked_at,
+        report.last_corrected_at,
+        all_clear_at,
+    )
+    freshness = compute_freshness(
+        status=report.status,
+        has_all_clear=has_all_clear,
+        last_activity_at=last_activity,
+        recheck_status=report.recheck_status,
+    )
     return ReportSummary(
         id=report.id,
         reporter_id=report.reporter_id if show_reporter_id else None,
@@ -166,6 +212,18 @@ def _to_summary(
         witness_count=witness_count,
         witnessed_by_me=witnessed_by_me,
         notice_check_status=notice_check_status,
+        matched_report_id=report.matched_report_id,
+        recheck_status=cast(RecheckStatus, report.recheck_status),
+        recheck_count=report.recheck_count,
+        last_rechecked_at=report.last_rechecked_at,
+        correction_status=cast(CorrectionStatus, report.correction_status),
+        correction_count=report.correction_count,
+        last_corrected_at=report.last_corrected_at,
+        last_correction_reason=report.last_correction_reason,
+        freshness_status=freshness.freshness_status,
+        age_minutes=freshness.age_minutes,
+        is_stale=freshness.is_stale,
+        needs_recheck=freshness.needs_recheck,
         created_at=report.created_at,
     )
 
@@ -232,11 +290,60 @@ async def create_report_record(
     voice: UploadFile | None = None,
     is_anonymous: bool = False,
     is_demo: bool = False,
+    idempotency_key: str | None = None,
 ) -> CreateReportResponse:
     """Create a report record with silent photo SHA-256, face blur, EXIF strip, and audit entry."""
     reporter_uuid = ensure_user_row(session, current_user)
+
+    raw_photo_bytes: bytes | None = None
+    photo_content_type: str | None = None
+    photo_sha256: str | None = None
+    if photo is not None and photo.filename:
+        raw_photo_bytes = await photo.read()
+        photo_content_type = storage._validate_upload("photo", photo, raw_photo_bytes)
+        photo_sha256 = compute_sha256_bytes(raw_photo_bytes)
+
+    extra_media: list[tuple[str, UploadFile, bytes, str, str]] = []
+    extra_digests: dict[str, str | None] = {"video": None, "voice": None}
+    for ftype, upload in (("video", video), ("voice", voice)):
+        if upload is None or not upload.filename:
+            continue
+        raw_bytes = await upload.read()
+        ctype = storage._validate_upload(ftype, upload, raw_bytes)
+        sha = compute_sha256_bytes(raw_bytes)
+        extra_digests[ftype] = sha
+        extra_media.append((ftype, upload, raw_bytes, ctype, sha))
+
+    idem_scope = "POST:/demo/reports" if is_demo else "POST:/reports"
+    req_hash = compute_request_hash(
+        {
+            "polling_unit_name": polling_unit_name.strip(),
+            "polling_unit_code": polling_unit_code.strip(),
+            "latitude": latitude,
+            "longitude": longitude,
+            "what_happened": what_happened.strip(),
+            "category": category,
+            "severity": severity,
+            "is_anonymous": is_anonymous,
+            "is_demo": is_demo,
+            "photo_sha256": photo_sha256,
+            "video_sha256": extra_digests["video"],
+            "voice_sha256": extra_digests["voice"],
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=idem_scope,
+            actor_id=reporter_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(CreateReportResponse, replay)
+
     pu = session.exec(
-        select(PollingUnit).where(PollingUnit.code == polling_unit_code)
+        select(PollingUnit).where(PollingUnit.code == polling_unit_code.strip())
     ).first()
 
     report_id = uuid4()
@@ -244,7 +351,6 @@ async def create_report_record(
 
     photo_url: str | None = None
     photo_blurred_url: str | None = None
-    photo_sha256: str | None = None
     faces_blurred_count: int = 0
     photo_exif_stripped: bool = False
     photo_size_kb_before: int | None = None
@@ -253,15 +359,18 @@ async def create_report_record(
     voice_url: str | None = None
     media_rows: list[ReportMedia] = []
 
-    if photo is not None and photo.filename:
-        raw_photo_bytes = await photo.read()
-        content_type = storage._validate_upload("photo", photo, raw_photo_bytes)
-        photo_sha256 = compute_sha256_bytes(raw_photo_bytes)
+    if (
+        raw_photo_bytes is not None
+        and photo is not None
+        and photo.filename
+        and photo_content_type is not None
+        and photo_sha256 is not None
+    ):
         orig_stored = await storage.save_media_bytes(
             report_id=str(report_id),
             file_type="photo",
             filename=photo.filename,
-            content_type=content_type,
+            content_type=photo_content_type,
             content=raw_photo_bytes,
         )
         photo_url = orig_stored.storage_url
@@ -289,13 +398,14 @@ async def create_report_record(
             photo_size_kb_before = processed.size_kb_before
             photo_size_kb_after = processed.size_kb_after
 
-    for ftype, upload in (("video", video), ("voice", voice)):
-        if upload is None or not upload.filename:
-            continue
-        stored = await storage.save_media(
+    for ftype, upload, raw_bytes, ctype, sha in extra_media:
+        assert upload.filename is not None
+        stored = await storage.save_media_bytes(
             report_id=str(report_id),
             file_type=ftype,
-            upload=upload,
+            filename=upload.filename,
+            content_type=ctype,
+            content=raw_bytes,
         )
         if ftype == "video":
             video_url = stored.storage_url
@@ -307,7 +417,7 @@ async def create_report_record(
                 report_id=report_id,
                 file_type=ftype,
                 file_url=stored.storage_url,
-                sha256=stored.sha256,
+                sha256=sha,
                 created_at=created_at,
             )
         )
@@ -371,7 +481,27 @@ async def create_report_record(
         status=cast(ReportStatus, report.status),
         severity=cast(Severity, report.severity),
     )
-    return CreateReportResponse(report=summary, pin=pin, withdraw_code=withdraw_code)
+    matched_incident = find_active_duplicate_match(session, report=report)
+    response_model = CreateReportResponse(
+        report=summary,
+        pin=pin,
+        withdraw_code=withdraw_code,
+        matched_incident=matched_incident,
+    )
+    return cast(
+        CreateReportResponse,
+        save_idempotent_response(
+            session,
+            scope=idem_scope,
+            actor_id=reporter_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=201,
+            response_model=response_model,
+            resource_id=report.id,
+            is_demo=is_demo,
+        ),
+    )
 
 
 @router.post("", status_code=201, response_model=CreateReportResponse)
@@ -392,8 +522,11 @@ async def create_report(
     video: Annotated[UploadFile | None, File()] = None,
     voice: Annotated[UploadFile | None, File()] = None,
     is_anonymous: Annotated[bool, Form()] = False,
+    client_request_id: Annotated[str | None, Form()] = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> CreateReportResponse:
-    """Create a report as a logged-in voter or observer, hashing uploaded photos via SHA-256."""
+    """Create a report as a logged-in voter or observer, supporting offline Idempotency-Key retries."""
+    resolved_key = normalize_idempotency_key(idempotency_key, body_key=client_request_id)
     return await create_report_record(
         session,
         current_user=current_user,
@@ -410,6 +543,7 @@ async def create_report(
         voice=voice,
         is_anonymous=is_anonymous,
         is_demo=False,
+        idempotency_key=resolved_key,
     )
 
 
@@ -435,6 +569,8 @@ def query_filtered_reports(
     include_original: bool = False,
     is_demo: bool = False,
     viewer_id: UUID | None = None,
+    needs_recheck: bool | None = None,
+    stale_only: bool = False,
 ) -> list[ReportSummary]:
     """Query filtered reports with batch confirmation/notice counts (no reporter PII)."""
     stmt = (
@@ -465,12 +601,14 @@ def query_filtered_reports(
             Confirmation.report_id,
             func.count(col(Confirmation.id)),
             func.min(col(Confirmation.created_at)),
+            func.max(col(Confirmation.created_at)),
         )
         .where(col(Confirmation.report_id).in_(report_ids))
         .group_by(Confirmation.report_id)
     ).all()
     conf_counts = {row[0]: int(row[1]) for row in conf_rows}
     conf_first_at = {row[0]: row[2] for row in conf_rows if row[2] is not None}
+    conf_last_at = {row[0]: row[3] for row in conf_rows if row[3] is not None}
 
     nc_rows = session.exec(
         select(NoticeCheck)
@@ -481,29 +619,46 @@ def query_filtered_reports(
     for nc in nc_rows:
         nc_status[nc.report_id] = cast(NoticeCheckStatus, nc.result)
 
-    ac_rows = session.exec(
-        select(AllClear.report_id).where(col(AllClear.report_id).in_(report_ids))
+    alert_rows = session.exec(
+        select(Alert.report_id, Alert.created_at).where(
+            col(Alert.report_id).in_(report_ids)
+        )
     ).all()
-    all_clear_ids = set(ac_rows)
+    alerted_at_map = {row[0]: row[1] for row in alert_rows}
+
+    ac_rows = session.exec(
+        select(AllClear.report_id, AllClear.created_at).where(
+            col(AllClear.report_id).in_(report_ids)
+        )
+    ).all()
+    cleared_at_map = {row[0]: row[1] for row in ac_rows}
 
     witness_counts, witnessed_mine = _witness_stats_for_reports(
         session, report_ids, viewer_id=viewer_id
     )
 
-    return [
+    items = [
         _to_summary(
             r,
             confirmation_count=conf_counts.get(r.id, 0),
             confirmed_at=conf_first_at.get(r.id),
+            last_confirmed_at=conf_last_at.get(r.id),
+            alerted_at=alerted_at_map.get(r.id),
+            all_clear_at=cleared_at_map.get(r.id),
             notice_check_status=nc_status.get(r.id, "not_run"),
             include_original=include_original,
-            has_all_clear=r.id in all_clear_ids,
+            has_all_clear=r.id in cleared_at_map,
             witness_count=witness_counts.get(r.id, 0),
             witnessed_by_me=r.id in witnessed_mine,
             viewer_id=viewer_id,
         )
         for r in reports
     ]
+    if needs_recheck is not None:
+        items = [item for item in items if item.needs_recheck == needs_recheck]
+    if stale_only:
+        items = [item for item in items if item.is_stale]
+    return items
 
 
 @router.get("", response_model=ReportListResponse)
@@ -515,6 +670,8 @@ async def list_reports(
     category: ProblemCategory | None = None,
     lga: str | None = None,
     polling_unit_code: str | None = None,
+    needs_recheck: bool | None = None,
+    stale_only: bool = False,
 ) -> ReportListResponse:
     """List reports for map, confirm queue, and admin filters (without reporter PII)."""
     include_original = bool(
@@ -530,6 +687,8 @@ async def list_reports(
         polling_unit_code=polling_unit_code,
         include_original=include_original,
         viewer_id=viewer_id,
+        needs_recheck=needs_recheck,
+        stale_only=stale_only,
     )
     return ReportListResponse(items=items, total=len(items))
 
@@ -686,6 +845,16 @@ def build_report_detail(
         .where(ReportMedia.report_id == id)
         .order_by(col(ReportMedia.created_at).asc())
     ).all()
+    recheck_rows = session.exec(
+        select(ReportRecheck)
+        .where(ReportRecheck.report_id == id)
+        .order_by(col(ReportRecheck.created_at).asc())
+    ).all()
+    correction_rows = session.exec(
+        select(ReportCorrection)
+        .where(ReportCorrection.report_id == id)
+        .order_by(col(ReportCorrection.created_at).asc())
+    ).all()
     audit_rows = session.exec(
         select(AuditLog)
         .where(AuditLog.report_id == id)
@@ -700,6 +869,9 @@ def build_report_detail(
         report,
         confirmation_count=len(confirmations),
         confirmed_at=confirmations[0].created_at if confirmations else None,
+        last_confirmed_at=confirmations[-1].created_at if confirmations else None,
+        alerted_at=alert_row.created_at if alert_row else None,
+        all_clear_at=all_clear_row.created_at if all_clear_row else None,
         notice_check_status=notice_check_out.result if notice_check_out else "not_run",
         include_original=include_original,
         has_all_clear=all_clear_out is not None,
@@ -723,6 +895,39 @@ def build_report_detail(
         notice_check=notice_check_out,
         alert=alert_out,
         all_clear=all_clear_out,
+        rechecks=[
+            RecheckOut(
+                id=rc.id,
+                report_id=rc.report_id,
+                observer_id=rc.observer_id if include_original else None,
+                outcome=cast(Literal["still_active", "could_not_verify", "resolved"], rc.outcome),
+                note=rc.note if include_original else None,
+                freshness_status=summary.freshness_status,
+                recheck_count=report.recheck_count,
+                created_at=rc.created_at,
+            )
+            for rc in recheck_rows
+        ],
+        corrections=[
+            CorrectionOut(
+                id=cr.id,
+                report_id=cr.report_id,
+                corrected_by_id=cr.corrected_by_id if include_original else None,
+                previous_category=cast(ProblemCategory, cr.previous_category),
+                new_category=cast(ProblemCategory, cr.new_category),
+                previous_severity=cast(Severity, cr.previous_severity),
+                new_severity=cast(Severity, cr.new_severity),
+                previous_polling_unit_code=cr.previous_polling_unit_code,
+                new_polling_unit_code=cr.new_polling_unit_code,
+                previous_what_happened=cr.previous_what_happened,
+                new_what_happened=cr.new_what_happened,
+                reason=cr.reason,
+                alert_updated=alert_row is not None,
+                audit_hash=cr.audit_hash,
+                created_at=cr.created_at,
+            )
+            for cr in correction_rows
+        ],
         media=[
             ReportMediaOut(
                 id=m.id,
@@ -1006,6 +1211,66 @@ async def export_evidence_pack(
     )
 
 
+def _apply_duplicate_confirm_links(
+    session: SessionDep,
+    *,
+    primary_report: Report,
+    confirmer_uuid: UUID,
+    blocked_sibling_ids: set[UUID],
+) -> tuple[list[UUID], list[UUID]]:
+    """Mark eligible open sibling reports in the same incident cluster as matched-confirmed.
+
+    Never adds extra Confirmation rows (1 observer = 1 confirmation) and strictly
+    skips any sibling created by or previously reviewed by the same person.
+    """
+    _, by_report = group_reports_into_incidents(
+        session,
+        is_demo=primary_report.is_demo,
+        polling_unit_code=primary_report.polling_unit_code,
+        category=cast(ProblemCategory, primary_report.category),
+    )
+    inc = by_report.get(primary_report.id)
+    if inc is None:
+        return [], []
+
+    sibling_ids = [rid for rid in inc.report_ids if rid != primary_report.id]
+    if not sibling_ids:
+        return [], []
+
+    siblings = session.exec(
+        select(Report).where(col(Report.id).in_(sibling_ids))
+    ).all()
+    matched_ids: list[UUID] = []
+    skipped_self_ids: list[UUID] = []
+    for sib in siblings:
+        if sib.status != "reported":
+            continue
+        if sib.reporter_id == confirmer_uuid or sib.id in blocked_sibling_ids:
+            skipped_self_ids.append(sib.id)
+            continue
+        sib_reviews = session.exec(
+            select(RejectionReview).where(RejectionReview.report_id == sib.id)
+        ).all()
+        if any(
+            confirmer_uuid in (r.rejected_by_observer_id, r.reviewed_by_observer_id)
+            for r in sib_reviews
+        ):
+            skipped_self_ids.append(sib.id)
+            continue
+        sib.status = "confirmed"
+        sib.matched_report_id = primary_report.id
+        session.add(sib)
+        append_audit_entry(
+            session,
+            report_id=sib.id,
+            actor_id=confirmer_uuid,
+            action="DUPLICATE_CONFIRMED",
+            data=f"matched_to={primary_report.id}",
+        )
+        matched_ids.append(sib.id)
+    return matched_ids, skipped_self_ids
+
+
 def confirm_report_record(
     id: UUID,
     session: SessionDep,
@@ -1013,13 +1278,42 @@ def confirm_report_record(
     current_user: UserOut,
     payload: ConfirmReportRequest | None = None,
     require_demo: bool = False,
+    idempotency_key: str | None = None,
+    blocked_sibling_ids: set[UUID] | None = None,
 ) -> ConfirmReportResponse:
     """Confirm a report as a second, different observer (never the original reporter)."""
+    confirmer_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/confirm"
+        if require_demo
+        else f"POST:/reports/{id}/confirm"
+    )
+    req_hash = compute_request_hash(
+        {
+            "report_id": str(id),
+            "note": payload.note.strip() if payload and payload.note else None,
+            "match_duplicates": bool(payload and payload.match_duplicates),
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=confirmer_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(ConfirmReportResponse, replay)
+
     report = _get_report(session, id, lock=True)
-    if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
-    confirmer_uuid = ensure_user_row(session, current_user)
     if confirmer_uuid == report.reporter_id:
         raise ApiError(
             403,
@@ -1079,10 +1373,17 @@ def confirm_report_record(
         action="REPORT_CONFIRMED",
         data=str(confirmation.id),
     )
+    if payload and payload.match_duplicates:
+        _apply_duplicate_confirm_links(
+            session,
+            primary_report=report,
+            confirmer_uuid=confirmer_uuid,
+            blocked_sibling_ids=blocked_sibling_ids or set(),
+        )
     session.commit()
     session.refresh(confirmation)
 
-    return ConfirmReportResponse(
+    response_model = ConfirmReportResponse(
         report_id=id,
         status="confirmed",
         confirmation=ConfirmationOut(
@@ -1094,6 +1395,53 @@ def confirm_report_record(
         ),
         audit_hash=audit_entry.hash,
     )
+    return cast(
+        ConfirmReportResponse,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=confirmer_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=200,
+            response_model=response_model,
+            resource_id=id,
+            is_demo=require_demo,
+        ),
+    )
+
+
+async def _blocked_same_person_sibling_ids(
+    session: SessionDep,
+    supabase_client: SupabaseClientDep,
+    *,
+    report: Report,
+    observer: UserOut,
+    device_id: DeviceId,
+) -> set[UUID]:
+    _, by_report = group_reports_into_incidents(
+        session,
+        is_demo=report.is_demo,
+        polling_unit_code=report.polling_unit_code,
+        category=cast(ProblemCategory, report.category),
+    )
+    inc = by_report.get(report.id)
+    if inc is None:
+        return set()
+    sibling_ids = [rid for rid in inc.report_ids if rid != report.id]
+    if not sibling_ids:
+        return set()
+    blocked: set[UUID] = set()
+    for sib in session.exec(select(Report).where(col(Report.id).in_(sibling_ids))).all():
+        if await is_same_person_for_report(
+            session,
+            supabase_client,
+            report=sib,
+            observer=observer,
+            device_id=device_id,
+        ):
+            blocked.add(sib.id)
+    return blocked
 
 
 @router.post(
@@ -1108,8 +1456,10 @@ async def confirm_report(
     supabase_client: SupabaseClientDep,
     payload: ConfirmReportRequest | None = None,
     x_device_id: DeviceId = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> ConfirmReportResponse:
     """Confirm a report as a second, different observer (never the original reporter)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     await ensure_different_person(
         session,
         supabase_client,
@@ -1117,8 +1467,723 @@ async def confirm_report(
         observer=current_user,
         device_id=x_device_id,
     )
+    blocked_siblings: set[UUID] = set()
+    if payload and payload.match_duplicates:
+        target = _get_report(session, id)
+        if target is not None and not target.is_demo:
+            blocked_siblings = await _blocked_same_person_sibling_ids(
+                session,
+                supabase_client,
+                report=target,
+                observer=current_user,
+                device_id=x_device_id,
+            )
     return confirm_report_record(
-        id, session, current_user=current_user, payload=payload, require_demo=False
+        id,
+        session,
+        current_user=current_user,
+        payload=payload,
+        require_demo=False,
+        idempotency_key=resolved_key,
+        blocked_sibling_ids=blocked_siblings,
+    )
+
+
+def build_duplicate_candidates(
+    id: UUID,
+    session: SessionDep,
+    *,
+    current_user: UserOut | None = None,
+    require_demo: bool = False,
+) -> DuplicateListResponse:
+    """List open duplicate reports matching this report's unit + category window (zero PII)."""
+    report = _get_report(session, id)
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    _, by_report = group_reports_into_incidents(
+        session,
+        is_demo=require_demo,
+        polling_unit_code=report.polling_unit_code,
+        category=cast(ProblemCategory, report.category),
+    )
+    inc = by_report.get(report.id)
+    if inc is None:
+        return DuplicateListResponse(
+            report_id=report.id,
+            incident_key=f"{report.polling_unit_code}::{report.category}::1",
+            report_count=1,
+            confirmed_count=0,
+            danger_level="Unconfirmed",
+            items=[],
+            total=0,
+        )
+
+    sibling_ids = [rid for rid in inc.report_ids if rid != report.id]
+    siblings = (
+        session.exec(
+            select(Report)
+            .where(col(Report.id).in_(sibling_ids))
+            .order_by(col(Report.created_at).asc())
+        ).all()
+        if sibling_ids
+        else []
+    )
+    viewer_uuid = UUID(current_user.id) if current_user else None
+    is_obs = bool(current_user and current_user.role == "observer")
+    items: list[DuplicateCandidateOut] = []
+    for sib in siblings:
+        eligible = True
+        reason: str | None = None
+        if not is_obs:
+            eligible = False
+            reason = "Only an accredited observer can confirm."
+        elif sib.status in ("confirmed", "alerted", "rejected", "rejection_pending_review"):
+            eligible = False
+            reason = f"Already {sib.status}."
+        elif viewer_uuid is not None and sib.reporter_id == viewer_uuid:
+            eligible = False
+            reason = "Cannot confirm your own report."
+        items.append(
+            DuplicateCandidateOut(
+                report_id=sib.id,
+                polling_unit_name=sib.polling_unit_name,
+                polling_unit_code=sib.polling_unit_code,
+                category=cast(ProblemCategory, sib.category),
+                severity=cast(Severity, sib.severity),
+                status=cast(ReportStatus, sib.status),
+                what_happened=sib.what_happened,
+                matched_report_id=sib.matched_report_id,
+                eligible_to_confirm=eligible,
+                ineligible_reason=reason,
+                created_at=sib.created_at,
+            )
+        )
+    return DuplicateListResponse(
+        report_id=report.id,
+        incident_key=inc.incident_key,
+        report_count=inc.report_count,
+        confirmed_count=inc.confirmed_count,
+        danger_level=inc.danger_level,
+        items=items,
+        total=len(items),
+    )
+
+
+@router.get(
+    "/{id}/duplicates",
+    tags=["Confirm & Notice Check"],
+    response_model=DuplicateListResponse,
+)
+async def list_report_duplicates(
+    id: UUID,
+    session: SessionDep,
+    current_user: OptionalUser = None,
+) -> DuplicateListResponse:
+    """List duplicate sibling reports for the same unit + category window (zero PII)."""
+    return build_duplicate_candidates(
+        id, session, current_user=current_user, require_demo=False
+    )
+
+
+def match_confirm_report_record(
+    id: UUID,
+    session: SessionDep,
+    *,
+    current_user: UserOut,
+    payload: MatchConfirmRequest | None = None,
+    require_demo: bool = False,
+    idempotency_key: str | None = None,
+    blocked_sibling_ids: set[UUID] | None = None,
+) -> MatchConfirmResponse:
+    """Confirm a report once and match-confirm all eligible duplicate siblings cleanly."""
+    confirmer_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/match-confirm"
+        if require_demo
+        else f"POST:/reports/{id}/match-confirm"
+    )
+    req_hash = compute_request_hash(
+        {
+            "report_id": str(id),
+            "note": payload.note.strip() if payload and payload.note else None,
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=confirmer_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(MatchConfirmResponse, replay)
+
+    report = _get_report(session, id, lock=True)
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    if confirmer_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "SELF_CONFIRMATION_FORBIDDEN",
+            "A different observer must confirm this report. You cannot confirm your own report.",
+        )
+
+    if report.status in ("alerted", "rejected", "rejection_pending_review"):
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            f"Cannot confirm a report with status '{report.status}'.",
+        )
+
+    prior_reviews = session.exec(
+        select(RejectionReview).where(RejectionReview.report_id == id)
+    ).all()
+    for rev in prior_reviews:
+        if confirmer_uuid in (
+            rev.rejected_by_observer_id,
+            rev.reviewed_by_observer_id,
+        ):
+            raise ApiError(
+                403,
+                "ALREADY_ACTED_ON_REPORT",
+                "An observer who rejected or reviewed this report cannot confirm it.",
+            )
+
+    duplicate = session.exec(
+        select(Confirmation).where(
+            Confirmation.report_id == id,
+            Confirmation.confirmer_id == confirmer_uuid,
+        )
+    ).first()
+    if duplicate:
+        raise ApiError(
+            409,
+            "DUPLICATE_CONFIRMATION",
+            "You have already confirmed this report.",
+        )
+
+    confirmation = Confirmation(
+        report_id=id,
+        confirmer_id=confirmer_uuid,
+        note=payload.note.strip() if payload and payload.note else None,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(confirmation)
+    report.status = "confirmed"
+    session.add(report)
+    session.flush()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=confirmer_uuid,
+        action="REPORT_CONFIRMED",
+        data=str(confirmation.id),
+    )
+    matched_ids, skipped_self_ids = _apply_duplicate_confirm_links(
+        session,
+        primary_report=report,
+        confirmer_uuid=confirmer_uuid,
+        blocked_sibling_ids=blocked_sibling_ids or set(),
+    )
+    session.commit()
+    session.refresh(confirmation)
+
+    _, by_report = group_reports_into_incidents(
+        session,
+        is_demo=require_demo,
+        polling_unit_code=report.polling_unit_code,
+        category=cast(ProblemCategory, report.category),
+    )
+    inc = by_report.get(report.id)
+    response_model = MatchConfirmResponse(
+        report_id=id,
+        status="confirmed",
+        confirmation=ConfirmationOut(
+            id=confirmation.id,
+            report_id=confirmation.report_id,
+            confirmer_id=confirmation.confirmer_id,
+            note=confirmation.note,
+            created_at=confirmation.created_at,
+        ),
+        matched_report_ids=matched_ids,
+        skipped_self_reported_ids=skipped_self_ids,
+        incident_key=(
+            inc.incident_key
+            if inc
+            else f"{report.polling_unit_code}::{report.category}::1"
+        ),
+        confirmed_count=inc.confirmed_count if inc else 1,
+        danger_level=inc.danger_level if inc else "Low",
+        audit_hash=audit_entry.hash,
+    )
+    return cast(
+        MatchConfirmResponse,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=confirmer_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=200,
+            response_model=response_model,
+            resource_id=id,
+            is_demo=require_demo,
+        ),
+    )
+
+
+@router.post(
+    "/{id}/match-confirm",
+    tags=["Confirm & Notice Check"],
+    response_model=MatchConfirmResponse,
+)
+async def match_confirm_report(
+    id: UUID,
+    session: SessionDep,
+    current_user: ObserverUser,
+    supabase_client: SupabaseClientDep,
+    payload: MatchConfirmRequest | None = None,
+    x_device_id: DeviceId = None,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> MatchConfirmResponse:
+    """Confirm a report and link matching unconfirmed duplicates (two-person rule enforced on every report)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
+    target = _get_report(session, id)
+    blocked_siblings = (
+        await _blocked_same_person_sibling_ids(
+            session,
+            supabase_client,
+            report=target,
+            observer=current_user,
+            device_id=x_device_id,
+        )
+        if target is not None and not target.is_demo
+        else set()
+    )
+    return match_confirm_report_record(
+        id,
+        session,
+        current_user=current_user,
+        payload=payload,
+        require_demo=False,
+        idempotency_key=resolved_key,
+        blocked_sibling_ids=blocked_siblings,
+    )
+
+
+def recheck_report_record(
+    id: UUID,
+    payload: RecheckRequest,
+    session: SessionDep,
+    *,
+    current_user: UserOut,
+    require_demo: bool = False,
+    idempotency_key: str | None = None,
+) -> RecheckOut:
+    """Record a different observer's freshness recheck on an active or ageing report."""
+    observer_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/recheck"
+        if require_demo
+        else f"POST:/reports/{id}/recheck"
+    )
+    note_clean = payload.note.strip() if payload.note and payload.note.strip() else None
+    req_hash = compute_request_hash(
+        {"report_id": str(id), "outcome": payload.outcome, "note": note_clean}
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=observer_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(RecheckOut, replay)
+
+    report = _get_report(session, id, lock=True)
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    if observer_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "SELF_CONFIRMATION_FORBIDDEN",
+            "A different observer must recheck this report. You cannot recheck your own report.",
+        )
+
+    if report.status in ("rejected", "rejection_pending_review"):
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            f"Cannot recheck a report with status '{report.status}'.",
+        )
+
+    now = datetime.now(timezone.utc)
+    recheck = ReportRecheck(
+        report_id=id,
+        observer_id=observer_uuid,
+        outcome=payload.outcome,
+        note=note_clean,
+        is_demo=report.is_demo,
+        created_at=now,
+    )
+    session.add(recheck)
+    report.recheck_status = payload.outcome
+    report.recheck_count += 1
+    report.last_rechecked_at = now
+    session.add(report)
+    session.flush()
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=observer_uuid,
+        action="REPORT_RECHECKED",
+        data=f"outcome={payload.outcome}",
+    )
+    has_all_clear = (
+        session.exec(select(AllClear.id).where(AllClear.report_id == id)).first()
+        is not None
+    )
+    freshness = compute_freshness(
+        status=report.status,
+        has_all_clear=has_all_clear,
+        last_activity_at=now,
+        recheck_status=report.recheck_status,
+        now=now,
+    )
+    session.commit()
+    session.refresh(recheck)
+
+    response_model = RecheckOut(
+        id=recheck.id,
+        report_id=recheck.report_id,
+        observer_id=recheck.observer_id,
+        outcome=payload.outcome,
+        note=recheck.note,
+        freshness_status=freshness.freshness_status,
+        recheck_count=report.recheck_count,
+        created_at=recheck.created_at,
+        audit_hash=audit_entry.hash,
+    )
+    return cast(
+        RecheckOut,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=observer_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=200,
+            response_model=response_model,
+            resource_id=recheck.id,
+            is_demo=require_demo,
+        ),
+    )
+
+
+@router.post(
+    "/{id}/recheck",
+    tags=["Confirm & Notice Check"],
+    response_model=RecheckOut,
+)
+async def recheck_report(
+    id: UUID,
+    payload: RecheckRequest,
+    session: SessionDep,
+    current_user: ObserverUser,
+    supabase_client: SupabaseClientDep,
+    x_device_id: DeviceId = None,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> RecheckOut:
+    """Record a site recheck by a different observer (resets freshness timer; never auto-confirms)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
+    return recheck_report_record(
+        id,
+        payload,
+        session,
+        current_user=current_user,
+        require_demo=False,
+        idempotency_key=resolved_key,
+    )
+
+
+def correct_report_record(
+    id: UUID,
+    payload: CorrectionRequest,
+    session: SessionDep,
+    *,
+    current_user: UserOut,
+    require_demo: bool = False,
+    idempotency_key: str | None = None,
+) -> CorrectionOut:
+    """Apply a factual correction while preserving immutable history and re-syncing published alerts."""
+    actor_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/correct"
+        if require_demo
+        else f"POST:/reports/{id}/correct"
+    )
+    cleaned_reason = payload.reason.strip()
+    cleaned_pu = (
+        payload.polling_unit_code.strip()
+        if payload.polling_unit_code is not None
+        else None
+    )
+    cleaned_what = (
+        payload.what_happened.strip()
+        if payload.what_happened is not None
+        else None
+    )
+    req_hash = compute_request_hash(
+        {
+            "report_id": str(id),
+            "category": payload.category,
+            "severity": payload.severity,
+            "polling_unit_code": cleaned_pu,
+            "what_happened": cleaned_what,
+            "reason": cleaned_reason,
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=actor_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(CorrectionOut, replay)
+
+    report = _get_report(session, id, lock=True)
+    if (
+        not report
+        or report.is_demo != require_demo
+        or (require_demo and report.demo_cleared_at is not None)
+    ):
+        raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
+
+    if actor_uuid == report.reporter_id:
+        raise ApiError(
+            403,
+            "SELF_CONFIRMATION_FORBIDDEN",
+            "A different observer must correct this report. You cannot correct your own report.",
+        )
+
+    if report.status in ("rejected", "rejection_pending_review"):
+        raise ApiError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            f"Cannot correct a report with status '{report.status}'.",
+        )
+
+    prev_cat = cast(ProblemCategory, report.category)
+    prev_sev = cast(Severity, report.severity)
+    prev_pu_code = report.polling_unit_code
+    prev_what = report.what_happened
+
+    new_cat = payload.category or prev_cat
+    new_sev = payload.severity or prev_sev
+    new_pu_code = prev_pu_code
+    new_pu_name = report.polling_unit_name
+    new_lga = report.lga
+    new_state = report.state
+    new_lat = report.latitude
+    new_lng = report.longitude
+
+    if cleaned_pu is not None and cleaned_pu != prev_pu_code:
+        pu = session.exec(
+            select(PollingUnit).where(PollingUnit.code == cleaned_pu)
+        ).first()
+        if not pu:
+            raise ApiError(404, "POLLING_UNIT_NOT_FOUND", "Polling unit not found.")
+        new_pu_code = pu.code
+        new_pu_name = pu.name
+        new_lga = pu.lga
+        new_state = pu.state
+        new_lat = pu.latitude
+        new_lng = pu.longitude
+
+    new_what = cleaned_what if cleaned_what is not None else prev_what
+
+    alert_row = session.exec(select(Alert).where(Alert.report_id == id)).first()
+    if alert_row is not None and new_cat == "fake_inec_notice":
+        matched_nc = session.exec(
+            select(NoticeCheck)
+            .where(NoticeCheck.report_id == id)
+            .order_by(col(NoticeCheck.checked_at).desc())
+        ).first()
+        if not matched_nc or matched_nc.result != "matched":
+            raise ApiError(
+                409,
+                "FAKE_NOTICE_UNVERIFIED",
+                "Cannot change an alerted report to fake_inec_notice without a matched notice check.",
+            )
+
+    now = datetime.now(timezone.utc)
+    report.category = new_cat
+    report.severity = new_sev
+    report.polling_unit_code = new_pu_code
+    report.polling_unit_name = new_pu_name
+    report.lga = new_lga
+    report.state = new_state
+    report.latitude = new_lat
+    report.longitude = new_lng
+    report.what_happened = new_what
+    report.correction_status = "corrected"
+    report.correction_count += 1
+    report.last_corrected_at = now
+    report.last_correction_reason = cleaned_reason
+    session.add(report)
+
+    alert_updated = False
+    if alert_row is not None and (
+        new_cat != prev_cat or new_pu_code != prev_pu_code
+    ):
+        updated_translations = build_alert_translations(new_pu_name, new_cat)
+        alert_row.pidgin_text = updated_translations.pcm
+        alert_row.hausa_text = updated_translations.ha
+        alert_row.yoruba_text = updated_translations.yo
+        alert_row.igbo_text = updated_translations.ig
+        alert_row.english_text = updated_translations.en
+        session.add(alert_row)
+        alert_updated = True
+
+    all_clear_row = session.exec(
+        select(AllClear).where(AllClear.report_id == id)
+    ).first()
+    if all_clear_row is not None and new_pu_code != prev_pu_code:
+        updated_ac = build_all_clear_translations(new_pu_name)
+        all_clear_row.pidgin_text = updated_ac.pcm
+        all_clear_row.hausa_text = updated_ac.ha
+        all_clear_row.yoruba_text = updated_ac.yo
+        all_clear_row.igbo_text = updated_ac.ig
+        all_clear_row.english_text = updated_ac.en
+        session.add(all_clear_row)
+
+    audit_entry = append_audit_entry(
+        session,
+        report_id=id,
+        actor_id=actor_uuid,
+        action="REPORT_CORRECTED",
+        data=f"cat={prev_cat}->{new_cat}|sev={prev_sev}->{new_sev}|pu={new_pu_code}",
+    )
+    corr = ReportCorrection(
+        report_id=id,
+        corrected_by_id=actor_uuid,
+        previous_category=prev_cat,
+        new_category=new_cat,
+        previous_severity=prev_sev,
+        new_severity=new_sev,
+        previous_polling_unit_code=prev_pu_code,
+        new_polling_unit_code=new_pu_code,
+        previous_what_happened=prev_what if cleaned_what is not None else None,
+        new_what_happened=cleaned_what,
+        reason=cleaned_reason,
+        audit_hash=audit_entry.hash,
+        is_demo=report.is_demo,
+        created_at=now,
+    )
+    session.add(corr)
+    session.commit()
+    session.refresh(corr)
+
+    response_model = CorrectionOut(
+        id=corr.id,
+        report_id=corr.report_id,
+        corrected_by_id=corr.corrected_by_id,
+        previous_category=prev_cat,
+        new_category=new_cat,
+        previous_severity=prev_sev,
+        new_severity=new_sev,
+        previous_polling_unit_code=prev_pu_code,
+        new_polling_unit_code=new_pu_code,
+        previous_what_happened=corr.previous_what_happened,
+        new_what_happened=corr.new_what_happened,
+        reason=corr.reason,
+        alert_updated=alert_updated,
+        audit_hash=corr.audit_hash,
+        created_at=corr.created_at,
+    )
+    return cast(
+        CorrectionOut,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=actor_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=200,
+            response_model=response_model,
+            resource_id=corr.id,
+            is_demo=require_demo,
+        ),
+    )
+
+
+@router.post(
+    "/{id}/correct",
+    tags=["Confirm & Notice Check"],
+    response_model=CorrectionOut,
+)
+async def correct_report(
+    id: UUID,
+    payload: CorrectionRequest,
+    session: SessionDep,
+    current_user: ObserverOrAdminUser,
+    supabase_client: SupabaseClientDep,
+    x_device_id: DeviceId = None,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> CorrectionOut:
+    """Correct factual fields on a report/alert with immutable history (different person only)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
+    await ensure_different_person(
+        session,
+        supabase_client,
+        report_id=id,
+        observer=current_user,
+        device_id=x_device_id,
+    )
+    return correct_report_record(
+        id,
+        payload,
+        session,
+        current_user=current_user,
+        require_demo=False,
+        idempotency_key=resolved_key,
     )
 
 
@@ -1129,13 +2194,36 @@ def run_notice_check_record(
     current_user: UserOut,
     payload: NoticeCheckRequest | None = None,
     require_demo: bool = False,
+    idempotency_key: str | None = None,
 ) -> NoticeCheckOut:
     """Compare report text against seeded INEC notices; never invent a match."""
+    actor_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/notice-check"
+        if require_demo
+        else f"POST:/reports/{id}/notice-check"
+    )
+    req_hash = compute_request_hash(
+        {
+            "report_id": str(id),
+            "text_override": payload.text_override if payload else None,
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=actor_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(NoticeCheckOut, replay)
+
     report = _get_report(session, id)
     if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
-    actor_uuid = ensure_user_row(session, current_user)
     text_to_check = (
         payload.text_override
         if payload and payload.text_override is not None
@@ -1172,7 +2260,7 @@ def run_notice_check_record(
     session.refresh(check_row)
     source_url, source_domain = recorded_source(matched)
 
-    return NoticeCheckOut(
+    response_model = NoticeCheckOut(
         id=check_row.id,
         report_id=check_row.report_id,
         result="matched" if matched else "unverified",
@@ -1182,6 +2270,20 @@ def run_notice_check_record(
         source_domain=source_domain,
         checked_at=check_row.checked_at,
         audit_hash=audit_entry.hash,
+    )
+    return cast(
+        NoticeCheckOut,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=actor_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=200,
+            response_model=response_model,
+            resource_id=check_row.id,
+            is_demo=require_demo,
+        ),
     )
 
 
@@ -1195,10 +2297,17 @@ async def run_notice_check(
     session: SessionDep,
     current_user: ObserverOrAdminUser,
     payload: NoticeCheckRequest | None = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> NoticeCheckOut:
     """Compare report text against seeded INEC notices; never invent a match."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     return run_notice_check_record(
-        id, session, current_user=current_user, payload=payload, require_demo=False
+        id,
+        session,
+        current_user=current_user,
+        payload=payload,
+        require_demo=False,
+        idempotency_key=resolved_key,
     )
 
 
@@ -1510,8 +2619,32 @@ def create_alert_record(
     current_user: UserOut,
     payload: CreateAlertRequest | None = None,
     require_demo: bool = False,
+    idempotency_key: str | None = None,
 ) -> AlertRecordOut:
     """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
+    actor_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/alert"
+        if require_demo
+        else f"POST:/reports/{id}/alert"
+    )
+    req_hash = compute_request_hash(
+        {
+            "report_id": str(id),
+            "action_guidance": payload.action_guidance if payload else None,
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=actor_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(AlertRecordOut, replay)
+
     report = _get_report(session, id)
     if not report or report.is_demo != require_demo or (require_demo and report.demo_cleared_at is not None):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
@@ -1559,7 +2692,6 @@ def create_alert_record(
             "A fake_inec_notice report requires a matched official notice check before sending an alert.",
         )
 
-    actor_uuid = ensure_user_row(session, current_user)
     translations = build_alert_translations(
         report.polling_unit_name,
         report.category,
@@ -1599,13 +2731,27 @@ def create_alert_record(
     session.commit()
     session.refresh(alert_row)
 
-    return AlertRecordOut(
+    response_model = AlertRecordOut(
         id=alert_row.id,
         report_id=alert_row.report_id,
         status="alerted",
         translations=translations,
         audio_urls=AlertAudioUrls(**audio_urls),
         created_at=alert_row.created_at,
+    )
+    return cast(
+        AlertRecordOut,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=actor_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=201,
+            response_model=response_model,
+            resource_id=alert_row.id,
+            is_demo=require_demo,
+        ),
     )
 
 
@@ -1620,10 +2766,17 @@ async def create_alert(
     session: SessionDep,
     current_user: ObserverOrAdminUser,
     payload: CreateAlertRequest | None = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> AlertRecordOut:
     """Create a calm voter alert ONLY if confirmed AND notice check satisfies rules."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     return create_alert_record(
-        id, session, current_user=current_user, payload=payload, require_demo=False
+        id,
+        session,
+        current_user=current_user,
+        payload=payload,
+        require_demo=False,
+        idempotency_key=resolved_key,
     )
 
 
@@ -1633,8 +2786,27 @@ def create_all_clear_record(
     *,
     current_user: UserOut,
     require_demo: bool = False,
+    idempotency_key: str | None = None,
 ) -> AllClearRecordOut:
     """Send an All-Clear message ONLY after an Alert was triggered and by a different observer."""
+    sender_uuid = ensure_user_row(session, current_user)
+    scope = (
+        f"POST:/demo/reports/{id}/all-clear"
+        if require_demo
+        else f"POST:/reports/{id}/all-clear"
+    )
+    req_hash = compute_request_hash({"report_id": str(id)})
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=sender_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(AllClearRecordOut, replay)
+
     report = _get_report(session, id)
     if (
         not report
@@ -1643,7 +2815,6 @@ def create_all_clear_record(
     ):
         raise ApiError(404, "REPORT_NOT_FOUND", "Report not found.")
 
-    sender_uuid = ensure_user_row(session, current_user)
     if sender_uuid == report.reporter_id:
         raise ApiError(
             403,
@@ -1699,13 +2870,27 @@ def create_all_clear_record(
     session.commit()
     session.refresh(all_clear_row)
 
-    return AllClearRecordOut(
+    response_model = AllClearRecordOut(
         id=all_clear_row.id,
         report_id=all_clear_row.report_id,
         sent_by_observer_id=all_clear_row.sent_by_observer_id,
         translations=translations,
         created_at=all_clear_row.created_at,
         audit_hash=all_clear_row.audit_hash,
+    )
+    return cast(
+        AllClearRecordOut,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=sender_uuid,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=201,
+            response_model=response_model,
+            resource_id=all_clear_row.id,
+            is_demo=require_demo,
+        ),
     )
 
 
@@ -1721,8 +2906,10 @@ async def create_all_clear(
     current_user: ObserverUser,
     supabase_client: SupabaseClientDep,
     x_device_id: DeviceId = None,
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> AllClearRecordOut:
     """Publish a calm All-Clear message for a resolved alerted report (different observer only)."""
+    resolved_key = normalize_idempotency_key(idempotency_key)
     await ensure_different_person(
         session,
         supabase_client,
@@ -1731,5 +2918,9 @@ async def create_all_clear(
         device_id=x_device_id,
     )
     return create_all_clear_record(
-        id, session, current_user=current_user, require_demo=False
+        id,
+        session,
+        current_user=current_user,
+        require_demo=False,
+        idempotency_key=resolved_key,
     )

@@ -6,6 +6,7 @@ confirmations, alerts, or All-Clears, so a tap can never trigger or cancel one.
 
 import math
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 from sqlmodel import Session, col, select
 
@@ -13,6 +14,11 @@ from app.core.errors import ApiError
 from app.models.tables import AllGoodTap, PollingUnit, UserAccount
 from app.schemas.auth import UserOut
 from app.schemas.polling_units import AllGoodRequest, AllGoodResponse, AllGoodSummary
+from app.services.idempotency import (
+    compute_request_hash,
+    lookup_idempotent_replay,
+    save_idempotent_response,
+)
 from app.services.users import ensure_user_row
 
 # One tap per user per unit per hour, and counts cover the same hour, so a count
@@ -49,16 +55,40 @@ def summarize_all_good(session: Session, *, is_demo: bool) -> dict[str, AllGoodS
 
 
 def record_all_good(
-    session: Session, *, current_user: UserOut, payload: AllGoodRequest, is_demo: bool
+    session: Session,
+    *,
+    current_user: UserOut,
+    payload: AllGoodRequest,
+    is_demo: bool,
+    idempotency_key: str | None = None,
 ) -> AllGoodResponse:
     """Save one tap, limited to one per user per polling unit per hour."""
+    user_id = ensure_user_row(session, current_user)
+    scope = "POST:/demo/all-good" if is_demo else "POST:/all-good"
+    req_hash = compute_request_hash(
+        {
+            "polling_unit_code": payload.polling_unit_code.strip(),
+            "queue": payload.queue,
+            "is_demo": is_demo,
+        }
+    )
+    if idempotency_key:
+        replay = lookup_idempotent_replay(
+            session,
+            scope=scope,
+            actor_id=user_id,
+            key=idempotency_key,
+            request_hash=req_hash,
+        )
+        if replay is not None:
+            return cast(AllGoodResponse, replay)
+
     unit = session.exec(
         select(PollingUnit).where(PollingUnit.code == payload.polling_unit_code.strip())
     ).first()
     if not unit:
         raise ApiError(404, "POLLING_UNIT_NOT_FOUND", "Polling unit not found.")
 
-    user_id = ensure_user_row(session, current_user)
     # Lock this user's row so two quick taps cannot both pass the check below
     session.exec(
         select(UserAccount).where(UserAccount.id == user_id).with_for_update()
@@ -95,10 +125,23 @@ def record_all_good(
         )
     )
     session.commit()
-    return AllGoodResponse(
+    response_model = AllGoodResponse(
         polling_unit_code=unit.code,
         polling_unit_name=unit.name,
         queue=payload.queue,
         created_at=now,
         all_good=summarize_all_good(session, is_demo=is_demo)[unit.code],
+    )
+    return cast(
+        AllGoodResponse,
+        save_idempotent_response(
+            session,
+            scope=scope,
+            actor_id=user_id,
+            key=idempotency_key,
+            request_hash=req_hash,
+            status_code=201,
+            response_model=response_model,
+            is_demo=is_demo,
+        ),
     )

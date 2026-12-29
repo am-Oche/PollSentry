@@ -2,9 +2,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.auth import UserOut
+from app.services.freshness import FreshnessStatus
 
 ProblemCategory = Literal[
     "vote_buying",
@@ -25,9 +26,15 @@ ReportStatus = Literal[
 NoticeCheckStatus = Literal["not_run", "matched", "unverified"]
 MediaFileType = Literal["photo", "video", "voice"]
 DangerLevel = Literal["Unconfirmed", "Low", "Medium", "High", "Critical"]
+RecheckStatus = Literal["none", "still_active", "could_not_verify", "resolved"]
+RecheckOutcome = Literal["still_active", "could_not_verify", "resolved"]
+CorrectionStatus = Literal["none", "corrected"]
 AuditAction = Literal[
     "REPORT_CREATED",
     "REPORT_CONFIRMED",
+    "DUPLICATE_CONFIRMED",
+    "REPORT_RECHECKED",
+    "REPORT_CORRECTED",
     "REPORT_REJECTED",
     "REPORT_WITHDRAWN",
     "REJECTION_REVIEWED",
@@ -124,7 +131,33 @@ class ReportSummary(BaseModel):
     witness_count: int = 0
     witnessed_by_me: bool = False
     notice_check_status: NoticeCheckStatus = "not_run"
+    matched_report_id: UUID | None = None
+    recheck_status: RecheckStatus = "none"
+    recheck_count: int = 0
+    last_rechecked_at: datetime | None = None
+    correction_status: CorrectionStatus = "none"
+    correction_count: int = 0
+    last_corrected_at: datetime | None = None
+    last_correction_reason: str | None = None
+    freshness_status: FreshnessStatus = "fresh"
+    age_minutes: int = 0
+    is_stale: bool = False
+    needs_recheck: bool = False
     created_at: datetime
+
+
+class DuplicateMatchSummary(BaseModel):
+    """Existing active incident at the same polling unit + category within the match window."""
+
+    incident_key: str
+    primary_report_id: UUID
+    matched_report_ids: list[UUID]
+    report_count: int
+    confirmed_count: int
+    danger_level: DangerLevel
+    status: ReportStatus
+    already_confirmed: bool
+    requires_different_observer: bool = True
 
 
 class CreateReportResponse(BaseModel):
@@ -133,6 +166,7 @@ class CreateReportResponse(BaseModel):
     report: ReportSummary
     pin: MapPin
     withdraw_code: str  # shown once to the reporter; only its hash is stored
+    matched_incident: DuplicateMatchSummary | None = None
 
 
 class WithdrawReportRequest(BaseModel):
@@ -170,6 +204,55 @@ class ConfirmReportRequest(BaseModel):
     """Matches #/components/schemas/ConfirmReportRequest in openapi.yaml."""
 
     note: str | None = Field(default=None, max_length=500)
+    match_duplicates: bool = False
+
+
+class DuplicateCandidateOut(BaseModel):
+    """One sibling duplicate report in the same incident window (zero reporter PII)."""
+
+    report_id: UUID
+    polling_unit_name: str
+    polling_unit_code: str
+    category: ProblemCategory
+    severity: Severity
+    status: ReportStatus
+    what_happened: str
+    matched_report_id: UUID | None = None
+    eligible_to_confirm: bool
+    ineligible_reason: str | None = None
+    created_at: datetime
+
+
+class DuplicateListResponse(BaseModel):
+    """Cluster of duplicate candidate reports matching a report."""
+
+    report_id: UUID
+    incident_key: str
+    report_count: int
+    confirmed_count: int
+    danger_level: DangerLevel
+    items: list[DuplicateCandidateOut]
+    total: int
+
+
+class MatchConfirmRequest(BaseModel):
+    """Confirm a report and link all eligible unconfirmed duplicates in its incident cluster."""
+
+    note: str | None = Field(default=None, max_length=500)
+
+
+class MatchConfirmResponse(BaseModel):
+    """Result of duplicate-to-confirm matching by a different accredited observer."""
+
+    report_id: UUID
+    status: ReportStatus
+    confirmation: ConfirmationOut
+    matched_report_ids: list[UUID] = Field(default_factory=list)
+    skipped_self_reported_ids: list[UUID] = Field(default_factory=list)
+    incident_key: str
+    confirmed_count: int
+    danger_level: DangerLevel
+    audit_hash: str
 
 
 class ConfirmReportResponse(BaseModel):
@@ -331,6 +414,40 @@ class AllClearRecordOut(BaseModel):
     audit_hash: str
 
 
+class WhyAlertReceiptOut(BaseModel):
+    """Tamper-evident public explanation for why an alert was published (no PII)."""
+
+    report_count: int
+    confirmed_count: int
+    independent_confirmers_count: int
+    witness_count: int
+    danger_level: DangerLevel
+    two_person_verified: bool
+    notice_check_status: NoticeCheckStatus
+    notice_title: str | None = None
+    notice_source_url: str | None = None
+    notice_source_domain: str | None = None
+    notice_checked_at: datetime | None = None
+    photo_sha256: str | None = None
+    photo_count: int = 0
+    reported_at: datetime
+    confirmed_at: datetime | None = None
+    alerted_at: datetime
+    all_clear_at: datetime | None = None
+    audit_hash: str | None = None
+    recheck_count: int = 0
+    last_rechecked_at: datetime | None = None
+    freshness_status: FreshnessStatus = "fresh"
+    age_minutes: int = 0
+    is_stale: bool = False
+    needs_recheck: bool = False
+    correction_count: int = 0
+    last_corrected_at: datetime | None = None
+    last_correction_reason: str | None = None
+    reason_codes: list[str] = Field(default_factory=list)
+    summary: str
+
+
 class PublicAlert(BaseModel):
     """Matches #/components/schemas/PublicAlert in openapi.yaml (no reporter PII)."""
 
@@ -354,8 +471,34 @@ class PublicAlert(BaseModel):
     report_count: int = 1
     confirmed_count: int = 0
     danger_level: DangerLevel = "Unconfirmed"
+    reported_at: datetime | None = None
     confirmed_at: datetime | None = None
+    alerted_at: datetime | None = None
+    all_clear_at: datetime | None = None
+    freshness_status: FreshnessStatus = "fresh"
+    age_minutes: int = 0
+    is_stale: bool = False
+    needs_recheck: bool = False
+    recheck_count: int = 0
+    correction_count: int = 0
+    why_alert: WhyAlertReceiptOut | None = None
     created_at: datetime
+
+
+class AlertReceiptResponse(BaseModel):
+    """Public why-alert receipt response for one Alert or All-Clear."""
+
+    id: UUID
+    report_id: UUID
+    alert_type: Literal["alert", "all_clear"]
+    lang: AlertLang
+    polling_unit_name: str
+    polling_unit_code: str
+    lga: str
+    state: str
+    category: ProblemCategory
+    severity: Severity
+    why_alert: WhyAlertReceiptOut
 
 
 class AlertListResponse(BaseModel):
@@ -378,6 +521,70 @@ class AuditLogOut(BaseModel):
     created_at: datetime
 
 
+class RecheckRequest(BaseModel):
+    """Submit an observer site recheck for an ageing or unclear report."""
+
+    outcome: RecheckOutcome
+    note: str | None = Field(default=None, max_length=500)
+
+
+class RecheckOut(BaseModel):
+    """Recorded observer freshness recheck (identity & note hidden from voters/public)."""
+
+    id: UUID
+    report_id: UUID
+    observer_id: UUID | None = None
+    outcome: RecheckOutcome
+    note: str | None = None
+    freshness_status: FreshnessStatus = "fresh"
+    recheck_count: int = 1
+    created_at: datetime
+    audit_hash: str | None = None
+
+
+class CorrectionRequest(BaseModel):
+    """Fix factual category, severity, polling unit, or text while preserving audit history."""
+
+    category: ProblemCategory | None = None
+    severity: Severity | None = None
+    polling_unit_code: str | None = None
+    what_happened: str | None = Field(default=None, min_length=5, max_length=2000)
+    reason: str = Field(min_length=3, max_length=500)
+
+    @model_validator(mode="after")
+    def _require_corrected_field(self) -> "CorrectionRequest":
+        if (
+            self.category is None
+            and self.severity is None
+            and self.polling_unit_code is None
+            and self.what_happened is None
+        ):
+            raise ValueError(
+                "Provide at least one corrected field: category, severity, polling_unit_code, or what_happened."
+            )
+        return self
+
+
+class CorrectionOut(BaseModel):
+    """Immutable factual correction entry (corrected_by_id visible to observers/admins only)."""
+
+    id: UUID
+    report_id: UUID
+    corrected_by_id: UUID | None = None
+    previous_category: ProblemCategory
+    new_category: ProblemCategory
+    previous_severity: Severity
+    new_severity: Severity
+    previous_polling_unit_code: str
+    new_polling_unit_code: str
+    previous_what_happened: str | None = None
+    new_what_happened: str | None = None
+    reason: str
+    alert_updated: bool = False
+    audit_hash: str
+    created_at: datetime
+
+
 class ReportDetail(BaseModel):
     """Matches #/components/schemas/ReportDetail in openapi.yaml."""
 
@@ -386,6 +593,8 @@ class ReportDetail(BaseModel):
     notice_check: NoticeCheckOut | None = None
     alert: AlertRecordOut | None = None
     all_clear: AllClearRecordOut | None = None
+    rechecks: list[RecheckOut] = Field(default_factory=list)
+    corrections: list[CorrectionOut] = Field(default_factory=list)
     media: list[ReportMediaOut]
     audit_log: list[AuditLogOut]
 
@@ -460,12 +669,32 @@ class IncidentSummary(BaseModel):
     is_demo: bool = False
     report_count: int = 1
     confirmed_count: int = 0
+    independent_confirmers_count: int = 0
     danger_level: DangerLevel = "Unconfirmed"
     witness_count: int = 0
     witnessed_by_me: bool = False
     notice_check_status: NoticeCheckStatus = "not_run"
+    notice_title: str | None = None
+    notice_source_url: str | None = None
+    notice_source_domain: str | None = None
+    notice_checked_at: datetime | None = None
+    photo_sha256: str | None = None
+    photo_count: int = 0
     has_all_clear: bool = False
     confirmed_at: datetime | None = None
+    alerted_at: datetime | None = None
+    all_clear_at: datetime | None = None
+    recheck_status: RecheckStatus = "none"
+    recheck_count: int = 0
+    last_rechecked_at: datetime | None = None
+    correction_status: CorrectionStatus = "none"
+    correction_count: int = 0
+    last_corrected_at: datetime | None = None
+    last_correction_reason: str | None = None
+    freshness_status: FreshnessStatus = "fresh"
+    age_minutes: int = 0
+    is_stale: bool = False
+    needs_recheck: bool = False
     first_reported_at: datetime
     last_reported_at: datetime
 
@@ -529,5 +758,17 @@ class MyReportStatusOut(BaseModel):
     labels_draft: bool = True
     share_text: str
     is_demo: bool
+    matched_report_id: UUID | None = None
     confirmed_at: datetime | None = None
+    recheck_status: RecheckStatus = "none"
+    recheck_count: int = 0
+    last_rechecked_at: datetime | None = None
+    correction_status: CorrectionStatus = "none"
+    correction_count: int = 0
+    last_corrected_at: datetime | None = None
+    last_correction_reason: str | None = None
+    freshness_status: FreshnessStatus = "fresh"
+    age_minutes: int = 0
+    is_stale: bool = False
+    needs_recheck: bool = False
     created_at: datetime
